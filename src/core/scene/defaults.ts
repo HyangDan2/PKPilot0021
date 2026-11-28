@@ -81,7 +81,7 @@ export function createArtworkLayer(comp: CompSize, patch: Partial<ArtworkLayer> 
     start: 0,
     end: 0,
     blend: 'normal',
-    transform: { x: 0.5, y: 0.4, w, h: squareHeight(w, comp), rotation: 0, opacity: 1 },
+    transform: { x: 0.5, y: 0.43, w, h: squareHeight(w, comp), rotation: 0, opacity: 1 },
     data: { fit: 'cover', radius: 18, shadow: true, frame: 'card' },
     ...patch,
   };
@@ -124,7 +124,7 @@ export function createTextLayer(comp: CompSize, patch: Partial<TextLayer> = {}):
     start: 0,
     end: 0,
     blend: 'normal',
-    transform: { x: 0.5, y: portrait ? 0.1 : 0.12, w: 0.8, h: 0.1, rotation: 0, opacity: 1 },
+    transform: { x: 0.5, y: portrait ? 0.09 : 0.1, w: 0.8, h: 0.1, rotation: 0, opacity: 1 },
     data: {
       content: '{{title}}',
       family: 'Pretendard, "Noto Sans KR", system-ui, sans-serif',

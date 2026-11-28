@@ -1216,19 +1216,29 @@ input[type='color'] {
 
 .marker-tick {
   position: absolute;
-  top: 0;
-  bottom: 0;
-  border-left: 1px dashed rgba(255, 207, 107, 0.55);
-  padding-left: 4px;
-  font-size: 9px;
+  top: 3px;
+  min-width: 14px;
+  height: 13px;
+  padding: 0 3px;
+  border-radius: 3px;
+  background: rgba(255, 207, 107, 0.16);
+  border: 1px solid rgba(255, 207, 107, 0.42);
   color: var(--warn);
-  line-height: 26px;
-  white-space: nowrap;
-  max-width: 128px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  pointer-events: none;
+  font-size: 9px;
+  line-height: 11px;
+  text-align: center;
+  pointer-events: auto;
+  cursor: help;
   z-index: 2;
+}
+
+.marker-tick::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 13px;
+  height: 12px;
+  border-left: 1px dashed rgba(255, 207, 107, 0.45);
 }
 
 .marker-line {

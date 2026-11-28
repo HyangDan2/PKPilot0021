@@ -122,14 +122,14 @@ export function Timeline({ controller, state }: Props) {
                   {formatTime(tick)}
                 </div>
               ))}
-              {timeline.markers.map((marker) => (
+              {timeline.markers.map((marker, index) => (
                 <div
                   className="marker-tick"
                   key={`${marker.trackId}-${marker.time}`}
                   style={{ left: marker.time * pps }}
-                  title={`챕터 ${formatTime(marker.time)} · ${marker.label}`}
+                  title={`챕터 ${index + 1} · ${formatTime(marker.time)} · ${marker.label}`}
                 >
-                  {marker.label}
+                  {index + 1}
                 </div>
               ))}
             </div>

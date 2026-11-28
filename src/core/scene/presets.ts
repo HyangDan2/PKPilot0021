@@ -35,9 +35,9 @@ export const SCENE_PRESETS: ScenePreset[] = [
     apply: (layers, comp, aspect) => {
       const artW = portrait(aspect) ? 0.72 : 0.32;
       const laid = relayout(layers, {
-        'album-artwork': { x: 0.5, y: portrait(aspect) ? 0.42 : 0.41, w: artW, h: squareHeight(artW, comp) },
+        'album-artwork': { x: 0.5, y: portrait(aspect) ? 0.44 : 0.43, w: artW, h: squareHeight(artW, comp) },
         visualizer: { x: 0.5, y: portrait(aspect) ? 0.75 : 0.8, w: portrait(aspect) ? 0.86 : 0.8, h: 0.17 },
-        text: { x: 0.5, y: portrait(aspect) ? 0.09 : 0.12, w: 0.8, h: 0.1 },
+        text: { x: 0.5, y: portrait(aspect) ? 0.09 : 0.1, w: 0.8, h: 0.1 },
         lyrics: { x: 0.5, y: portrait(aspect) ? 0.9 : 0.92, w: 0.8, h: 0.12 },
       });
       if (!portrait(aspect)) return laid;
