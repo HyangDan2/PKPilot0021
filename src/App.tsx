@@ -1,0 +1,323 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { StudioController } from './app/controller';
+import { TopBar } from './components/TopBar';
+import { LeftPanel } from './components/LeftPanel';
+import { PreviewStage } from './components/PreviewStage';
+import { Inspector } from './components/Inspector';
+import { Timeline } from './components/Timeline';
+import { Transport } from './components/Transport';
+import { useBusy, useMessages, usePersistentNumber, useStudio } from './hooks/useStudio';
+import { buildTimeline } from './core/audio/timeline';
+import { moveTransform } from './core/scene/geometry';
+import { compOf } from './core/scene/defaults';
+
+export function App() {
+  const [controller] = useState(() => StudioController.boot());
+  const state = useStudio(controller);
+  const busy = useBusy(controller);
+  const messages = useMessages(controller);
+  const [leftW, setLeftW] = usePersistentNumber('ljoma.layout.left', 288);
+  const [rightW, setRightW] = usePersistentNumber('ljoma.layout.right', 318);
+  const [timelineH, setTimelineH] = usePersistentNumber('ljoma.layout.timeline', 286);
+  const [dragging, setDragging] = useState(false);
+  const [expired, setExpired] = useState<number[]>([]);
+  const openInput = useRef<HTMLInputElement | null>(null);
+  const dragDepth = useRef(0);
+
+  useEffect(() => {
+    // Exposed for the headless QA harness (and for the console when debugging).
+    (window as unknown as { __ljoma?: StudioController }).__ljoma = controller;
+    return () => controller.destroy();
+  }, [controller]);
+
+  useEffect(() => {
+    const latest = messages[0];
+    if (!latest) return;
+    const timer = setTimeout(() => setExpired((current) => [...current.slice(-6), latest.id]), 7000);
+    return () => clearTimeout(timer);
+  }, [messages]);
+
+  useEffect(() => {
+    const flush = () => controller.flushAutosave();
+    window.addEventListener('beforeunload', flush);
+    return () => window.removeEventListener('beforeunload', flush);
+  }, [controller]);
+
+  const save = useCallback(() => {
+    const json = controller.saveProjectJson();
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = `${controller.project.name.replace(/[^\w가-힣\-. ]+/g, '_')}.ljoma.json`;
+    anchor.click();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+    controller.message('info', '프로젝트 JSON을 저장했습니다. (오디오는 원본 파일을 그대로 사용합니다)');
+    controller.flushAutosave();
+  }, [controller]);
+
+  const openJson = useCallback(
+    async (file: File) => {
+      const text = await file.text();
+      if (/"schemaVersion"\s*:/.test(text)) controller.openProjectText(text);
+      else await controller.importSnapshotJson(text);
+    },
+    [controller],
+  );
+
+  // Global drag & drop: audio, .lrc, image, project JSON.
+  useEffect(() => {
+    const onDragEnter = (event: DragEvent) => {
+      if (!event.dataTransfer?.types?.includes('Files')) return;
+      dragDepth.current += 1;
+      setDragging(true);
+    };
+    const onDragOver = (event: DragEvent) => {
+      if (event.dataTransfer?.types?.includes('Files')) event.preventDefault();
+    };
+    const onDragLeave = () => {
+      dragDepth.current = Math.max(0, dragDepth.current - 1);
+      if (dragDepth.current === 0) setDragging(false);
+    };
+    const onDrop = async (event: DragEvent) => {
+      if (!event.dataTransfer?.files?.length) return;
+      event.preventDefault();
+      dragDepth.current = 0;
+      setDragging(false);
+      const files = Array.from(event.dataTransfer.files);
+      const json = files.find((file) => /\.json$/i.test(file.name));
+      if (json) {
+        await openJson(json);
+        return;
+      }
+      const images = files.filter((file) => file.type.startsWith('image/'));
+      const rest = files.filter((file) => !file.type.startsWith('image/'));
+      if (images.length) await controller.addBackgroundImage(images[0]);
+      if (rest.length) {
+        const missing = controller.project.tracks.some((track) => track.missing);
+        const report = missing ? await controller.relinkFiles(rest) : { added: [] as string[] };
+        if (!report.added.length) await controller.importFiles(rest);
+      }
+    };
+    window.addEventListener('dragenter', onDragEnter);
+    window.addEventListener('dragover', onDragOver);
+    window.addEventListener('dragleave', onDragLeave);
+    window.addEventListener('drop', onDrop);
+    return () => {
+      window.removeEventListener('dragenter', onDragEnter);
+      window.removeEventListener('dragover', onDragOver);
+      window.removeEventListener('dragleave', onDragLeave);
+      window.removeEventListener('drop', onDrop);
+    };
+  }, [controller, openJson]);
+
+  // Keyboard shortcuts.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      const typing =
+        target &&
+        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable);
+      const mod = event.ctrlKey || event.metaKey;
+
+      if (mod && event.key.toLowerCase() === 'z') {
+        event.preventDefault();
+        if (event.shiftKey) controller.redo();
+        else controller.undo();
+        return;
+      }
+      if (mod && event.key.toLowerCase() === 'y') {
+        event.preventDefault();
+        controller.redo();
+        return;
+      }
+      if (mod && event.key.toLowerCase() === 's') {
+        event.preventDefault();
+        save();
+        return;
+      }
+      if (typing) return;
+      if (event.code === 'Space') {
+        event.preventDefault();
+        void controller.togglePlay();
+        return;
+      }
+      if (event.key === 'Delete' || event.key === 'Backspace') {
+        const id = state.selection[0];
+        if (id) {
+          event.preventDefault();
+          controller.deleteLayer(id);
+        }
+        return;
+      }
+      if (event.key === 'Home') {
+        controller.seek(0);
+        return;
+      }
+      if (event.key === 'End') {
+        controller.seek(controller.timeline().total);
+        return;
+      }
+      if (event.key === 'Escape') {
+        controller.selectLayer(null);
+        return;
+      }
+      if (event.key.startsWith('Arrow')) {
+        const layer = state.project.layers.find((item) => item.id === state.selection[0]);
+        if (!layer) return;
+        event.preventDefault();
+        const step = event.shiftKey ? 10 : 1;
+        const dx = event.key === 'ArrowLeft' ? -step : event.key === 'ArrowRight' ? step : 0;
+        const dy = event.key === 'ArrowUp' ? -step : event.key === 'ArrowDown' ? step : 0;
+        const comp = compOf(state.project.aspect);
+        controller.updateLayer(layer.id, { transform: moveTransform(layer.transform, dx, dy, comp) });
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [controller, save, state.project.layers, state.selection]);
+
+  const timeline = buildTimeline(state.project.tracks);
+
+  return (
+    <div className="app" style={{ ['--left-w' as string]: `${leftW}px`, ['--right-w' as string]: `${rightW}px`, ['--timeline-h' as string]: `${timelineH}px` }}>
+      <TopBar controller={controller} state={state} busy={busy} onOpen={() => openInput.current?.click()} onSave={save} />
+
+      <div className="workspace">
+        <LeftPanel controller={controller} state={state} />
+        <Splitter
+          value={leftW}
+          min={220}
+          max={460}
+          onChange={setLeftW}
+          onReset={() => setLeftW(288)}
+          label="왼쪽 패널 크기 조절"
+        />
+        <PreviewStage controller={controller} state={state} />
+        <Splitter
+          value={rightW}
+          min={260}
+          max={460}
+          invert
+          onChange={setRightW}
+          onReset={() => setRightW(318)}
+          label="오른쪽 패널 크기 조절"
+        />
+        <Inspector controller={controller} state={state} />
+      </div>
+
+      <div className="bottom-dock">
+        <TimelineSplitter value={timelineH} onChange={setTimelineH} />
+        <Timeline controller={controller} state={state} />
+        <Transport controller={controller} state={state} />
+      </div>
+
+      <div className="toasts">
+        {messages
+          .filter((message) => !expired.includes(message.id))
+          .slice(0, 3)
+          .map((message) => (
+            <div key={message.id} className={`toast ${message.tone}`}>
+              {message.text}
+            </div>
+          ))}
+      </div>
+
+      {dragging && (
+        <div className="drag-overlay">
+          <div>음원 · LRC · 배경 이미지 · 프로젝트 JSON을 놓으세요</div>
+        </div>
+      )}
+
+      <input
+        ref={openInput}
+        type="file"
+        accept="application/json,.json"
+        className="sr-only"
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          if (file) void openJson(file);
+          event.target.value = '';
+        }}
+        aria-label="프로젝트 열기"
+      />
+
+      <span className="sr-only" data-testid="timeline-summary">
+        {timeline.clips.length} tracks, {Math.round(timeline.total)} seconds
+      </span>
+    </div>
+  );
+}
+
+function Splitter({
+  value,
+  min,
+  max,
+  invert,
+  onChange,
+  onReset,
+  label,
+}: {
+  value: number;
+  min: number;
+  max: number;
+  invert?: boolean;
+  onChange: (value: number) => void;
+  onReset: () => void;
+  label: string;
+}) {
+  const [dragging, setDragging] = useState(false);
+  return (
+    <div
+      className={`splitter ${dragging ? 'dragging' : ''}`}
+      role="separator"
+      aria-label={label}
+      aria-orientation="vertical"
+      onDoubleClick={onReset}
+      onPointerDown={(event) => {
+        event.preventDefault();
+        setDragging(true);
+        const start = event.clientX;
+        const base = value;
+        const move = (moveEvent: PointerEvent) => {
+          const delta = (moveEvent.clientX - start) * (invert ? -1 : 1);
+          onChange(Math.max(min, Math.min(max, base + delta)));
+        };
+        const up = () => {
+          setDragging(false);
+          window.removeEventListener('pointermove', move);
+          window.removeEventListener('pointerup', up);
+        };
+        window.addEventListener('pointermove', move);
+        window.addEventListener('pointerup', up);
+      }}
+    >
+      <span />
+    </div>
+  );
+}
+
+function TimelineSplitter({ value, onChange }: { value: number; onChange: (value: number) => void }) {
+  return (
+    <div
+      className="h-splitter"
+      role="separator"
+      aria-label="타임라인 높이 조절"
+      aria-orientation="horizontal"
+      onPointerDown={(event) => {
+        event.preventDefault();
+        const start = event.clientY;
+        const base = value;
+        const move = (moveEvent: PointerEvent) => {
+          onChange(Math.max(170, Math.min(window.innerHeight * 0.62, base - (moveEvent.clientY - start))));
+        };
+        const up = () => {
+          window.removeEventListener('pointermove', move);
+          window.removeEventListener('pointerup', up);
+        };
+        window.addEventListener('pointermove', move);
+        window.addEventListener('pointerup', up);
+      }}
+    />
+  );
+}

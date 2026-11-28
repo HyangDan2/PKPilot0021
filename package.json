@@ -1,0 +1,33 @@
+{
+  "name": "ljoma",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "LJÓMA — Music Visualization & Playlist Video Studio (HD2Lab), upstream-pinned to SONA Music",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --port 4177 --strictPort",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "upstream:verify": "node tools/sync-sona.mjs --verify",
+    "upstream:sync": "node tools/sync-sona.mjs"
+  },
+  "dependencies": {
+    "@ffmpeg/ffmpeg": "0.12.10",
+    "@ffmpeg/util": "0.12.1",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.4",
+    "@types/react": "^19.0.10",
+    "@types/react-dom": "^19.0.4",
+    "@vitejs/plugin-react": "^4.3.4",
+    "happy-dom": "^21.0.4",
+    "playwright-core": "^1.56.0",
+    "typescript": "^5.7.3",
+    "vite": "^6.2.0",
+    "vitest": "^3.0.5"
+  }
+}

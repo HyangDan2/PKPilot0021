@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "upstream": {
+    "repo": "HyangDan2/PKPilot0016",
+    "product": "SONA / Hlýja Hljóm — all-codec local music player",
+    "ref": "fe9d58ac277dfba2960fcca109ff8f3fcea19f71",
+    "shortRef": "fe9d58a",
+    "lockedAt": "2026-11-28",
+    "license": "unlicensed upstream repository; reuse is internal to HD2Lab"
+  },
+  "mode": "vendored-copy",
+  "adapter": "src/upstream/sona/index.ts",
+  "syncTool": "tools/sync-sona.mjs",
+  "rules": [
+    "One-way dependency: LJÓMA imports the vendored copy; nothing writes back to PKPilot0016.",
+    "Vendored files are byte-identical to the pinned commit; never edit them in place.",
+    "Any upstream change must land through tools/sync-sona.mjs after a new SHA is pinned here."
+  ],
+  "files": [
+    { "path": "src/upstream/sona/types.ts", "upstreamPath": "src/core/types.ts", "sha256": "63447c15afe572ac92ef0cb0b6e00520050d8fdb4638499554e3e5b103713205", "wired": true },
+    { "path": "src/upstream/sona/codecs.ts", "upstreamPath": "src/core/codecs.ts", "sha256": "308d728c49218d8ab2882a32e5180427f6f5464f20279146619c9a28251254d7", "wired": true },
+    { "path": "src/upstream/sona/sniff.ts", "upstreamPath": "src/core/sniff.ts", "sha256": "b6e747afbc61bb2258796f5ed88cebb4ea611aa7c4cd14da44e1a8bd1653624f", "wired": true },
+    { "path": "src/upstream/sona/MetadataParser.ts", "upstreamPath": "src/core/MetadataParser.ts", "sha256": "16a7c4a3814915c6fe83dcda4f6daeb0e7fa3b6057b90c093ca220b98864a54c", "wired": true },
+    { "path": "src/upstream/sona/LrcParser.ts", "upstreamPath": "src/core/LrcParser.ts", "sha256": "16013b73f28c4c7ed80202c7125c9c5e12cff0883be004c679810b0b9203fdf3", "wired": true },
+    { "path": "src/upstream/sona/PlaylistController.ts", "upstreamPath": "src/core/PlaylistController.ts", "sha256": "d6414e3a0ee718698acea2cf80af7b179be3abf196262c9ee6f205852238c509", "wired": true },
+    { "path": "src/upstream/sona/CodecRouter.ts", "upstreamPath": "src/core/CodecRouter.ts", "sha256": "96e62fd19f18c231378c6b8ea7ec29bfd9ffca5bfc132d33597561dade0c761a", "wired": true },
+    { "path": "src/upstream/sona/FfmpegDecoder.ts", "upstreamPath": "src/core/FfmpegDecoder.ts", "sha256": "5f5e9166883da89358e07d17649c44df9f1c8d1c684a16f7e8e01a94d48ef929", "wired": true },
+    { "path": "src/upstream/sona/LibrarySnapshot.ts", "upstreamPath": "src/core/LibrarySnapshot.ts", "sha256": "ec9197c65aff80761dd42d4b3847a0f615713858dfdbf12ebb2e81e97a96b240", "wired": true }
+  ],
+  "notVendored": [
+    { "upstreamPath": "src/core/AudioEngine.ts", "reason": "Deck-based player with only two sources; no trim offsets, per-clip gain envelopes or master-timeline scheduling. LJÓMA keeps its own PlaybackEngine and reuses the decode path instead." },
+    { "upstreamPath": "src/core/Equalizer.ts", "reason": "Preview EQ is not part of the video output; adding it would change the rendered audio chain. Left for a later audition feature." },
+    { "upstreamPath": "src/core/LibraryStore.ts", "reason": "IndexedDB library belongs to SONA's own shelf; WO-12 keeps project data separate. Only its pure helpers are mirrored in the adapter." },
+    { "upstreamPath": "src/core/SampleLibrary.ts", "reason": "SONA's bundled demo songs are not LJÓMA assets." },
+    { "upstreamPath": "src/components/*", "reason": "SONA's React shell is mobile-first player chrome, not an editor. Visual language is shared through tokens, not components." }
+  ]
+}

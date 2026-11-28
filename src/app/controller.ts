@@ -1,0 +1,913 @@
+import { buildTimeline, clipAt, sourceTimeAt, type Timeline, type TimelineClip } from '../core/audio/timeline';
+import { clipSpan, clampClipNumbers, type TrackClip } from '../core/audio/types';
+import { computePeaks, normalizationFactors } from '../core/audio/peaks';
+import { PlaybackEngine, type EngineClip } from '../core/audio/playbackEngine';
+import { Autosaver, autosaveStorage, loadProject } from '../core/project/autosave';
+import { ProjectStore, type StudioState } from '../core/project/store';
+import { createProject, parseProject, serializeProject, type ProjectState } from '../core/project/types';
+import { createLayer, compOf } from '../core/scene/defaults';
+import { SCENE_PRESETS } from '../core/scene/presets';
+import type { AspectId, FrameRate, Layer, VisualizerConfig } from '../core/scene/types';
+import { silentFrame, smoothFrame, buildFrame, type VisualizerFrame } from '../core/visualizer/frame';
+import { analyzeMono, monoMix } from '../core/visualizer/fft';
+import { ensureImage, loadedImage } from '../core/render/images';
+import {
+  activeLineIndex,
+  matchSnapshotToFiles,
+  parseLrc,
+  parseSnapshot,
+  PlaylistController,
+  snapshotToTrack,
+  SonaAudioSource,
+  type LoadedMedia,
+  type ParsedLrc,
+} from '../upstream/sona';
+import type { TrackMeta } from '../upstream/sona';
+
+export interface StudioMessage {
+  id: number;
+  tone: 'info' | 'warn' | 'error';
+  text: string;
+}
+
+interface MediaEntry {
+  file: File | null;
+  buffer: AudioBuffer;
+  mono: Float32Array | null;
+  peaks: Float32Array;
+  artworkUrl: string | null;
+  lrc: ParsedLrc | null;
+}
+
+export interface ImportReport {
+  added: string[];
+  failed: Array<{ name: string; error: string }>;
+  lyrics: number;
+}
+
+/**
+ * Wires the project store, the decoded media pool, the SONA decoder and the
+ * playback engine together. React never touches Web Audio or decoding directly;
+ * it reads `getState()` and calls these methods.
+ */
+export class StudioController {
+  readonly store: ProjectStore;
+  readonly engine: PlaybackEngine;
+  /**
+   * SONA's queue drives "previous / next track" navigation. It is rebuilt from
+   * the project order whenever the project changes, so the project stays the
+   * single source of truth and the queue never diverges.
+   */
+  private queue = new PlaylistController({ shuffle: false, repeat: 'off' });
+  private media = new Map<string, MediaEntry>();
+  private source: SonaAudioSource | null = null;
+  private autosaver: Autosaver;
+  private normFactors: Record<string, number> = {};
+  private messages: StudioMessage[] = [];
+  private messageSeq = 0;
+  private messageListeners = new Set<() => void>();
+  private busy = 0;
+  private busyListeners = new Set<() => void>();
+  private audioListeners = new Set<() => void>();
+  private lastFrame: VisualizerFrame | null = null;
+  private lastFrameKey = '';
+  private destroyed = false;
+
+  constructor(initial?: ProjectState | null) {
+    const project = initial ?? createProject();
+    this.store = new ProjectStore(project);
+    this.autosaver = new Autosaver(autosaveStorage());
+    this.autosaver.onSave = (result) => {
+      if (!result.ok) this.message('warn', '자동 저장 실패 — 저장 공간을 확인하세요.');
+    };
+    this.store.onCommit = (next) => this.autosaver.schedule(next);
+    this.engine = new PlaybackEngine();
+    this.engine.onEnded = () => {
+      this.store.setPlaying(false);
+      this.store.setPlayhead(this.engine.duration);
+      this.audioChanged();
+    };
+    this.engine.onState = (state) => {
+      this.store.setPlaying(state === 'playing');
+    };
+    if (project.tracks.length) {
+      // A restored project knows its clips but not its audio files.
+      this.store.setProject({ ...project, tracks: project.tracks.map((track) => ({ ...track, missing: true })) }, { autosave: false });
+    }
+    for (const layer of project.layers) {
+      const url = layer.type === 'background-image' ? layer.data.imageUrl : null;
+      if (url && !loadedImage(url)) {
+        ensureImage(url);
+        void this.whenImage(url);
+      }
+    }
+  }
+
+  // ── subscriptions ────────────────────────────────────────────────────────
+
+  subscribe = (listener: () => void) => this.store.subscribe(listener);
+  getSnapshot = () => this.store.getSnapshot();
+
+  onMessages(listener: () => void): () => void {
+    this.messageListeners.add(listener);
+    return () => this.messageListeners.delete(listener);
+  }
+
+  getMessages(): StudioMessage[] {
+    return this.messages;
+  }
+
+  onBusy(listener: () => void): () => void {
+    this.busyListeners.add(listener);
+    return () => this.busyListeners.delete(listener);
+  }
+
+  isBusy(): boolean {
+    return this.busy > 0;
+  }
+
+  /** Fired when decoded media or images change (waveforms, artwork). */
+  onAudio(listener: () => void): () => void {
+    this.audioListeners.add(listener);
+    return () => this.audioListeners.delete(listener);
+  }
+
+  private audioChanged(): void {
+    this.audioListeners.forEach((listener) => listener());
+  }
+
+  message(tone: StudioMessage['tone'], text: string): void {
+    this.messageSeq += 1;
+    this.messages = [{ id: this.messageSeq, tone, text }, ...this.messages].slice(0, 4);
+    this.messageListeners.forEach((listener) => listener());
+  }
+
+  private async whenImage(url: string): Promise<void> {
+    for (let i = 0; i < 40; i += 1) {
+      if (loadedImage(url)) {
+        this.audioChanged();
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      if (this.destroyed) return;
+    }
+  }
+
+  // ── project ──────────────────────────────────────────────────────────────
+
+  get project(): ProjectState {
+    return this.store.project;
+  }
+
+  timeline(): Timeline {
+    return buildTimeline(this.store.project.tracks);
+  }
+
+  get duration(): number {
+    return this.timeline().total;
+  }
+
+  newProject(): void {
+    this.engine.pause();
+    this.media.clear();
+    this.normFactors = {};
+    this.store.reset(createProject());
+    this.rebuildAudio();
+    this.message('info', '새 프로젝트를 열었습니다.');
+  }
+
+  openProjectText(raw: string): boolean {
+    const report = parseProject(raw);
+    if (!report.project) {
+      this.message('error', `프로젝트를 열 수 없습니다: ${report.error ?? '알 수 없는 형식'}`);
+      return false;
+    }
+    this.engine.pause();
+    this.media.clear();
+    this.normFactors = {};
+    this.store.reset(report.project);
+    this.rebuildAudio();
+    const missing = report.project.tracks.length;
+    if (missing > 0) {
+      this.message('warn', `오디오 파일 ${missing}곡을 다시 연결해야 합니다. 파일을 놓아 주세요.`);
+    }
+    return true;
+  }
+
+  saveProjectJson(): string {
+    return serializeProject(this.store.project);
+  }
+
+  setProjectName(name: string): void {
+    const clean = name.trim() || 'Untitled Playlist';
+    this.store.commit((project) => ({ ...project, name: clean }));
+  }
+
+  /**
+   * A different frame re-composes the scene: the Centered layout is applied for
+   * the new aspect so a square cover stays square instead of stretching. Undo
+   * brings the previous arrangement back.
+   */
+  setAspect(aspect: AspectId): void {
+    this.store.commit((project) =>
+      project.aspect === aspect
+        ? project
+        : {
+            ...project,
+            aspect,
+            layers: SCENE_PRESETS[0].apply(project.layers, compOf(aspect), aspect),
+          },
+    );
+  }
+
+  setFps(fps: FrameRate): void {
+    this.store.commit((project) => (project.fps === fps ? project : { ...project, fps }));
+  }
+
+  setNormalize(on: boolean): void {
+    this.store.commit((project) => (project.normalize === on ? project : { ...project, normalize: on }));
+    this.rebuildAudio({ keepTime: true });
+  }
+
+  // ── media import ─────────────────────────────────────────────────────────
+
+  private getSource(): SonaAudioSource | null {
+    const ctx = this.engine.ensure();
+    if (!ctx) return null;
+    if (!this.source) this.source = new SonaAudioSource(ctx);
+    return this.source;
+  }
+
+  private async decode(file: File): Promise<LoadedMedia | null> {
+    const source = this.getSource();
+    if (!source) {
+      this.message('error', '이 브라우저에서는 오디오 디코딩을 사용할 수 없습니다.');
+      return null;
+    }
+    this.busy += 1;
+    this.busyListeners.forEach((listener) => listener());
+    try {
+      return await source.load(file);
+    } catch (error) {
+      this.message('error', `${file.name} 디코딩 실패: ${(error as Error)?.message ?? error}`);
+      return null;
+    } finally {
+      this.busy -= 1;
+      this.busyListeners.forEach((listener) => listener());
+    }
+  }
+
+  /** Adds local audio files (and any .lrc files in the same drop) to the playlist. */
+  async importFiles(files: File[]): Promise<ImportReport> {
+    const report: ImportReport = { added: [], failed: [], lyrics: 0 };
+    const lyrics = new Map<string, string>();
+    for (const file of files) {
+      if (/\.lrc$/i.test(file.name)) {
+        try {
+          lyrics.set(baseName(file.name).toLowerCase(), await file.text());
+        } catch {
+          this.message('warn', `${file.name} 가사를 읽지 못했습니다.`);
+        }
+      }
+    }
+    const audioFiles = files.filter((file) => !/\.lrc$/i.test(file.name));
+    const existing = new Map(this.store.project.tracks.map((track) => [track.id, track]));
+    const added: TrackClip[] = [];
+
+    for (const file of audioFiles) {
+      const loaded = await this.decode(file);
+      if (!loaded) {
+        report.failed.push({ name: file.name, error: 'decode' });
+        continue;
+      }
+      const clip = this.clipFromMedia(file, loaded, existing.get(loaded.meta.id));
+      const lrcText = lyrics.get(baseName(file.name).toLowerCase()) ?? null;
+      const entry: MediaEntry = {
+        file,
+        buffer: loaded.buffer,
+        mono: null,
+        peaks: computePeaks(loaded.buffer, 900, clip.trimStart, clip.trimEnd),
+        artworkUrl: loaded.artworkUrl,
+        lrc: lrcText ? parseLrc(lrcText) : null,
+      };
+      this.media.set(clip.id, entry);
+      added.push(lrcText ? { ...clip, lyrics: lrcText } : clip);
+      report.added.push(file.name);
+      if (lrcText) report.lyrics += 1;
+      if (loaded.fellBack) this.message('info', `${file.name}: 네이티브 디코더 실패 → ffmpeg.wasm으로 재생했습니다.`);
+    }
+
+    if (added.length) {
+      this.store.commit((project) => {
+        const byId = new Map(project.tracks.map((track) => [track.id, track]));
+        for (const clip of added) byId.set(clip.id, clip);
+        const tracks = project.tracks.map((track) => byId.get(track.id) ?? track);
+        for (const clip of added) if (!project.tracks.some((track) => track.id === clip.id)) tracks.push(clip);
+        return { ...project, tracks: withCrossfades(tracks) };
+      });
+      this.rebuildAudio({ keepTime: true });
+      this.store.selectTrack(added[0].id);
+    }
+    if (!added.length && audioFiles.length) this.message('error', '가져온 음원이 없습니다. 지원 형식을 확인하세요.');
+    return report;
+  }
+
+  private clipFromMedia(file: File, loaded: LoadedMedia, previous?: TrackClip): TrackClip {
+    const meta: TrackMeta = loaded.meta;
+    const duration = meta.duration || loaded.buffer.duration;
+    const clip: TrackClip = {
+      id: meta.id,
+      fileName: file.name,
+      title: meta.title,
+      artist: meta.artist,
+      album: meta.album,
+      trackNo: meta.trackNo,
+      year: meta.year,
+      codec: meta.codec,
+      container: meta.container,
+      duration,
+      sampleRate: meta.sampleRate,
+      channels: meta.channels,
+      bitrate: meta.bitrate,
+      trimStart: previous?.trimStart ?? 0,
+      trimEnd: previous?.trimEnd ? Math.min(previous.trimEnd, duration) : duration,
+      volume: previous?.volume ?? 1,
+      fadeIn: previous?.fadeIn ?? 0.5,
+      fadeOut: previous?.fadeOut ?? 1.5,
+      crossfade: previous?.crossfade ?? 1.5,
+      lyrics: previous?.lyrics ?? null,
+      missing: false,
+    };
+    return clampClipNumbers(clip);
+  }
+
+  /** Re-attaches audio to a restored project by file name (WO-12 asset relink, minimal). */
+  async relinkFiles(files: File[]): Promise<ImportReport> {
+    const missing = new Map(
+      this.store.project.tracks.filter((track) => track.missing).map((track) => [track.fileName.toLowerCase(), track]),
+    );
+    const audioFiles = files.filter((file) => !/\.lrc$/i.test(file.name));
+    const matched = audioFiles.filter((file) => missing.has(file.name.toLowerCase()));
+    if (!matched.length) {
+      this.message('warn', '이름이 맞는 파일이 없습니다. 프로젝트에 저장된 파일명 그대로 놓아 주세요.');
+      return { added: [], failed: [], lyrics: 0 };
+    }
+    const patches = new Map<string, { track: TrackClip; loaded: LoadedMedia }>();
+    for (const file of matched) {
+      const track = missing.get(file.name.toLowerCase());
+      if (!track) continue;
+      const loaded = await this.decode(file);
+      if (!loaded) continue;
+      patches.set(track.id, { track, loaded });
+    }
+    if (!patches.size) return { added: [], failed: [], lyrics: 0 };
+    for (const [id, { track, loaded }] of patches) {
+      this.media.set(id, {
+        file: matched.find((file) => file.name.toLowerCase() === track.fileName.toLowerCase()) ?? null,
+        buffer: loaded.buffer,
+        mono: null,
+        peaks: computePeaks(loaded.buffer, 900, track.trimStart, track.trimEnd),
+        artworkUrl: loaded.artworkUrl,
+        lrc: track.lyrics ? parseLrc(track.lyrics) : null,
+      });
+    }
+    this.store.commit((project) => ({
+      ...project,
+      tracks: project.tracks.map((track) => {
+        const hit = patches.get(track.id);
+        if (!hit) return track;
+        return { ...track, missing: false, duration: hit.loaded.meta.duration || track.duration };
+      }),
+    }));
+    this.rebuildAudio({ keepTime: true });
+    this.message('info', `오디오 ${patches.size}곡을 다시 연결했습니다.`);
+    return { added: [...patches.values()].map((entry) => entry.track.fileName), failed: [], lyrics: 0 };
+  }
+
+  async importSnapshotJson(text: string): Promise<{ matched: number; unmatched: number } | null> {
+    const snapshot = parseSnapshot(text);
+    if (!snapshot) {
+      this.message('error', 'SONA 라이브러리 스냅샷을 읽지 못했습니다.');
+      return null;
+    }
+    const rows = snapshot.tracks.map(snapshotToTrack);
+    const { matched, unmatched } = matchSnapshotToFiles(rows, this.store.project.tracks.map((track) => ({ name: track.fileName })));
+    if (!matched.length) {
+      this.message('warn', `스냅샷 ${rows.length}행 중 일치하는 파일이 없습니다. 먼저 음원을 가져오세요.`);
+      return { matched: 0, unmatched: unmatched.length };
+    }
+    const byName = new Map(matched.map((hit) => [hit.fileName.toLowerCase(), hit.track]));
+    this.store.commit((project) => ({
+      ...project,
+      tracks: project.tracks.map((track) => {
+        const meta = byName.get(track.fileName.toLowerCase());
+        if (!meta) return track;
+        return {
+          ...track,
+          title: meta.title || track.title,
+          artist: meta.artist || track.artist,
+          album: meta.album || track.album,
+          trackNo: meta.trackNo ?? track.trackNo,
+          year: meta.year ?? track.year,
+          lyrics: track.lyrics ?? meta.lyrics,
+        };
+      }),
+    }));
+    this.message('info', `SONA 스냅샷에서 ${matched.length}곡 메타데이터를 반영했습니다.`);
+    return { matched: matched.length, unmatched: unmatched.length };
+  }
+
+  async addBackgroundImage(file: File): Promise<void> {
+    const url = await readAsDataUrl(file);
+    if (!url) {
+      this.message('error', `${file.name} 이미지를 읽지 못했습니다.`);
+      return;
+    }
+    ensureImage(url);
+    await this.whenImage(url);
+    this.store.commit((project) => {
+      const layers = project.layers.map((layer) =>
+        layer.type === 'background-image'
+          ? { ...layer, data: { ...layer.data, kind: 'image' as const, imageUrl: url } }
+          : layer,
+      );
+      return { ...project, layers };
+    });
+    this.message('info', `${file.name} 배경을 적용했습니다.`);
+  }
+
+  // ── playlist edits ───────────────────────────────────────────────────────
+
+  removeTrack(id: string): void {
+    this.media.delete(id);
+    this.store.commit((project) => ({ ...project, tracks: withCrossfades(project.tracks.filter((track) => track.id !== id)) }));
+    this.rebuildAudio({ keepTime: true });
+    if (this.store.getSnapshot().selectedTrack === id) this.store.selectTrack(null);
+  }
+
+  clearTracks(): void {
+    this.media.clear();
+    this.store.commit((project) => ({ ...project, tracks: [] }));
+    this.rebuildAudio();
+  }
+
+  moveTrack(id: string, toIndex: number): void {
+    this.store.commit((project) => {
+      const index = project.tracks.findIndex((track) => track.id === id);
+      if (index < 0) return project;
+      const target = Math.max(0, Math.min(project.tracks.length - 1, toIndex));
+      if (target === index) return project;
+      const tracks = [...project.tracks];
+      const [moved] = tracks.splice(index, 1);
+      tracks.splice(target, 0, moved);
+      return { ...project, tracks: withCrossfades(tracks) };
+    });
+    this.rebuildAudio({ keepTime: true });
+  }
+
+  updateTrack(id: string, patch: Partial<TrackClip>, options: { history?: boolean } = {}): void {
+    let changed = false;
+    this.store.commit(
+      (project) => {
+        const tracks = project.tracks.map((track) => {
+          if (track.id !== id) return track;
+          const merged = clampClipNumbers({ ...track, ...patch });
+          merged.trimStart = Math.max(0, Math.min(merged.trimStart, merged.duration - 0.2));
+          merged.trimEnd = Math.max(merged.trimStart + 0.2, Math.min(merged.trimEnd, merged.duration));
+          changed = true;
+          return merged;
+        });
+        return changed ? { ...project, tracks } : project;
+      },
+      { autosave: options.history !== false },
+    );
+    if (changed) {
+      const entry = this.media.get(id);
+      const track = this.store.project.tracks.find((item) => item.id === id);
+      if (entry && track) entry.peaks = computePeaks(entry.buffer, 900, track.trimStart, track.trimEnd);
+      this.rebuildAudio({ keepTime: true });
+    }
+  }
+
+  // ── scene / layers ───────────────────────────────────────────────────────
+
+  addLayer(type: Layer['type']): void {
+    const project = this.store.project;
+    const layer = createLayer(type, project.aspect, project.layers);
+    this.store.commit((next) => ({ ...next, layers: [...next.layers, layer] }));
+    this.store.select([layer.id]);
+  }
+
+  deleteLayer(id: string): void {
+    this.store.commit((project) => ({ ...project, layers: project.layers.filter((layer) => layer.id !== id) }));
+    this.store.select(this.store.getSnapshot().selection.filter((selected) => selected !== id));
+  }
+
+  updateLayer(id: string, patch: Partial<Layer> | ((layer: Layer) => Layer)): void {
+    this.store.commit((project) => ({
+      ...project,
+      layers: project.layers.map((layer) => {
+        if (layer.id !== id) return layer;
+        return typeof patch === 'function' ? patch(layer) : ({ ...layer, ...patch } as Layer);
+      }),
+    }));
+  }
+
+  updateLayerData<T extends Layer>(id: string, patch: Partial<T['data']>): void {
+    this.store.commit((project) => ({
+      ...project,
+      layers: project.layers.map((layer) =>
+        layer.id === id ? ({ ...layer, data: { ...(layer.data as object), ...(patch as object) } } as Layer) : layer,
+      ),
+    }));
+  }
+
+  /** Live transform while dragging; committed once on pointer-up. */
+  setLayerTransform(id: string, transform: Layer['transform'], commit = false): void {
+    const apply = (project: ProjectState): ProjectState => ({
+      ...project,
+      layers: project.layers.map((layer) => (layer.id === id ? { ...layer, transform } : layer)),
+    });
+    if (commit) this.store.commit(apply);
+    else this.store.setProject(apply(this.store.project), { autosave: false });
+  }
+
+  /**
+   * Ends a drag: the live transform was applied without history, so rewind to
+   * the pre-drag value first and then commit the final one — one undo step that
+   * restores where the layer started.
+   */
+  commitLayerTransform(id: string, before: Layer['transform'], after: Layer['transform']): void {
+    const apply = (transform: Layer['transform']) => (project: ProjectState): ProjectState => ({
+      ...project,
+      layers: project.layers.map((layer) => (layer.id === id ? { ...layer, transform } : layer)),
+    });
+    this.store.setProject(apply(before)(this.store.project), { autosave: false });
+    this.store.commit(apply(after));
+  }
+
+  moveLayerZ(id: string, direction: 1 | -1): void {
+    this.store.commit((project) => {
+      const sorted = [...project.layers].sort((a, b) => a.z - b.z);
+      const index = sorted.findIndex((layer) => layer.id === id);
+      const swap = index + direction;
+      if (index < 0 || swap < 0 || swap >= sorted.length) return project;
+      const a = sorted[index];
+      const b = sorted[swap];
+      return {
+        ...project,
+        layers: project.layers.map((layer) =>
+          layer.id === a.id ? { ...layer, z: b.z } : layer.id === b.id ? { ...layer, z: a.z } : layer,
+        ),
+      };
+    });
+  }
+
+  selectLayer(id: string | null): void {
+    this.store.select(id ? [id] : []);
+  }
+
+  selectTrack(id: string | null): void {
+    this.store.selectTrack(id);
+  }
+
+  // ── transport ────────────────────────────────────────────────────────────
+
+  private rebuildAudio(options: { keepTime?: boolean } = {}): void {
+    const timeline = this.timeline();
+    const factors = this.store.project.normalize ? this.normFactors : {};
+    const clips: EngineClip[] = [];
+    for (const clip of timeline.clips) {
+      const entry = this.media.get(clip.id);
+      if (!entry) continue;
+      const span = clipSpan(clip);
+      clips.push({
+        id: clip.id,
+        buffer: entry.buffer,
+        start: clip.start,
+        end: clip.end,
+        trimStart: clip.trimStart,
+        span,
+        gain: {
+          gain: clip.volume,
+          span,
+          fadeIn: clip.fadeIn,
+          fadeOut: clip.fadeOut,
+          xfadeIn: clip.xfadeIn,
+          xfadeOut: clip.xfadeOut,
+          normalization: factors[clip.id] ?? 1,
+        },
+      });
+    }
+    const wasPlaying = this.engine.isPlaying;
+    const time = wasPlaying ? this.engine.time() : this.store.getSnapshot().playhead;
+    if (wasPlaying) this.engine.pause();
+    this.engine.load(clips, timeline.total);
+    this.syncQueue(time);
+    if (wasPlaying && options.keepTime !== false) void this.engine.play(Math.min(time, timeline.total));
+    else this.engine.seek(Math.min(time, timeline.total));
+    this.recomputeNormalization();
+    this.audioChanged();
+  }
+
+  private recomputeNormalization(): void {
+    const entries = [...this.media.entries()].map(([id, entry]) => ({ id, buffer: entry.buffer }));
+    this.normFactors = normalizationFactors(entries);
+  }
+
+  async togglePlay(): Promise<void> {
+    if (this.engine.isPlaying) {
+      const time = this.engine.time();
+      this.engine.pause();
+      this.store.setPlayhead(time);
+      return;
+    }
+    if (this.engine.duration <= 0) {
+      this.message('warn', '먼저 음원을 가져오세요.');
+      return;
+    }
+    const ok = await this.engine.play(this.store.getSnapshot().playhead);
+    if (!ok) this.message('warn', '재생을 시작할 수 없습니다. 화면을 한 번 클릭한 뒤 다시 시도하세요.');
+  }
+
+  pause(): void {
+    if (!this.engine.isPlaying) return;
+    const time = this.engine.time();
+    this.engine.pause();
+    this.store.setPlayhead(time);
+  }
+
+  seek(time: number): void {
+    const total = this.engine.duration;
+    const target = Math.max(0, Math.min(total || 0, time));
+    this.engine.seek(target);
+    this.store.setPlayhead(target);
+  }
+
+  step(delta: number): void {
+    this.seek(this.currentTime() + delta);
+  }
+
+  private syncQueue(time = this.currentTime()): void {
+    const tracks = this.store.project.tracks;
+    const timeline = this.timeline();
+    const active = clipAt(timeline, time);
+    const index = active ? Math.max(0, tracks.findIndex((track) => track.id === active.id)) : 0;
+    this.queue.setQueue(
+      tracks.map((track) => ({ meta: trackMetaOf(track), file: this.media.get(track.id)?.file ?? null })),
+      index,
+    );
+  }
+
+  /** Moves to the start of the next song; stops at the end of a linear video. */
+  nextTrack(): void {
+    this.syncQueue();
+    const item = this.queue.next(true);
+    if (!item) return;
+    const clip = this.timeline().clips.find((entry) => entry.id === item.meta.id);
+    if (clip) this.seek(clip.start);
+  }
+
+  previousTrack(): void {
+    this.syncQueue();
+    if (this.queue.index <= 0) {
+      this.seek(0);
+      return;
+    }
+    const item = this.queue.previous();
+    if (!item) return;
+    const clip = this.timeline().clips.find((entry) => entry.id === item.meta.id);
+    if (clip) this.seek(clip.start);
+  }
+
+  trackIndexAt(time = this.currentTime()): number {
+    const timeline = this.timeline();
+    const active = clipAt(timeline, time);
+    return active ? active.index : -1;
+  }
+
+  setVolume(value: number): void {
+    this.engine.setVolume(value);
+  }
+
+  currentTime(): number {
+    return this.engine.isPlaying ? this.engine.time() : this.store.getSnapshot().playhead;
+  }
+
+  // ── analysis for the preview ─────────────────────────────────────────────
+
+  visualizerConfig(): VisualizerConfig | null {
+    const layer = this.store.project.layers.find((item) => item.type === 'visualizer');
+    if (!layer || layer.type !== 'visualizer') return null;
+    return layer.data;
+  }
+
+  private monoFor(clip: TrackClip): Float32Array | null {
+    const entry = this.media.get(clip.id);
+    if (!entry) return null;
+    if (!entry.mono) entry.mono = monoMix(entry.buffer);
+    return entry.mono;
+  }
+
+  /**
+   * Real analysis at a moment. While playing, the live AnalyserNode is used;
+   * when the graph reports silence (muted output, a suspended device, or a gap
+   * between clips) it falls back to the sample-accurate FFT of the same moment,
+   * which is also what the offline renderer will use. Never random.
+   */
+  frameAt(time: number): VisualizerFrame {
+    const config = this.visualizerConfig();
+    const timeline = this.timeline();
+    const progress = timeline.total > 0 ? time / timeline.total : 0;
+    if (!config) return silentFrame(progress, time);
+
+    const offline = this.offlineFrameAt(time, config, progress);
+
+    if (this.engine.isPlaying) {
+      const live = this.engine.frameSource();
+      if (live) {
+        const measured = buildFrame(live, config, progress, time);
+        // A live graph can report near-silence when the output device is muted
+        // or suspended; the sample analysis of the same moment stays correct.
+        if (!offline || measured.peak >= offline.peak * 0.6) {
+          this.lastFrame = smoothFrame(this.lastFrame, measured, 0.55);
+          this.lastFrameKey = '';
+          return this.lastFrame;
+        }
+      }
+    }
+    return offline ?? silentFrame(progress, time);
+  }
+
+  private offlineFrameAt(time: number, config: VisualizerConfig, progress: number): VisualizerFrame | null {
+    const clip = clipAt(this.timeline(), time);
+    if (!clip) return null;
+    const key = `${clip.id}:${config.fftSize}:${config.frequencyMin}:${config.frequencyMax}:${config.sensitivity}:${config.bass}:${config.mid}:${config.treble}:${Math.round(time * 30)}`;
+    if (this.lastFrame && this.lastFrameKey === key) return this.lastFrame;
+    const entry = this.media.get(clip.id);
+    const mono = this.monoFor(clip);
+    if (!entry || !mono) return null;
+    const local = sourceTimeAt(clip, time);
+    const source = analyzeMono(mono, entry.buffer.sampleRate, local, config.fftSize);
+    const frame = buildFrame(source, config, progress, time);
+    this.lastFrameKey = key;
+    this.lastFrame = frame;
+    return frame;
+  }
+
+  artworkAt(time: number): CanvasImageSource | null {
+    const clip = clipAt(this.timeline(), time);
+    if (!clip) return null;
+    const entry = this.media.get(clip.id);
+    if (!entry?.artworkUrl) return null;
+    return loadedImage(entry.artworkUrl);
+  }
+
+  backgroundImage(): CanvasImageSource | null {
+    const layer = this.store.project.layers.find((item) => item.type === 'background-image');
+    if (!layer || layer.type !== 'background-image') return null;
+    return layer.data.imageUrl ? loadedImage(layer.data.imageUrl) : null;
+  }
+
+  peaksFor(clipId: string): Float32Array | null {
+    return this.media.get(clipId)?.peaks ?? null;
+  }
+
+  artworkUrlFor(clipId: string): string | null {
+    return this.media.get(clipId)?.artworkUrl ?? null;
+  }
+
+  hasMedia(clipId: string): boolean {
+    return this.media.has(clipId);
+  }
+
+  tokensAt(time: number): Record<string, string> {
+    const timeline = this.timeline();
+    const clip = clipAt(timeline, time);
+    const index = clip ? clip.index : 0;
+    return {
+      title: clip?.title ?? this.store.project.name,
+      artist: clip?.artist ?? '',
+      album: clip?.album ?? '',
+      index: String(index + 1),
+      total: String(timeline.clips.length),
+      count: String(timeline.clips.length),
+      playlist: this.store.project.name,
+      time: formatClock(time),
+      duration: formatClock(timeline.total),
+      codec: clip?.codec?.toUpperCase() ?? '',
+      year: clip?.year ?? '',
+    };
+  }
+
+  lyricsAt(time: number): { lines: string[]; active: number } | null {
+    const timeline = this.timeline();
+    const clip = clipAt(timeline, time);
+    if (!clip) return null;
+    const parsed = this.media.get(clip.id)?.lrc ?? (clip.lyrics ? parseLrc(clip.lyrics) : null);
+    if (!parsed || !parsed.lines.length) return null;
+    const local = sourceTimeAt(clip, time);
+    return { lines: parsed.lines.map((line) => line.text), active: activeLineIndex(parsed.lines, local) };
+  }
+
+  activeClipAt(time: number): TimelineClip | null {
+    return clipAt(this.timeline(), time);
+  }
+
+  /** Drawing data for the current moment; used by preview and (later) render. */
+  sceneInput(time: number) {
+    return {
+      layers: this.store.project.layers,
+      comp: compOf(this.store.project.aspect),
+      time,
+      visualizer: this.frameAt(time),
+      lyrics: this.lyricsAt(time),
+      tokens: this.tokensAt(time),
+      artwork: this.artworkAt(time),
+      background: this.backgroundImage(),
+      duration: this.timeline().total,
+    };
+  }
+
+  undo(): void {
+    if (this.store.undo()) this.rebuildAudio({ keepTime: true });
+  }
+
+  redo(): void {
+    if (this.store.redo()) this.rebuildAudio({ keepTime: true });
+  }
+
+  flushAutosave(): void {
+    this.autosaver.flush();
+  }
+
+  /** Starts from the autosaved project when one exists. */
+  static boot(): StudioController {
+    const stored = loadProject(autosaveStorage());
+    return new StudioController(stored ?? createProject());
+  }
+
+  destroy(): void {
+    this.destroyed = true;
+    this.autosaver.flush();
+    this.autosaver.cancel();
+    this.engine.dispose();
+    this.source?.dispose();
+    this.source = null;
+  }
+}
+
+function trackMetaOf(clip: TrackClip): TrackMeta {
+  return {
+    id: clip.id,
+    fileName: clip.fileName,
+    title: clip.title,
+    artist: clip.artist,
+    album: clip.album,
+    trackNo: clip.trackNo,
+    year: clip.year,
+    codec: clip.codec as TrackMeta['codec'],
+    container: clip.container,
+    duration: clip.duration,
+    sampleRate: clip.sampleRate,
+    channels: clip.channels,
+    bitrate: clip.bitrate,
+    artworkUrl: null,
+    size: 0,
+    addedAt: 0,
+    lastPlayedAt: null,
+    playCount: 0,
+    favorite: false,
+    lyrics: clip.lyrics,
+    folder: null,
+  };
+}
+
+function baseName(name: string): string {
+  return name.replace(/\.[^.]+$/, '');
+}
+
+function withCrossfades(tracks: TrackClip[]): TrackClip[] {
+  return tracks.map((track, index) => (index === 0 ? { ...track, crossfade: 0 } : track));
+}
+
+function readAsDataUrl(file: File): Promise<string | null> {
+  return new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : null);
+    reader.onerror = () => resolve(null);
+    reader.readAsDataURL(file);
+  });
+}
+
+function formatClock(seconds: number): string {
+  const safe = Math.max(0, Math.floor(seconds));
+  const m = Math.floor(safe / 60);
+  const s = safe % 60;
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+export type { StudioState };
+export { ProjectStore };
+export type { VisualizerFrame };
+export type { ProjectState };

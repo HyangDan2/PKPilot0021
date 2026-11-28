@@ -1,0 +1,147 @@
+import { useEffect, useRef, useState } from 'react';
+import type { StudioController } from '../app/controller';
+import type { StudioState } from '../core/project/store';
+import { Icons } from './Icons';
+
+interface Props {
+  controller: StudioController;
+  state: StudioState;
+  busy: boolean;
+  onOpen: () => void;
+  onSave: () => void;
+}
+
+export function TopBar({ controller, state, busy, onOpen, onSave }: Props) {
+  const [name, setName] = useState(state.project.name);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => setName(state.project.name), [state.project.name, state.project.id]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const close = (event: PointerEvent) => {
+      if (!menuRef.current?.contains(event.target as Node)) setMenuOpen(false);
+    };
+    document.addEventListener('pointerdown', close);
+    return () => document.removeEventListener('pointerdown', close);
+  }, [menuOpen]);
+
+  const commitName = () => {
+    if (name.trim() !== state.project.name) controller.setProjectName(name);
+    else setName(state.project.name);
+  };
+
+  return (
+    <header className="topbar">
+      <div className="brand">
+        <span className="brand-mark">
+          <Icons.sparkle size={16} />
+        </span>
+        <div>
+          <div className="brand-name">LJÓMA</div>
+          <div className="brand-sub">Music Visualization Studio</div>
+        </div>
+      </div>
+
+      <div className="menu-anchor" ref={menuRef}>
+        <button className={`btn ghost ${menuOpen ? 'active' : ''}`} onClick={() => setMenuOpen((open) => !open)} title="메뉴" data-testid="menu-button">
+          <Icons.menu size={14} /> 메뉴
+        </button>
+        {menuOpen && (
+          <div className="menu-pop" role="menu">
+            <button className="menu-item" onClick={() => { setMenuOpen(false); controller.newProject(); }}>
+              <Icons.plus size={13} /> 새 프로젝트
+            </button>
+            <button className="menu-item" onClick={() => { setMenuOpen(false); onOpen(); }}>
+              <Icons.folder size={13} /> 프로젝트 열기…
+            </button>
+            <button className="menu-item" onClick={() => { setMenuOpen(false); onSave(); }}>
+              <Icons.save size={13} /> 프로젝트 저장 (JSON)
+            </button>
+            <button
+              className="menu-item"
+              onClick={() => {
+                setMenuOpen(false);
+                controller.message('info', 'MP4 렌더링과 Export 패키지는 Phase C에서 연결됩니다.');
+              }}
+            >
+              <Icons.export size={13} /> 영상 내보내기 <span className="pill phase">Phase C</span>
+            </button>
+            <div className="menu-sep" />
+            <div className="menu-keys">
+              <span><b>Space</b> 재생/정지</span>
+              <span><b>Ctrl/⌘+Z</b> 실행 취소</span>
+              <span><b>Ctrl/⌘+Shift+Z</b> 다시 실행</span>
+              <span><b>Ctrl/⌘+S</b> 프로젝트 저장</span>
+              <span><b>Delete</b> 선택 레이어 삭제</span>
+              <span><b>←↑→↓</b> 1px 이동 (Shift 10px)</span>
+              <span><b>Home / End</b> 처음 / 끝으로</span>
+            </div>
+          </div>
+        )}
+      </div>
+
+      <input
+        className="project-name"
+        value={name}
+        aria-label="프로젝트 이름"
+        onChange={(event) => setName(event.target.value)}
+        onBlur={commitName}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') (event.target as HTMLInputElement).blur();
+        }}
+      />
+
+      <div className="tb-group">
+        <button className="btn ghost" onClick={() => controller.newProject()} title="새 프로젝트">
+          <Icons.plus size={14} /> 새 프로젝트
+        </button>
+        <button className="btn ghost" onClick={onOpen} title="프로젝트 JSON 열기">
+          <Icons.folder size={14} /> 열기
+        </button>
+        <button className="btn ghost" onClick={onSave} title="프로젝트 JSON 저장 (Ctrl/Cmd+S)">
+          <Icons.save size={14} /> 저장
+        </button>
+      </div>
+
+      <div className="tb-group">
+        <button
+          className="btn icon"
+          onClick={() => controller.undo()}
+          disabled={!state.canUndo}
+          title="실행 취소 (Ctrl/Cmd+Z)"
+          aria-label="실행 취소"
+        >
+          <Icons.undo size={15} />
+        </button>
+        <button
+          className="btn icon"
+          onClick={() => controller.redo()}
+          disabled={!state.canRedo}
+          title="다시 실행 (Ctrl/Cmd+Shift+Z)"
+          aria-label="다시 실행"
+        >
+          <Icons.redo size={15} />
+        </button>
+      </div>
+
+      <div className="topbar-spacer" />
+
+      {busy && (
+        <span className="field-row" style={{ color: 'var(--muted)', fontSize: 11 }}>
+          <span className="spinner" /> 디코딩 중
+        </span>
+      )}
+
+      <span className="pill">SONA fe9d58a</span>
+      <button
+        className="btn primary"
+        onClick={() => controller.message('info', 'MP4 렌더링은 Phase C에서 연결됩니다. 지금은 장면과 타임라인을 편집할 수 있습니다.')}
+        title="영상 내보내기 (Phase C)"
+      >
+        <Icons.export size={14} /> Export
+        <span className="pill phase">Phase C</span>
+      </button>
+    </header>
+  );
+}
