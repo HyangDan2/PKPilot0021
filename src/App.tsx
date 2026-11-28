@@ -27,7 +27,9 @@ export function App() {
   useEffect(() => {
     // Exposed for the headless QA harness (and for the console when debugging).
     (window as unknown as { __ljoma?: StudioController }).__ljoma = controller;
-    return () => controller.destroy();
+    // Keep the controller alive across React's development remount: its audio
+    // context and decoder are page-lifetime resources, flushed on unload.
+    return () => controller.flushAutosave();
   }, [controller]);
 
   useEffect(() => {
