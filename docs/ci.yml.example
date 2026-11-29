@@ -20,9 +20,15 @@ jobs:
       - run: npm ci
       - name: Upstream lock
         run: node tools/sync-sona.mjs --verify
-      - name: Typecheck
+      - name: Typecheck (Studio)
         run: npx tsc --noEmit
+      - name: Typecheck (Companion)
+        run: npx tsc -p tsconfig.companion.json --noEmit
       - name: Unit tests
         run: npm test
+      - name: Companion bundle
+        run: npm run companion:build
       - name: Build
         run: npx vite build
+      # The Phase C QA needs Chromium, FFmpeg and a process that may run for
+      # minutes; see docs/BACKLOG.md OPS-02 before adding it here.

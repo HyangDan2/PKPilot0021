@@ -2,10 +2,11 @@
 
 > 제품: LJÓMA (Product ID `ljoma`) · 조직: HD2Lab
 > 한 줄 정의: SONA Music의 음원 데이터를 그대로 이어받아, 실제 음원 분석으로 유튜브 플레이리스트 영상을 만드는 스튜디오. *Let the music become light.*
-> 이 문서는 **Phase B — Creative Studio** 종료 시점의 사실 기록이다. 구현되지 않은 것은 구현된 것으로 쓰지 않는다.
+> 이 문서는 **Phase C — Production Engine** 종료 시점의 사실 기록이다. 구현되지 않은 것은 구현된 것으로 쓰지 않는다.
+> Phase C의 구현·보안·성능 기록은 [PHASE-C.md](./PHASE-C.md), 측정치는 [QA-PHASE-C.md](./QA-PHASE-C.md)에 있다.
 
 - 저장소: `HyangDan2/PKPilot0021` (PUBLIC, 독립 릴리스)
-- Phase A 브랜치: `feat/phase-a-foundation` (`125cdff`) · Phase B 브랜치: `feat/phase-b-creative-studio`
+- Phase A 브랜치: `feat/phase-a-foundation` (`125cdff`) · Phase B 브랜치: `feat/phase-b-creative-studio` (`521d4d0`) · Phase C 브랜치: `feat/phase-c-production-engine`
 - Upstream: `HyangDan2/PKPilot0016` @ `fe9d58ac277dfba2960fcca109ff8f3fcea19f71` (`fe9d58a`)
 - 스택: React 19 · TypeScript 5.7 · Vite 6 · Vitest 3 · Web Audio · Canvas 2D
 - 실행 정책: Server-HQ Lean Engineering Policy (변경 범위 중심 필수 테스트, 중복 QA 금지, Phase 완료 시 Feature Branch Push)
@@ -269,3 +270,20 @@ tools/                  sync-sona.mjs · qa-phase-a.mjs · qa-phase-b.mjs · mak
 6. 비주얼라이저 `smoothing`은 시간 축 상태다. Phase C가 프레임을 건너뛰며 렌더하면 미리보기와 달라질 수 있어 계약 문서에서 순차 체인 또는 0 정책을 확정해야 한다.
 7. 배경 영상은 데이터 URL로 프로젝트에 저장된다. 수십 MB 영상은 localStorage 쿼터를 넘길 수 있어 IndexedDB 자산 저장이 P2로 남아 있다(B-P2-02).
 8. CI는 미등록이다. GitHub App `workflows` 권한 승인 전까지 `docs/ci.yml.example`과 로컬 QA가 유일한 검증 경로다(OPS-01).
+
+
+---
+
+## 9. Phase C — 렌더링 실행기 (추가)
+
+Phase B까지의 "하나의 장면, 두 개의 실행기"는 그대로다. Phase C는 두 번째 실행기를 실제로 붙였다.
+
+```
+ProjectState ─┬─▶ (브라우저) PreviewStage → controller.renderAt → renderFrame
+              └─▶ (Node)    Companion     → frameSourcesAt → renderFrame → FFmpeg stdin
+```
+
+- **공유 모듈**: `src/core/render/sources.ts`(분석 윈도·비주얼라이저·가사), `src/core/render/tokens.ts`, `src/core/audio/mixdown.ts`, `src/core/render/effects.ts`(그레인 타일 공장). 프리뷰와 렌더가 같은 함수를 호출하므로 "미리보기 = 렌더"가 구현 속성이 된다.
+- **분리된 것**: 업로드/편집 UI, 오디오 재생(Web Audio)은 브라우저에만, 파일 I/O·FFmpeg·잡 수명은 컴패니언에만 있다. 둘은 127.0.0.1의 JSON+WebSocket으로만 말한다.
+- **결정론**: 렌더 루프의 clock은 `frameIndex / fps`이고, 난수는 프로젝트 시드뿐이다. 배경 영상은 프레임 인덱스로 FFmpeg에서 뽑는다.
+- **메모리**: 오디오는 구간별 블록 믹스, 영상은 프레임 1장 + 파이프 backpressure. 60분 렌더에서도 RSS 321 MB.

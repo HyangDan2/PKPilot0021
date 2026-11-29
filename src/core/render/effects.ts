@@ -196,19 +196,64 @@ export function grainTile(seed: number, size = 96): Uint8ClampedArray {
   return data;
 }
 
-const grainCache = new Map<string, HTMLCanvasElement | null>();
+/**
+ * Grain tile surface.
+ *
+ * The tile is an image the pattern repeats, so it needs a canvas — and a canvas
+ * is the one DOM thing the render path used to require. `OffscreenCanvas` (in a
+ * worker, in the offline renderer) or an injected factory (the Node companion's
+ * Skia surface) keeps grain identical in the preview and in the render, which is
+ * what B-P2-08 asked for.
+ */
+export interface TileCanvasLike {
+  width: number;
+  height: number;
+  getContext(type: '2d'): CanvasRenderingContext2D | null;
+}
+
+let tileCanvasFactory: ((width: number, height: number) => TileCanvasLike | null) | null = null;
+
+/** Replaces the tile surface factory (headless renderers). */
+export function setTileCanvasFactory(factory: ((width: number, height: number) => TileCanvasLike | null) | null): void {
+  tileCanvasFactory = factory;
+  grainCache.clear();
+}
+
+function createTileCanvas(size: number): TileCanvasLike | null {
+  if (tileCanvasFactory) {
+    try {
+      return tileCanvasFactory(size, size);
+    } catch {
+      return null;
+    }
+  }
+  if (typeof OffscreenCanvas !== 'undefined') {
+    try {
+      return new OffscreenCanvas(size, size) as unknown as TileCanvasLike;
+    } catch {
+      /* fall through to the DOM path */
+    }
+  }
+  if (typeof document !== 'undefined') {
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    return canvas as unknown as TileCanvasLike;
+  }
+  return null;
+}
+
+const grainCache = new Map<string, TileCanvasLike | null>();
 
 function grainPattern(ctx: CanvasRenderingContext2D, seed: number): CanvasPattern | null {
-  if (typeof document === 'undefined' || typeof ctx.createPattern !== 'function') return null;
+  if (typeof ctx.createPattern !== 'function') return null;
   const key = String(seed);
   let tile = grainCache.get(key);
   if (tile === undefined) {
+    const canvas = createTileCanvas(96);
     try {
-      const canvas = document.createElement('canvas');
-      canvas.width = 96;
-      canvas.height = 96;
-      const tileCtx = canvas.getContext('2d');
-      if (!tileCtx) {
+      const tileCtx = canvas?.getContext('2d');
+      if (!canvas || !tileCtx) {
         grainCache.set(key, null);
         return null;
       }
@@ -222,7 +267,7 @@ function grainPattern(ctx: CanvasRenderingContext2D, seed: number): CanvasPatter
     grainCache.set(key, tile);
   }
   if (!tile) return null;
-  return ctx.createPattern(tile, 'repeat');
+  return ctx.createPattern(tile as unknown as CanvasImageSource, 'repeat');
 }
 
 export interface EffectDrawInput {

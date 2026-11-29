@@ -6,3 +6,7 @@ dist-ssr/
 coverage/
 *.log
 .vite/
+
+# Phase C — built companion bundle and render scratch space
+companion/dist/
+.ljoma-tmp/

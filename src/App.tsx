@@ -6,6 +6,7 @@ import { PreviewStage } from './components/PreviewStage';
 import { Inspector } from './components/Inspector';
 import { Timeline } from './components/Timeline';
 import { Transport } from './components/Transport';
+import { ExportDialog } from './components/ExportDialog';
 import { useBusy, useMessages, usePersistentNumber, useStudio } from './hooks/useStudio';
 import { buildTimeline } from './core/audio/timeline';
 import { moveTransform } from './core/scene/geometry';
@@ -20,6 +21,7 @@ export function App() {
   const [rightW, setRightW] = usePersistentNumber('ljoma.layout.right', 318);
   const [timelineH, setTimelineH] = usePersistentNumber('ljoma.layout.timeline', 286);
   const [dragging, setDragging] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
   const [expired, setExpired] = useState<number[]>([]);
   const openInput = useRef<HTMLInputElement | null>(null);
   const dragDepth = useRef(0);
@@ -206,7 +208,7 @@ export function App() {
 
   return (
     <div className="app" style={{ ['--left-w' as string]: `${leftW}px`, ['--right-w' as string]: `${rightW}px`, ['--timeline-h' as string]: `${timelineH}px` }}>
-      <TopBar controller={controller} state={state} busy={busy} onOpen={() => openInput.current?.click()} onSave={save} />
+      <TopBar controller={controller} state={state} busy={busy} onOpen={() => openInput.current?.click()} onSave={save} onExport={() => setExportOpen(true)} />
 
       <div className="workspace">
         <LeftPanel controller={controller} state={state} />
@@ -270,6 +272,18 @@ export function App() {
       <span className="sr-only" data-testid="timeline-summary">
         {timeline.clips.length} tracks, {Math.round(timeline.total)} seconds
       </span>
+
+      {exportOpen && (
+        <ExportDialog
+          project={state.project}
+          duration={timeline.total}
+          onClose={() => setExportOpen(false)}
+          onRendered={(job) => {
+            if (job.state === 'completed') controller.message('info', `렌더 완료: ${job.outputPath ?? job.fileName}`);
+            if (job.state === 'failed' && job.error) controller.message('error', `렌더 실패: ${job.error}`);
+          }}
+        />
+      )}
     </div>
   );
 }

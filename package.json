@@ -11,18 +11,27 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "upstream:verify": "node tools/sync-sona.mjs --verify",
-    "upstream:sync": "node tools/sync-sona.mjs"
+    "upstream:sync": "node tools/sync-sona.mjs",
+    "companion": "node companion/dist/companion.mjs serve",
+    "companion:build": "node tools/build-companion.mjs",
+    "render": "node companion/dist/companion.mjs render",
+    "qa:phase-c": "node tools/qa-phase-c.mjs",
+    "qa:phase-c:consistency": "node tools/qa-consistency.mjs",
+    "qa:phase-c:performance": "node tools/qa-performance.mjs"
   },
   "dependencies": {
     "@ffmpeg/ffmpeg": "0.12.10",
     "@ffmpeg/util": "0.12.1",
     "react": "^19.0.0",
-    "react-dom": "^19.0.0"
+    "react-dom": "^19.0.0",
+    "skia-canvas": "^4.0.1",
+    "ws": "^8.23.1"
   },
   "devDependencies": {
     "@types/node": "^22.13.4",
     "@types/react": "^19.0.10",
     "@types/react-dom": "^19.0.4",
+    "@types/ws": "^8.18.2",
     "@vitejs/plugin-react": "^4.3.4",
     "happy-dom": "^21.0.4",
     "playwright-core": "^1.56.0",

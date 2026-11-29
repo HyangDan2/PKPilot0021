@@ -9,9 +9,10 @@ interface Props {
   busy: boolean;
   onOpen: () => void;
   onSave: () => void;
+  onExport: () => void;
 }
 
-export function TopBar({ controller, state, busy, onOpen, onSave }: Props) {
+export function TopBar({ controller, state, busy, onOpen, onSave, onExport }: Props) {
   const [name, setName] = useState(state.project.name);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
@@ -62,10 +63,10 @@ export function TopBar({ controller, state, busy, onOpen, onSave }: Props) {
               className="menu-item"
               onClick={() => {
                 setMenuOpen(false);
-                controller.message('info', 'MP4 렌더링과 Export 패키지는 Phase C에서 연결됩니다.');
+                onExport();
               }}
             >
-              <Icons.export size={13} /> 영상 내보내기 <span className="pill phase">Phase C</span>
+              <Icons.export size={13} /> 영상 내보내기
             </button>
             <div className="menu-sep" />
             <div className="menu-keys">
@@ -139,13 +140,8 @@ export function TopBar({ controller, state, busy, onOpen, onSave }: Props) {
       )}
 
       <span className="pill">SONA fe9d58a</span>
-      <button
-        className="btn primary"
-        onClick={() => controller.message('info', 'MP4 렌더링은 Phase C에서 연결됩니다. 지금은 장면과 타임라인을 편집할 수 있습니다.')}
-        title="영상 내보내기 (Phase C)"
-      >
+      <button className="btn primary" onClick={onExport} title="영상 내보내기 (MP4 + YouTube 패키지)" data-testid="export-button">
         <Icons.export size={14} /> Export
-        <span className="pill phase">Phase C</span>
       </button>
     </header>
   );

@@ -9,7 +9,7 @@
 | 저장소 | `HyangDan2/PKPilot0021` (PUBLIC, 독립 릴리스) |
 | Upstream | `HyangDan2/PKPilot0016` @ `fe9d58a` (SONA / Hlýja Hljóm) |
 | 스택 | React 19 · TypeScript · Vite 6 · Vitest 3 · Web Audio · Canvas 2D |
-| 현재 상태 | **Phase B — Creative Studio 완료** (브랜치 `feat/phase-b-creative-studio`, base `feat/phase-a-foundation` `125cdff`) |
+| 현재 상태 | **Phase C — Production Engine 완료** (브랜치 `feat/phase-c-production-engine`, base `feat/phase-b-creative-studio` `521d4d0`) |
 
 LJÓMA는 범용 영상 편집기가 아니다. 음악을 넣으면 장면이 살아나는, 음악 기반 영상 제작 자동화에 집중한다.
 
@@ -17,13 +17,24 @@ LJÓMA는 범용 영상 편집기가 아니다. 음악을 넣으면 장면이 �
 
 ```bash
 npm install
-npm run dev        # http://localhost:5173/PKPilot0021/
-npm run build      # tsc --noEmit + vite build
-npm test           # 116 unit tests
-npm run preview    # built app
+npm run dev              # http://localhost:5173/PKPilot0021/
+npm run build            # tsc --noEmit + vite build
+npm test                 # 145 unit tests
+npm run preview          # built app
+
+npm run companion:build  # 로컬 렌더링 컴패니언 번들 (esbuild)
+npm run companion        # http://127.0.0.1:8765 — Studio의 Export가 자동 연결
 ```
 
-Node 22 이상.
+Node 22 이상, 그리고 렌더링에는 **FFmpeg + FFprobe**가 필요하다(`FFMPEG`/`FFPROBE` 환경변수, PATH, 일반 설치 경로 순으로 탐색). 컴패니언은 `skia-canvas`(Chromium과 같은 Skia)로 프레임을 그리고 FFmpeg로 인코딩한다.
+
+명령줄만으로도 렌더할 수 있다:
+
+```bash
+npm run render -- --project my.ljoma.json --media ./songs --out ~/Movies/LJOMA --package
+node companion/dist/companion.mjs capabilities        # 이 기기에서 실제 검증된 인코더
+node companion/dist/companion.mjs still  --project my.ljoma.json --media ./songs --time 12 --out f.png
+```
 
 ## Phase B에서 되는 것 (Phase A 포함)
 
@@ -35,9 +46,11 @@ Node 22 이상.
 
 **Creative Studio (Phase B)** — 8종 감성 템플릿(NÓTT·REGN·DRAUMR·AURORA·NEON·KYRR·MÓÐA·STJARNA) 원클릭 적용과 사용자 템플릿 저장/JSON Export·Import. 결정론적 시드 기반 효과(Rain·Snow·Particle·Film Grain·Glow·Vignette·Ken Burns·Audio Reactive Zoom). 타임라인 클립 이동·Trim·스냅·줌. 프로젝트 `.ljoma.json` 저장/복원, 자동 저장·복구, 오디오 재연결, `schemaVersion 2` 마이그레이션.
 
+**Production Engine (Phase C)** — 웹 Studio는 그대로 두고, 로컬 **Rendering Companion**(Node, 127.0.0.1 전용·Origin 검증·세션 토큰·출력 경로 제한)이 FFmpeg로 실제 MP4를 만든다. 오프라인 오디오 믹스(트림·게인·페이드·크로스페이드·정규화, 블록 스트리밍), 결정론적 프레임(`frameIndex / fps`, 배경 영상 프레임 정확 사용), 인코더 실동작 검증(VideoToolbox/NVENC/QSV/AMF/libx264)과 폴백, FFprobe 최종 검증, 잡 상태머신(Pending→…→Completed/Failed/Cancelled)과 취소·재시도, Export 패널(6 프리셋·해상도·fps·품질·인코더·화면비 정책·예상 크기), YouTube 패키지(`playlist.mp4`·`thumbnail.jpg`·`description.txt`·`chapters.txt`·`project.json`). 실측 성능과 프리뷰/렌더 일치 결과는 [docs/QA-PHASE-C.md](docs/QA-PHASE-C.md).
+
 ## 아직 아닌 것
 
-Phase C/D 범위다: FFmpeg 오프라인 렌더(MP4 H.264+AAC), YouTube Export 패키지, 렌더 진행률·취소·복구, Preview↔Render 픽셀 정합성. P2/P3로 미룬 항목은 [docs/BACKLOG.md](docs/BACKLOG.md)에 있다. Phase C가 그대로 호출할 인터페이스는 [docs/PHASE-C-CONTRACT.md](docs/PHASE-C-CONTRACT.md).
+Phase D 범위와, Phase C에서 의도적으로 남긴 항목은 [docs/BACKLOG.md](docs/BACKLOG.md)에 있다. 계약 함수는 [docs/PHASE-C-CONTRACT.md](docs/PHASE-C-CONTRACT.md), 구현 기록은 [docs/PHASE-C.md](docs/PHASE-C.md).
 
 ## 구조
 
@@ -46,10 +59,11 @@ src/upstream/sona/   SONA fe9d58a vendored 복사본 + 어댑터 (단방향)
 src/core/            audio · scene · project · visualizer · render
 src/app/             StudioController (프로젝트·디코딩·엔진·큐)
 src/components/      TopBar · LeftPanel · PreviewStage · Inspector · AnimationPanel · EffectsPanel · Timeline · Transport
-docs/                ARCHITECTURE.md · PHASE-C-CONTRACT.md · BACKLOG.md · QA-PHASE-A.md · QA-PHASE-B.md
+companion/           로컬 렌더링 컴패니언 (server · jobs · render · ffmpeg · canvas · audio · ytpackage · cli)
+docs/                ARCHITECTURE.md · PHASE-C-CONTRACT.md · PHASE-C.md · QA-PHASE-A/B/C.md · BACKLOG.md
 ```
 
-Preview와 (Phase C) Render는 같은 `ProjectState` JSON, 같은 `sceneAt`/`renderFrame`, 같은 `analysisAtBuffer`를 쓴다. 자세한 설계는 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)와 [docs/PHASE-C-CONTRACT.md](docs/PHASE-C-CONTRACT.md).
+Preview와 Render는 같은 `ProjectState` JSON, 같은 `sceneAt`/`renderFrame`, 같은 `analysisAtBuffer`(그리고 같은 토큰·가사·비주얼라이저 계산 `src/core/render/sources.ts`)를 쓴다. 자세한 설계는 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)와 [docs/PHASE-C-CONTRACT.md](docs/PHASE-C-CONTRACT.md).
 
 ## Upstream 계약
 

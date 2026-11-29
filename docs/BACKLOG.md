@@ -1,40 +1,45 @@
-# LJÓMA Backlog — Phase B 종료 시점
+# LJÓMA Backlog — Phase C 종료 시점
 
-> 실행 정책(Lean Engineering): P0/P1은 Phase B에서 완료했고, 아래는 **의도적으로 미룬** 항목이다.
-> 각 항목은 "왜 지금 하지 않았는지"와 "무엇이 준비되면 착수 가능한지"를 함께 적는다.
+> 실행 정책(Lean Engineering): P0/P1은 Phase C에서 완료했다. 아래는 **의도적으로 미룬** 항목이며, 각 항목에 "왜 지금 하지 않았는지"와 "무엇이 준비되면 착수 가능한지"를 적는다.
+> Phase C에서 해소된 Phase B 항목: `B-P2-08`(워커/headless 그레인), `B-P2-03`의 프레임 추출 계약(구현은 syncOffset 수준 유지).
 
-## P2 — Phase C 전후로 처리할 것
+## P1 — Phase C에서 남긴 것
 
 | # | 항목 | 현재 상태 | 착수 조건 |
 | --- | --- | --- | --- |
-| B-P2-01 | 레이어 리스트 **드래그** Z-Order | 위/아래 버튼과 `[` `]` 단축키만 지원. 패널 내 드래그 정렬은 없음 | HTML5 DnD 대신 포인터 기반 정렬(타임라인 재정렬 코드 재사용) |
-| B-P2-02 | 대용량 배경 영상 저장 | `videoUrl`을 데이터 URL로 프로젝트 JSON·localStorage에 저장. 수십 MB 영상은 쿼터 초과 위험 | IndexedDB 자산 저장 + `assetId` 참조 스키마(v3), 렌더 CLI의 `--media` 연계 |
-| B-P2-03 | 비디오 레이어 세부 편집 | 오디오 마스터 클럭 동기 + `syncOffset`만. 트림/구간/속도/키프레임 없음 | Phase C 프레임 추출 계약 확정 후 `videoStart/videoEnd/rate` 필드 추가 |
-| B-P2-04 | 사용자 템플릿 aspect 적응 | 저장 당시 aspect의 레이어 기하를 그대로 복원 | `layoutFor`와 동일한 재배치 함수를 커스텀 템플릿에도 적용 |
-| B-P2-05 | Inspector 숫자 입력 Undo 배칭 | 타이핑 한 글자마다 1 undo step | 입력 commit을 blur/Enter 기준으로 묶는 공용 훅 |
-| B-P2-06 | 9:16 / 1:1 전용 타이포 스케일 | 템플릿이 ×1.12~1.15 배율만 적용 | 기기별 미리보기 QA 후 세로 전용 프리셋 추가 |
-| B-P2-07 | LRC 단어 단위(enhanced LRC) | 줄 단위 동기화만. `<mm:ss.xx>` 태그는 파서가 제거 | 렌더러에 단어 진행률 추가(현재 계약은 줄 단위) |
-| B-P2-08 | 워커에서 그레인 | `document.createElement('canvas')` 패턴 사용, DOM 없는 워커에서는 그레인 생략 | `OffscreenCanvas` 타일 경로 추가 |
-| B-P2-09 | 레이어별 효과 | 효과는 장면 전역 스택 | 레이어 `effectsOverride` 스키마(v3) |
+| C-P1-01 | 하드웨어 인코더 실기 검증 | 코드는 VideoToolbox/NVENC/QSV/AMF를 **실제 테스트 인코딩으로** 검증하고 검증된 것만 쓴다. 그러나 이 QA 환경(2 vCPU·GPU 없음·Linux)에서는 libx264만 검증됐다 | macOS/Windows 실기에서 `ljoma-companion capabilities`를 돌려 결과를 QA 문서에 추가. 코드 변경은 없다 |
+| C-P1-02 | 예상 출력 크기 정확도 | 해상도·fps·품질 기반 경험식(비트/픽셀). 실제 파일은 장면 복잡도에 따라 크게 달라진다(어두운 장면 실측 3.2 MB vs 추정 28 MB) | 30초 시험 인코딩으로 계수를 보정하는 2단계 추정, 또는 첫 렌더 결과를 캐시해 보정 |
+| C-P1-03 | 단일 프로세스 장시간 실행 | 30/60분 렌더는 5분 구간으로 나눠 측정했다(QA 세션 제약: 프로세스 5분, 파일 512 MB). 파이프라인 자체는 프레임을 쌓지 않아 장시간에 안전하다 | 제약 없는 기기에서 60분 연속 1회 실행으로 재측정 |
+| C-P1-04 | 취소 지연 | SIGTERM 후 최대 3초 뒤 SIGKILL. FFmpeg가 파이프 쓰기 도중이면 즉시 죽지 않을 수 있다 | `-nostdin` + 프로세스 그룹 종료로 즉시화 |
+
+## P2 — 다음 단계
+
+| # | 항목 | 현재 상태 | 착수 조건 |
+| --- | --- | --- | --- |
+| C-P2-01 | 대용량 배경 영상 자산 | `videoUrl`을 데이터 URL로 프로젝트 JSON에 저장(B-P2-02 그대로). Phase C는 이를 임시 파일로 풀어 프레임을 읽는다 | IndexedDB 자산 + `assetId` 스키마(v3), `--media` 연계 |
+| C-P2-02 | 썸네일 템플릿 | 현재 장면을 그대로 1280×720으로 렌더한다. 제목/텍스트 위치를 썸네일 전용으로 바꾸지 않는다 | 썸네일 전용 레이아웃 프리셋 |
+| C-P2-03 | 챕터 10초 규칙 안내 | YouTube는 10초 미만 챕터를 무시한다. `chapters.txt`는 타임라인 그대로 쓰고 경고하지 않는다 | 짧은 구간 경고 + 자동 병합 옵션 |
+| C-P2-04 | 렌더 큐 여러 개 | 컴패니언은 동시 1잡. `LJOMA_MAX_JOBS`로 늘릴 수 있지만 CPU 경합으로 느려진다 | 잡별 우선순위/코어 배분 정책 |
+| C-P2-05 | 3D/WebGL 장면 | `renderFrame`은 Canvas 2D 전용. 그레인은 해결했지만 WebGL 효과는 headless 경로가 없다 | WebGL을 Skia 표면에 그리는 경로(현재 WO 범위 아님) |
+| C-P2-06 | 렌더 로그 파일 | 잡 로그는 메모리에 최대 400줄. 재시작하면 사라진다 | `~/.ljoma/logs/<jobId>.log` 기록 |
+| C-P2-07 | 부분 렌더 재개 | 구간 렌더(`--from/--to`)는 있지만, 중단된 잡을 이어서 렌더하지는 않는다 | 구간 경계·믹스 재사용을 잡 상태에 저장 |
 
 ## P3 — 여유가 생기면
 
 | # | 항목 |
 | --- | --- |
-| B-P3-01 | 타임라인 스냅 세밀도(프레임 단위 1/24, 1/30) 옵션 |
-| B-P3-02 | 오디오 클립 이동 시 크로스페이드 자동 재계산 UX 개선 |
-| B-P3-03 | 비주얼라이저 프리셋 추가(사용자 커스텀 프리셋 저장) |
-| B-P3-04 | Inspector 검색/필터(속성명) |
-| B-P3-05 | Safari/iOS 오디오 정책 안내 문구 세분화 |
-| B-P3-06 | 프로젝트 이름 변경 시 파일명 규칙 사용자 지정 |
+| C-P3-01 | 원본 오디오 없이 SONA 라이브러리에서 직접 읽기 |
+| C-P3-02 | 렌더 전 “미리보기 1프레임” 확인 다이얼로그 |
+| C-P3-03 | 여러 프로젝트 일괄 렌더(배치) |
+| C-P3-04 | 출력 파일명 규칙(날짜·곡 수·해상도 토큰) |
 
 ## CI / OPS Backlog
 
 | # | 항목 | 상태 |
 | --- | --- | --- |
-| OPS-01 | GitHub Actions 워크플로 등록 | **미등록.** GitHub App에 `workflows` 권한이 없어 `.github/workflows/`를 추가·수정할 수 없다. 템플릿은 [`docs/ci.yml.example`](./ci.yml.example)에 유지. 권한 승인 후 그대로 복사하면 `upstream:verify → tsc → vitest → vite build`가 돈다 |
-| OPS-02 | CI에서의 헤드리스 QA | `tools/qa-phase-b.mjs`는 로컬 Chromium + `LD_LIBRARY_PATH=/workspace/.tools/chromedeps/...` 조합. 러너에는 Playwright 브라우저 설치 스텝과 오디오/비디오 fixture 생성(ffmpeg) 스텝이 필요 |
-| OPS-03 | 업스트림 lock 자동 검증 | `npm run upstream:verify`는 CI 템플릿에 포함. 현재는 수동 실행 |
-| OPS-04 | 번들 크기 예산 | 현재 JS 418 KB(gzip 128 KB), CSS 22 KB. Phase C의 ffmpeg.wasm 번들은 별도 청크로 분리 필요 |
-| OPS-05 | Lighthouse/접근성 자동 측정 | 미착수. 스튜디오는 키보드 단축키와 aria-label을 갖췄으나 자동 감사는 없음 |
-| OPS-06 | main 병합·운영 배포 | 워크오더 16항에 따라 PO 승인 대상. Phase B 브랜치는 원격 Push까지만 수행 |
+| OPS-01 | GitHub Actions 워크플로 등록 | **미등록.** GitHub App에 `workflows` 권한이 없어 `.github/workflows/`를 추가·수정할 수 없다. 템플릿은 [`docs/ci.yml.example`](./ci.yml.example)에 유지. 권한 승인 후 그대로 복사하면 `upstream:verify → tsc → vitest → vite build`가 돈다 (Phase C에서도 CI는 실행하지 않았다) |
+| OPS-02 | CI에서의 헤드리스 QA | `tools/qa-phase-c.mjs`는 로컬 Chromium + 컴패니언 자식 프로세스 + FFmpeg이 필요하다. 러너에는 Playwright 브라우저, FFmpeg, 그리고 **5분 이상 사는 프로세스**가 필요하다 |
+| OPS-03 | 업스트림 lock 자동 검증 | `npm run upstream:verify`는 CI 템플릿에 포함. 현재 수동 |
+| OPS-04 | 번들 크기 예산 | Studio 439 KB(gzip 135 KB), CSS 28 KB. 컴패니언은 별도 번들(`companion/dist`, skia-canvas/ws는 external) |
+| OPS-05 | Lighthouse/접근성 자동 측정 | 미착수 |
+| OPS-06 | main 병합·운영 배포 | 워크오더 16항에 따라 PO 승인 대상. Phase C 브랜치는 원격 Push까지만 수행 |

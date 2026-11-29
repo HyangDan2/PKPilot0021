@@ -1,4 +1,4 @@
-import { buildTimeline, clipAt, sourceTimeAt, type Timeline, type TimelineClip } from '../core/audio/timeline';
+import { buildTimeline, clipAt, type Timeline, type TimelineClip } from '../core/audio/timeline';
 import { clipSpan, clampClipNumbers, type TrackClip } from '../core/audio/types';
 import { computePeaks, normalizationFactors } from '../core/audio/peaks';
 import { PlaybackEngine, type EngineClip } from '../core/audio/playbackEngine';
@@ -18,9 +18,11 @@ import {
 } from '../core/scene/templates';
 import { analysisFromFrame, type AudioAnalysis } from '../core/audio/analysis';
 import { silentFrame, smoothFrame, buildFrame, type VisualizerFrame } from '../core/visualizer/frame';
-import { analyzeMono, monoMix } from '../core/visualizer/fft';
+import { monoMix } from '../core/visualizer/fft';
 import { ensureImage, loadedImage } from '../core/render/images';
-import { lyricsView, type LyricsView } from '../core/render/lyrics';
+import type { LyricsView } from '../core/render/lyrics';
+import { analysisAtTimeline, lyricsAt } from '../core/render/sources';
+import { tokensAt } from '../core/render/tokens';
 import { renderFrame, sceneAt, type SceneSnapshot } from '../core/render/frame';
 import { ensureVideo, syncVideo, videoFor, videoReady } from '../core/render/video';
 import {
@@ -993,19 +995,27 @@ export class StudioController {
   }
 
   private offlineFrameAt(time: number, config: VisualizerConfig, progress: number): VisualizerFrame | null {
-    const clip = clipAt(this.timeline(), time);
+    const timeline = this.timeline();
+    const clip = clipAt(timeline, time);
     if (!clip) return null;
     const key = `${clip.id}:${config.fftSize}:${config.frequencyMin}:${config.frequencyMax}:${config.sensitivity}:${config.bass}:${config.mid}:${config.treble}:${Math.round(time * 30)}`;
     if (this.lastFrame && this.lastFrameKey === key) return this.lastFrame;
-    const entry = this.media.get(clip.id);
-    const mono = this.monoFor(clip);
-    if (!entry || !mono) return null;
-    const local = sourceTimeAt(clip, time);
-    const source = analyzeMono(mono, entry.buffer.sampleRate, local, config.fftSize);
+    if (!this.monoFor(clip)) return null;
+    // Same shared window the offline renderer uses (crossfades sum both clips).
+    const source = analysisAtTimeline((id) => this.analysisAudio(id), timeline, time, config.fftSize);
+    if (!source) return null;
     const frame = buildFrame(source, config, progress, time);
     this.lastFrameKey = key;
     this.lastFrame = frame;
     return frame;
+  }
+
+  /** Mono samples for one clip, in the shape the shared analysis window wants. */
+  private analysisAudio(clipId: string): { sampleRate: number; mono: Float32Array } | null {
+    const entry = this.media.get(clipId);
+    if (!entry) return null;
+    if (!entry.mono) entry.mono = monoMix(entry.buffer);
+    return { sampleRate: entry.buffer.sampleRate, mono: entry.mono };
   }
 
   artworkAt(time: number): CanvasImageSource | null {
@@ -1035,32 +1045,19 @@ export class StudioController {
   }
 
   tokensAt(time: number): Record<string, string> {
-    const timeline = this.timeline();
-    const clip = clipAt(timeline, time);
-    const index = clip ? clip.index : 0;
-    return {
-      title: clip?.title ?? this.store.project.name,
-      artist: clip?.artist ?? '',
-      album: clip?.album ?? '',
-      index: String(index + 1),
-      total: String(timeline.clips.length),
-      count: String(timeline.clips.length),
-      playlist: this.store.project.name,
-      time: formatClock(time),
-      duration: formatClock(timeline.total),
-      codec: clip?.codec?.toUpperCase() ?? '',
-      year: clip?.year ?? '',
-    };
+    return tokensAt(this.store.project, this.timeline(), time);
   }
 
   /** LRC view at a moment: visible lines, active index, progress, line timing. */
   lyricsViewAt(time: number): LyricsView | null {
-    const timeline = this.timeline();
-    const clip = clipAt(timeline, time);
-    if (!clip) return null;
-    const parsed = this.media.get(clip.id)?.lrc ?? (clip.lyrics ? parseLrc(clip.lyrics) : null);
-    if (!parsed || !parsed.lines.length) return null;
-    return lyricsView(parsed.lines, sourceTimeAt(clip, time));
+    return lyricsAt((id) => this.lrcFor(id), this.timeline(), time);
+  }
+
+  /** Parsed LRC for a clip: the sidecar file first, then inline lyrics. */
+  private lrcFor(clipId: string) {
+    const clip = this.timeline().clips.find((item) => item.id === clipId);
+    const parsed = this.media.get(clipId)?.lrc ?? (clip?.lyrics ? parseLrc(clip.lyrics) : null);
+    return parsed?.lines ?? null;
   }
 
   /** Legacy shape kept for panels that only need text + active index. */
@@ -1185,13 +1182,6 @@ function readAsDataUrl(file: File): Promise<string | null> {
     reader.onerror = () => resolve(null);
     reader.readAsDataURL(file);
   });
-}
-
-function formatClock(seconds: number): string {
-  const safe = Math.max(0, Math.floor(seconds));
-  const m = Math.floor(safe / 60);
-  const s = safe % 60;
-  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
 export type { StudioState };
