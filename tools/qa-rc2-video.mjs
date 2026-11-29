@@ -57,8 +57,10 @@ const TMP = path.join(OUT, 'tmp');
 const QA_MEDIA = '/workspace/downloads/ljoma-phase-d-qa/assets';
 
 const results = [];
+/** Which stage produced a check, so a run of several stages still files each one under its own name. */
+let currentStage = 'harness';
 const check = (name, ok, detail) => {
-  results.push({ name, ok: Boolean(ok), detail: detail === undefined ? undefined : String(detail) });
+  results.push({ stage: currentStage, name, ok: Boolean(ok), detail: detail === undefined ? undefined : String(detail) });
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail !== undefined ? `  — ${detail}` : ''}`);
 };
 const notes = [];
@@ -75,6 +77,7 @@ const REAL_LRC = 'kimiko-ishizaka-goldberg-aria.lrc';
 const REAL_IMAGE = 'vangogh-starry-night.jpg';
 
 async function buildAssets() {
+  currentStage = 'assets';
   await ensureDir(ASSETS);
   await ensureDir(MEDIA);
   const copies = [
@@ -362,6 +365,7 @@ async function frameFromVideo(file, index, fps, name) {
 // ── stage: render ──────────────────────────────────────────────────────────
 
 async function stageRender() {
+  currentStage = 'render';
   const duration = 12;
 
   // 1. A still-image background still exports (regression: nothing about RC2
@@ -684,6 +688,7 @@ const forbiddenSources = [
 ];
 
 async function stageSecurity() {
+  currentStage = 'security';
   for (const entry of forbiddenSources) {
     const project = projectFile({
       name: `RC2 security ${entry.label}`,
@@ -761,7 +766,9 @@ async function stageSecurity() {
     // so "no ffmpeg left" is a property of the code, not of lucky timing.
     await new Promise((resolve) => setTimeout(resolve, 6000));
     const after = await ffmpegChildren();
-    const leftovers = (await readdir(outDir).catch(() => [])).filter((name) => name.includes('partial') || name.endsWith('.mp4'));
+    // Only the cancelled job's own leftovers matter: a finished mp4 from an
+    // earlier run of this stage in the same folder is not a leftover.
+    const leftovers = (await readdir(outDir).catch(() => [])).filter((name) => name.endsWith('.partial.mp4') || name === 'cancel-run.mp4');
     check('security: a running video render cancels to the cancelled state', state === 'cancelled', state || 'no state');
     check(
       'security: cancel leaves no FFmpeg decoder (or encoder) process behind',
@@ -849,6 +856,7 @@ async function ffmpegChildren() {
 // ── stage: preview vs render ───────────────────────────────────────────────
 
 async function stagePreview(assets) {
+  currentStage = 'preview';
   const port = Number(readArg('port', '4183'));
   const companionPort = 8892;
   const token = 'rc2-preview-token-0123456789abcdef';
@@ -983,6 +991,7 @@ async function stagePreview(assets) {
 // ── stage: bundle ──────────────────────────────────────────────────────────
 
 async function stageBundle(assets) {
+  currentStage = 'bundle';
   const dir = path.join(OUT, 'test-project');
   await rm(dir, { recursive: true, force: true });
   await ensureDir(path.join(dir, 'media'));
@@ -1117,8 +1126,17 @@ try {
     }
   }
   combined.generatedAt = new Date().toISOString();
-  for (const stage of STAGE === 'all' ? ['all'] : STAGE.split(',')) {
-    combined.stages[stage] = { at: new Date().toISOString(), summary: summary.summary, results };
+  const byStage = new Map();
+  for (const entry of results) {
+    if (!byStage.has(entry.stage)) byStage.set(entry.stage, []);
+    byStage.get(entry.stage).push(entry);
+  }
+  for (const [stage, entries] of byStage) {
+    combined.stages[stage] = {
+      at: new Date().toISOString(),
+      summary: `${entries.filter((entry) => entry.ok).length}/${entries.length} checks passed`,
+      results: entries,
+    };
   }
   const all = Object.values(combined.stages).flatMap((entry) => entry.results);
   combined.total = { passed: all.filter((entry) => entry.ok).length, checks: all.length };
