@@ -1,5 +1,9 @@
 import type { VisualizerConfig } from '../scene/types';
 import type { VisualizerFrame } from './frame';
+import { drawVisualizerV2 } from './v2/draw';
+import { roundedRect } from './path';
+
+export { roundedRect };
 
 export interface PixelRect {
   x: number;
@@ -171,6 +175,11 @@ function drawOrbit(ctx: Ctx, bars: Float32Array, config: VisualizerConfig, rect:
 
 export function drawVisualizer(ctx: Ctx, frame: VisualizerFrame, config: VisualizerConfig, rect: PixelRect): void {
   if (config.preset === 'off' || rect.w <= 0 || rect.h <= 0) return;
+  // A V2 layer carries its geometry; everything else keeps the Phase A/B path.
+  if (config.geometry) {
+    drawVisualizerV2(ctx, frame, config, rect);
+    return;
+  }
   const bars = frame.bars;
   const count = bars.length;
   if (count === 0) return;
@@ -259,17 +268,3 @@ export function drawVisualizer(ctx: Ctx, frame: VisualizerFrame, config: Visuali
   }
 }
 
-export function roundedRect(ctx: Ctx, x: number, y: number, w: number, h: number, r: number): void {
-  const radius = Math.max(0, Math.min(r, Math.min(w, h) / 2));
-  ctx.beginPath();
-  ctx.moveTo(x + radius, y);
-  ctx.lineTo(x + w - radius, y);
-  ctx.arcTo(x + w, y, x + w, y + radius, radius);
-  ctx.lineTo(x + w, y + h - radius);
-  ctx.arcTo(x + w, y + h, x + w - radius, y + h, radius);
-  ctx.lineTo(x + radius, y + h);
-  ctx.arcTo(x, y + h, x, y + h - radius, radius);
-  ctx.lineTo(x, y + radius);
-  ctx.arcTo(x, y, x + radius, y, radius);
-  ctx.closePath();
-}

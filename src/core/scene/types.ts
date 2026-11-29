@@ -222,7 +222,7 @@ export interface VisualizerConfig {
   smoothing: number;
   frequencyMin: number;
   frequencyMax: number;
-  colorMode: 'solid' | 'gradient';
+  colorMode: 'solid' | 'gradient' | 'cycle';
   color1: string;
   color2: string;
   glow: number;
@@ -236,6 +236,36 @@ export interface VisualizerConfig {
   bass: number;
   mid: number;
   treble: number;
+
+  // ── V2 engine ────────────────────────────────────────────────────────────
+  // Every V2 field is optional: a project without `geometry` is drawn by the
+  // Phase A/B renderer exactly as before, so saved projects and the eight
+  // Phase B templates keep their look until their owner opts in.
+  /** Set → this layer is drawn by `drawVisualizerV2`. */
+  geometry?: 'circular' | 'elliptical' | 'linear' | 'mirror' | 'ribbon' | 'liquid' | 'tunnel';
+  renderStyle?: 'bar' | 'rounded-bar' | 'block' | 'dot' | 'line' | 'filled-wave';
+  motionStyle?: 'serene' | 'dreamy' | 'bouncy' | 'groovy' | 'powerful' | 'dramatic';
+  /** Named palette for the colour system. */
+  palette?: 'aurora' | 'sunset' | 'ocean' | 'sakura' | 'inferno' | 'cosmic';
+  /** Overall energy multiplier (V2). */
+  intensity?: number;
+  /** Motion speed multiplier (V2). */
+  speed?: number;
+  /** Afterimage / echo amount 0…1 (V2). */
+  trail?: number;
+  /** Palette cycle speed in cycles per second (V2 `cycle` colour mode). */
+  cycleSpeed?: number;
+  /** Custom gradient stops when the palette is overridden (2–4 hex colours). */
+  gradientStops?: string[];
+  /** Corner radius as a fraction of the unit width (bar / rounded-bar / block). */
+  cornerRadius?: number;
+  direction?: 'inward' | 'outward' | 'both';
+  /** Stroke width as a fraction of the unit slot (line styles). */
+  lineThickness?: number;
+  /** Moving layers drawn behind the main shape (1–4). */
+  layerCount?: number;
+  /** Spatial smoothing of the bar field 0…1 (V2). */
+  smoothness?: number;
 }
 
 export interface TextData {

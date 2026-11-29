@@ -1,0 +1,128 @@
+/**
+ * Visualizer engine V2 — dynamic colour (WO-04).
+ *
+ * Three modes over one palette ramp:
+ *   solid     one custom colour
+ *   gradient  the palette (or the user's own stops) laid across the shape
+ *   cycle     the same ramp, sliding through itself at `cycleSpeed` — a smooth
+ *             loop, never a jump, because the position is a continuous function
+ *             of time and the ramp wraps with interpolation.
+ */
+
+import type { VisualizerConfig } from '../../scene/types';
+import type { VisualizerColorMode2, VisualizerGeometryId } from './types';
+import { PALETTES, clampColorMode, clampPalette } from './types';
+
+type Ctx = CanvasRenderingContext2D;
+export type Paint = string | CanvasGradient;
+
+const HEX = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i;
+
+export function isHexColor(value: unknown): value is string {
+  return typeof value === 'string' && HEX.test(value.trim());
+}
+
+function toRgb(hex: string): [number, number, number] {
+  const value = hex.trim().replace('#', '');
+  const full = value.length === 3 ? value.split('').map((c) => c + c).join('') : value;
+  return [parseInt(full.slice(0, 2), 16), parseInt(full.slice(2, 4), 16), parseInt(full.slice(4, 6), 16)];
+}
+
+function toHex(rgb: [number, number, number]): string {
+  return `#${rgb.map((c) => Math.max(0, Math.min(255, Math.round(c))).toString(16).padStart(2, '0')).join('')}`;
+}
+
+/** Straight sRGB interpolation — predictable, and every stop is a real colour. */
+export function mixHex(a: string, b: string, t: number): string {
+  const [ar, ag, ab] = toRgb(a);
+  const [br, bg, bb] = toRgb(b);
+  const k = Math.max(0, Math.min(1, t));
+  return toHex([ar + (br - ar) * k, ag + (bg - ag) * k, ab + (bb - ab) * k]);
+}
+
+/** The stops in play: the user's own gradient stops first, else the palette. */
+export function rampStops(config: Pick<VisualizerConfig, 'gradientStops' | 'palette' | 'color1' | 'color2'>): string[] {
+  const custom = Array.isArray(config.gradientStops) ? config.gradientStops.filter(isHexColor) : [];
+  if (custom.length >= 2) return custom.slice(0, 4);
+  const palette = PALETTES[clampPalette(config.palette)];
+  return [...palette.stops];
+}
+
+/** Colour at `u` along a wrapping ramp (0…1, values outside wrap smoothly). */
+export function sampleRamp(stops: string[], u: number): string {
+  if (!stops.length) return '#ffffff';
+  if (stops.length === 1) return stops[0];
+  const wrapped = ((u % 1) + 1) % 1;
+  const scaled = wrapped * stops.length;
+  const index = Math.floor(scaled) % stops.length;
+  return mixHex(stops[index], stops[(index + 1) % stops.length], scaled - Math.floor(scaled));
+}
+
+export function colorMode2(config: Pick<VisualizerConfig, 'colorMode'>): VisualizerColorMode2 {
+  return clampColorMode(config.colorMode);
+}
+
+/** Position of the ramp at a moment: fixed for gradient, moving for cycle. */
+export function rampOffset(config: Pick<VisualizerConfig, 'colorMode' | 'cycleSpeed'>, time: number): number {
+  if (colorMode2(config) !== 'cycle') return 0;
+  const speed = Math.max(0, Math.min(2, config.cycleSpeed ?? 0.2));
+  return time * speed;
+}
+
+/** One flat colour for stroked/filled units that must not vary inside a shape. */
+export function solidColor(config: VisualizerConfig, time: number): string {
+  const mode = colorMode2(config);
+  if (mode === 'solid' && isHexColor(config.color1)) return config.color1;
+  const stops = rampStops(config);
+  if (mode === 'cycle') return sampleRamp(stops, rampOffset(config, time));
+  return stops[Math.min(stops.length - 1, Math.max(0, Math.floor(stops.length / 2)))];
+}
+
+/** Glow colour: the user's own when set, else the live ramp midpoint. */
+export function glowColorFor(config: VisualizerConfig, time: number): string {
+  if (isHexColor(config.glowColor)) return config.glowColor;
+  return solidColor(config, time);
+}
+
+const RING_GEOMETRIES: VisualizerGeometryId[] = ['circular', 'elliptical', 'liquid', 'tunnel'];
+
+export interface PaintRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/**
+ * The paint for one draw. Rings get a radial ramp from the centre (the shape is
+ * a ring, so a linear ramp would only shade one side); rows and ribbons get a
+ * linear ramp at `gradientAngle`.
+ */
+export function paintForV2(ctx: Ctx, config: VisualizerConfig, rect: PaintRect, time: number, geometry: VisualizerGeometryId): Paint {
+  const mode = colorMode2(config);
+  if (mode === 'solid') return solidColor(config, time);
+  const stops = rampStops(config);
+  const offset = rampOffset(config, time);
+  const cx = rect.x + rect.w / 2;
+  const cy = rect.y + rect.h / 2;
+  const samples = stops.length + 1;
+
+  if (typeof ctx.createRadialGradient !== 'function' || !RING_GEOMETRIES.includes(geometry)) {
+    if (typeof ctx.createLinearGradient !== 'function') return solidColor(config, time);
+    const angle = ((config.gradientAngle || 0) * Math.PI) / 180;
+    const half = Math.hypot(rect.w, rect.h) / 2;
+    const gradient = ctx.createLinearGradient(
+      cx - Math.cos(angle) * half,
+      cy - Math.sin(angle) * half,
+      cx + Math.cos(angle) * half,
+      cy + Math.sin(angle) * half,
+    );
+    for (let i = 0; i <= samples; i += 1) gradient.addColorStop(i / samples, sampleRamp(stops, offset + i / samples));
+    return gradient;
+  }
+
+  const extent = Math.max(rect.w, rect.h) / 2;
+  const gradient = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.max(1, extent));
+  for (let i = 0; i <= samples; i += 1) gradient.addColorStop(i / samples, sampleRamp(stops, offset + i / samples));
+  return gradient;
+}

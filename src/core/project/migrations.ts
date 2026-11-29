@@ -18,7 +18,14 @@ import {
   DEFAULT_VISUALIZER,
   defaultEffects,
 } from '../scene/defaults';
-import type { EffectsConfig, Layer } from '../scene/types';
+import type { EffectsConfig, Layer, VisualizerConfig } from '../scene/types';
+import {
+  clampDirection,
+  clampGeometry,
+  clampMotion,
+  clampPalette,
+  clampRenderStyle,
+} from '../visualizer/v2/types';
 
 export const CURRENT_SCHEMA_VERSION = 3;
 
@@ -60,6 +67,52 @@ export function repairEffects(raw: unknown): EffectsConfig {
   return out as unknown as EffectsConfig;
 }
 
+const clampNumber = (value: unknown, min: number, max: number, fallback: number): number => {
+  const number = typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+  return Math.min(max, Math.max(min, number));
+};
+
+/**
+ * Visualizer data with defaults filled in and the V2 fields clamped.
+ *
+ * V2 added only optional keys, so a project file written before it (or by a
+ * build without it) keeps rendering exactly as before: `geometry` is the switch.
+ * When it is present, every other V2 value is brought into range so a hand-edited
+ * or half-written file cannot make the renderer throw.
+ */
+export function repairVisualizer(raw: unknown): VisualizerConfig {
+  const data = { ...DEFAULT_VISUALIZER, ...(isDict(raw) ? raw : {}) } as VisualizerConfig;
+  const geometry = clampGeometry(data.geometry);
+  if (!geometry) {
+    const { geometry: _geometry, renderStyle: _renderStyle, ...rest } = data;
+    return rest as VisualizerConfig;
+  }
+  const hex = (value: unknown, fallback: string) => (typeof value === 'string' && /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(value) ? value : fallback);
+  const stops = Array.isArray(data.gradientStops)
+    ? data.gradientStops.filter((stop): stop is string => typeof stop === 'string' && /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(stop)).slice(0, 4)
+    : [];
+  return {
+    ...data,
+    colorMode: data.colorMode === 'cycle' ? 'cycle' : data.colorMode === 'solid' ? 'solid' : 'gradient',
+    color1: hex(data.color1, DEFAULT_VISUALIZER.color1),
+    color2: hex(data.color2, DEFAULT_VISUALIZER.color2),
+    geometry,
+    renderStyle: clampRenderStyle(geometry, data.renderStyle),
+    motionStyle: clampMotion(data.motionStyle),
+    palette: clampPalette(data.palette),
+    direction: clampDirection(data.direction),
+    intensity: clampNumber(data.intensity, 0, 3, 1),
+    speed: clampNumber(data.speed, 0.05, 4, 1),
+    trail: clampNumber(data.trail, 0, 1, 0.35),
+    cycleSpeed: clampNumber(data.cycleSpeed, 0, 2, 0.2),
+    cornerRadius: clampNumber(data.cornerRadius, 0, 1, 0.5),
+    lineThickness: clampNumber(data.lineThickness, 0.02, 1, 0.35),
+    layerCount: Math.round(clampNumber(data.layerCount, 1, 4, 2)),
+    smoothness: clampNumber(data.smoothness, 0, 1, 0.45),
+    gradientStops: stops.length >= 2 ? stops : undefined,
+  };
+}
+
 /** Fills every layer's type-specific data with current defaults. */
 export function repairLayer(raw: unknown): Layer | null {
   if (!isDict(raw) || typeof raw.id !== 'string' || typeof raw.type !== 'string') return null;
@@ -68,7 +121,9 @@ export function repairLayer(raw: unknown): Layer | null {
   const animation = isDict(raw.animation) ? (raw.animation as Layer['animation']) : {};
   const base = { ...layer, animation };
   if (layer.type === 'visualizer') {
-    return { ...base, data: { ...DEFAULT_VISUALIZER, ...(isDict(layer.data) ? layer.data : {}) } } as Layer;
+    // Without a geometry the V2 keys are dropped, so the layer is drawn by the
+    // legacy engine exactly as it was before V2 existed.
+    return { ...base, data: repairVisualizer(layer.data) } as Layer;
   }
   if (layer.type === 'text') {
     return { ...base, data: { ...DEFAULT_TEXT, ...(isDict(layer.data) ? layer.data : {}) } } as Layer;
