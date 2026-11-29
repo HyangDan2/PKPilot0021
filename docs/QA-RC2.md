@@ -13,7 +13,8 @@
 | 단위 테스트 | **162/162 통과** | `npm test` |
 | 타입 검사 | 통과 (`tsc --noEmit`, `tsc -p tsconfig.companion.json`) | — |
 | Studio 빌드 | 통과 (`vite build`) | `dist/` |
-| 패키징 | **PASS** — 122파일 SHA-256 전부 일치, zip 15,661,049 B | `downloads/ljoma-rc2-qa/release/` |
+| 패키징 | **PASS** — `SHA256SUMS` 124항목 전부 일치, zip 15,675,833 B | `downloads/ljoma-rc2-qa/release/` |
+| 패키지 실행 | **PASS** — 배포 트리에서 24초 배경 영상 프로젝트 렌더 완료(720프레임) | `downloads/ljoma-rc2-qa/release-smoke/` |
 | macOS / Windows 실기 | **BLOCKED** (하드웨어 없음) | `KNOWN_LIMITATIONS.md` |
 | 단일 60분 연속 렌더 | **BLOCKED** (이 컨테이너의 프로세스 5분 제한) | 스크립트: `tools/rc2/render-60min.mjs` |
 | CI 워크플로 등록 | **BLOCKED** (GitHub App `workflows` 권한 없음) | `docs/ci.yml.example` |

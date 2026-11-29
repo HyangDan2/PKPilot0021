@@ -220,9 +220,9 @@ node tools/rc2/package-rc2.mjs --out /workspace/downloads/ljoma-rc2-qa
 | 항목 | 값 |
 | --- | --- |
 | 스테이징 | `/workspace/downloads/ljoma-rc2-qa/release/ljoma-1.0.0-rc2/` |
-| 파일 수 | 122 (SHA-256 **전부 일치**) |
+| 파일 수 | `SHA256SUMS` 124항목 **전부 일치** (매니페스트 29파일 + `node_modules`) |
 | zip | `/workspace/downloads/ljoma-rc2-qa/release/ljoma-1.0.0-rc2.zip` |
-| zip 크기 | 약 15.6 MB |
+| zip 크기 | 15,675,833 B |
 | zip SHA-256 | 빌드마다 달라집니다(문서가 zip 안에 들어가므로). `release/ljoma-1.0.0-rc2.zip.sha256`에 자동 기록되고, 이번 작업 빌드의 값은 릴리스 보고에 첨부했습니다. |
 | 매니페스트 | `release/ljoma-1.0.0-rc2/manifest.json` (upstream SHA·의존성·파일별 해시) |
 | 체크섬 | `release/ljoma-1.0.0-rc2/SHA256SUMS` |
@@ -232,6 +232,8 @@ node tools/rc2/package-rc2.mjs --out /workspace/downloads/ljoma-rc2-qa
 cd release/ljoma-1.0.0-rc2 && sha256sum -c SHA256SUMS | tail -1
 shasum -a 256 ../ljoma-1.0.0-rc2.zip    # macOS
 ```
+
+배포 트리 자체로도 확인했습니다: 압축을 푼 `ljoma-1.0.0-rc2/companion/dist/companion.mjs`가 `capabilities`를 정상 출력하고, 같은 트리에서 테스트 프로젝트(24초, 배경 영상 트림 0–8초 루프)를 720프레임으로 완주했습니다(`downloads/ljoma-rc2-qa/release-smoke/`).
 
 ## 9. 릴리스 게이트 체크리스트
 
@@ -245,7 +247,7 @@ shasum -a 256 ../ljoma-1.0.0-rc2.zip    # macOS
 | G6 | 프리뷰 = 렌더 | 구조 PSNR ≥ 26 dB, 변경 ≤ 6 % | PASS (37.1 dB / 0.20 %) |
 | G7 | 보안 | 경로 탈출·원격 URL·blob 거부, 취소 시 자식 프로세스 0 | PASS (9/9) |
 | G8 | 취소·재시도 | 취소 후 partial 없음, 재시도 가능 | PASS |
-| G9 | 패키징 | `SHA256SUMS` 전부 일치 | PASS (122파일) |
+| G9 | 패키징 | `SHA256SUMS` 전부 일치 | PASS (124항목) |
 | G10 | macOS 실기 | 인코더 검증 + 런처 실행 | **BLOCKED** (하드웨어 없음) |
 | G11 | Windows 실기 | 인코더 검증 + 런처 실행 | **BLOCKED** (하드웨어 없음) |
 | G12 | 60분 연속 렌더 | 한 프로세스 완주, RSS 평탄 | **BLOCKED** (5분 프로세스 제한) |
