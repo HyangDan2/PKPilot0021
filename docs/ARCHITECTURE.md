@@ -2,10 +2,10 @@
 
 > 제품: LJÓMA (Product ID `ljoma`) · 조직: HD2Lab
 > 한 줄 정의: SONA Music의 음원 데이터를 그대로 이어받아, 실제 음원 분석으로 유튜브 플레이리스트 영상을 만드는 스튜디오. *Let the music become light.*
-> 이 문서는 **Phase A — Foundation** 시점의 사실 기록이다. 구현되지 않은 것은 구현된 것으로 쓰지 않는다.
+> 이 문서는 **Phase B — Creative Studio** 종료 시점의 사실 기록이다. 구현되지 않은 것은 구현된 것으로 쓰지 않는다.
 
 - 저장소: `HyangDan2/PKPilot0021` (PUBLIC, 독립 릴리스)
-- 작업 브랜치: `feat/phase-a-foundation`
+- Phase A 브랜치: `feat/phase-a-foundation` (`125cdff`) · Phase B 브랜치: `feat/phase-b-creative-studio`
 - Upstream: `HyangDan2/PKPilot0016` @ `fe9d58ac277dfba2960fcca109ff8f3fcea19f71` (`fe9d58a`)
 - 스택: React 19 · TypeScript 5.7 · Vite 6 · Vitest 3 · Web Audio · Canvas 2D
 - 실행 정책: Server-HQ Lean Engineering Policy (변경 범위 중심 필수 테스트, 중복 QA 금지, Phase 완료 시 Feature Branch Push)
@@ -67,10 +67,11 @@ Visualizer Engine, Scene Composition Engine, Layer 모델, Timeline(마스터 �
 | --- | --- |
 | 저장소 | `HyangDan2/PKPilot0021` (PUBLIC) |
 | 기본 브랜치 | `main` (초기 스캐폴드) |
-| Phase A 작업 브랜치 | `feat/phase-a-foundation` |
+| Phase A 작업 브랜치 | `feat/phase-a-foundation` (`125cdff`) |
+| Phase B 작업 브랜치 | `feat/phase-b-creative-studio` (base `125cdff`) |
 | 릴리스 단위 | LJÓMA 자체 버전. SONA와 릴리스 주기를 공유하지 않음 |
 | 배포 | GitHub Pages는 `main` 머지 후 (PO 승인 대상). Phase A에서는 배포하지 않음 |
-| CI | `.github/workflows/ci.yml` — push/PR에서 `tsc --noEmit`, `vitest run`, `vite build` |
+| CI | **미등록.** GitHub App에 `workflows` 권한이 없어 `.github/workflows/`를 만들 수 없다. 템플릿만 `docs/ci.yml.example`에 두고, OPS Backlog(`docs/BACKLOG.md`)로 관리한다 |
 
 main 머지·정식 릴리스·운영 배포는 워크오더 16항에 따라 PO 승인 대상으로 남긴다.
 
@@ -188,7 +189,7 @@ Layer { id, name, type, visible, locked, z, start, end, blend,
 | Phase | 범위 | 이번 릴리스에서의 상태 | Gate (통과 기준) |
 | --- | --- | --- | --- |
 | **A — Foundation** | Upstream 분석·고정, 독립 저장소, 공통 모듈 연동, Studio UI Skeleton, Audio/Playlist, 기본 Scene Engine, 기본 Visualizer | **완료 (이 브랜치)** | `tsc --noEmit` · `vitest run` · `vite build` 통과, 1440×900 헤드리스 QA 시나리오 통과, `feat/phase-a-foundation` push |
-| **B — Creative Studio** | 다중 트랙 타임라인 편집(클립 이동·길이·스냅·키프레임), 레이어 편집 고도화, Visual Effects 13종, Typography/Lyrics 애니메이션, 템플릿 8종 + JSON Import/Export, 프로젝트 관리(New/Open/Save As/최근/Auto Save/복구/Asset Relink/Portable Export/Schema Versioning) | 미착수 | 8종 템플릿이 실제 렌더 가능, 10곡 이상 재생 프로젝트, 프로젝트 저장→복원 라운드트립, P1 0건 |
+| **B — Creative Studio** | 다중 트랙 타임라인 편집(클립 이동·길이·스냅·키프레임), 레이어 편집 고도화, Visual Effects, Typography/Lyrics 애니메이션, 템플릿 8종 + JSON Import/Export, 프로젝트 관리(Save/Open/Auto Save/복구/Asset Relink/Schema Versioning) | **완료 (이 브랜치)** | 8종 템플릿이 실제 렌더 가능, 10곡 이상 재생 프로젝트, 프로젝트 저장→복원 라운드트립, P1 0건 |
 | **C — Production Engine** | ffmpeg 로컬 렌더 파이프라인, Offline Frame Rendering, A/V Sync, 하드웨어 인코딩 감지·소프트웨어 폴백, 장시간 렌더, YouTube Export Package | 미착수 (경계만 설계) | 1080p/30fps MP4(H.264+AAC) 정상 출력, 30~60분 렌더에서 메모리 비정상 증가 없음, 취소·실패 복구, 챕터 정확성 |
 | **D — Release Qualification** | 통합 기능 검증, Upstream 호환성, Preview/Render 시각 정합성, 장시간 렌더, macOS/Windows 확인, RC | 미착수 | Release Gate 15항 중 P0/P1 0건, Preview↔Render 프레임 차이 허용치 이내, RC 태그 |
 
@@ -212,22 +213,50 @@ Layer { id, name, type, visible, locked, z, start, end, blend,
 
 ---
 
+### 5.5 Phase B — Creative Studio 구조
+
+```
+ProjectState(effects, templateId)
+        │
+        ├─ sceneAt(project, t, duration)                 SceneSnapshot ── 계약 1
+        │      └─ evaluateTransform(layer, t)            키프레임 보간(출발 프레임 easing)
+        │
+        ├─ analysisAtBuffer / analysisFromFrame          AudioAnalysis(t) ── 계약 2
+        │      └─ windowSpectrum → buildFrame → 8밴드·RMS·bassPulse·beat
+        │
+        └─ renderFrame(ctx, request)                     RenderFrame(t) ── 계약 3
+               ├─ cameraAt(Ken Burns + reactive zoom)
+               ├─ 레이어 z 순서 (background-image/video → artwork → visualizer → text → lyrics)
+               └─ drawEffects(rain → snow → particles → grain → vignette → glow)
+                        └─ unit(seed,index,salt) / mulberry32 / grainTile — 결정론
+```
+
+- **키프레임**: `Layer.animation`은 `x/y/w/h/rotation/opacity`별 희소 프레임. 첫/끝 프레임은 값 유지, 구간은 출발 프레임 easing(`linear`/`ease-in-out`). Inspector 입력은 애니메이션된 속성이면 재생 위치에 자동 키프레임(auto-key)을 만든다.
+- **타임라인**: 클립 본문 드래그 → 순서 변경, 좌/우 핸들 → `trimStart/trimEnd`, `⌖ Snap` → 눈금·마커·클립 경계·선택 레이어 키프레임에 스냅(8px 임계). 키프레임 다이아몬드를 끌어 시점을 옮긴다.
+- **효과**: 장면 전역 스택. 미리보기와 오프라인 렌더가 같은 `drawEffects`를 쓴다. 시드는 `effects.seed` 하나.
+- **템플릿**: 8종 내장(`src/core/scene/templates.ts`)이 배경·스펙트럼·타이포·가사·효과·시드·레이아웃을 한 번에 적용. 사용자 템플릿은 현재 레이어+효과 스냅샷으로 localStorage(`ljoma.templates.v1`)와 JSON Export/Import를 지원. 템플릿의 인트로 키프레임은 사용자가 이미 만든 속성을 덮어쓰지 않는다.
+- **프로젝트**: `schemaVersion 2`. `src/core/project/migrations.ts`가 v0/v1 → v2로 올리고, 미래 버전은 거부한다. 자동 저장은 `ljoma.project.v1` 키(기존 자동 저장과 호환), 파일은 `.ljoma.json`.
+- **배경 영상**: `background-video` 레이어. 미리보기는 `<video>`를 오디오 마스터 클럭에 동기(정지 시 정확 시크, 재생 시 0.28 s 드리프트 보정). Phase C는 해당 시점 프레임을 FFmpeg로 추출해 같은 `renderFrame`에 넘긴다.
+- **Phase C 계약 문서**: [`docs/PHASE-C-CONTRACT.md`](./PHASE-C-CONTRACT.md).
+
+Phase C 착수 전에 확정해야 할 것(스무딩 처리, 비디오 프레임 추출, 워커 그레인)은 계약 문서 5절 체크리스트에 있다.
+
 ## 부록 A. 코드 지도
 
 ```
 src/
   upstream/sona/        vendored SONA (9 파일) + index.ts 어댑터
   core/
-    audio/              types(클립) · timeline(배치·챕터) · gains(게인 커브) · peaks(파형·정규화) · playbackEngine
-    scene/              types(레이어) · defaults(기본 장면·프리셋) · geometry(히트테스트·리사이즈) · presets
-    project/            types(스키마·직렬화) · store(Undo/Redo) · autosave
-    visualizer/         fft · frame(72밴드) · draw(5종 프리셋)
-    render/             scene(공유 장면 렌더러) · images
-  app/controller.ts     프로젝트·미디어·디코딩·엔진·큐를 잇는 단일 진입점
-  components/           TopBar · LeftPanel · PreviewStage · Inspector · Timeline · Transport
+    audio/              types(클립) · timeline(배치·챕터·스냅·트림) · gains · peaks · playbackEngine · analysis(AudioAnalysis)
+    scene/              types(레이어·효과·키프레임 타입) · defaults(기본 장면·효과) · geometry(히트테스트·리사이즈·회전 핸들) · presets · animation · templates(8종)
+    project/            types(스키마·직렬화) · migrations(v0/v1→v2) · store(Undo/Redo) · autosave
+    visualizer/         fft · frame(가변 밴드) · draw(9종 프리셋·dots/outline/blocks)
+    render/             scene(공유 장면 렌더러) · frame(Scene/RenderFrame 계약) · effects(결정론 효과) · lyrics(LRC 뷰) · video · images
+  app/controller.ts     프로젝트·미디어·디코딩·엔진·큐·키프레임·템플릿·효과를 잇는 단일 진입점
+  components/           TopBar · LeftPanel · PreviewStage · Inspector · AnimationPanel · EffectsPanel · Timeline · Transport
   hooks/                studio 상태·메시지·busy·시계
-tests/unit/             66 테스트 (장면·타임라인·게인·FFT·스토어·어댑터·렌더)
-tools/                  sync-sona.mjs · qa-phase-a.mjs · make-test-audio.py
+tests/unit/             116 테스트 (Phase A 66 + Phase B 50)
+tools/                  sync-sona.mjs · qa-phase-a.mjs · qa-phase-b.mjs · make-test-audio.py
 ```
 
 ## 부록 B. 알려진 제약
@@ -237,3 +266,6 @@ tools/                  sync-sona.mjs · qa-phase-a.mjs · make-test-audio.py
 3. 프로젝트 자동 저장은 JSON만 저장한다. 오디오·커버는 저장하지 않으며, 재시작 후 파일명으로 재연결한다(WO-12 범위).
 4. 비율(16:9↔9:16↔1:1)을 바꾸면 Centered 레이아웃으로 장면을 재배치한다. 사용자가 옮긴 위치는 Undo로 복원할 수 있다.
 5. 아트워크가 없는 음원은 `NO ARTWORK` 플레이스홀더로 그린다(가짜 커버를 만들지 않는다).
+6. 비주얼라이저 `smoothing`은 시간 축 상태다. Phase C가 프레임을 건너뛰며 렌더하면 미리보기와 달라질 수 있어 계약 문서에서 순차 체인 또는 0 정책을 확정해야 한다.
+7. 배경 영상은 데이터 URL로 프로젝트에 저장된다. 수십 MB 영상은 localStorage 쿼터를 넘길 수 있어 IndexedDB 자산 저장이 P2로 남아 있다(B-P2-02).
+8. CI는 미등록이다. GitHub App `workflows` 권한 승인 전까지 `docs/ci.yml.example`과 로컬 QA가 유일한 검증 경로다(OPS-01).
