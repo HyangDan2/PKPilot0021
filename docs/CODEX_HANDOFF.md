@@ -245,8 +245,8 @@ shasum -a 256 ../ljoma-1.0.0-rc2.zip    # macOS
 | G4 | 빌드 | `vite build`, `companion:build` | PASS |
 | G5 | 배경 영상 내보내기 | MP4 + WebM(VP9/AV1), 프레임 시각 정확 | PASS (17/17) |
 | G6 | 프리뷰 = 렌더 | 구조 PSNR ≥ 26 dB, 변경 ≤ 6 % | PASS (37.1 dB / 0.20 %) |
-| G7 | 보안 | 경로 탈출·원격 URL·blob 거부, 취소 시 자식 프로세스 0 | PASS (9/9) |
-| G8 | 취소·재시도 | 취소 후 partial 없음, 재시도 가능 | PASS |
+| G7 | 보안 | 경로 탈출·원격 URL·blob 거부, 취소 시 자식 프로세스 0 | PASS (10/10) |
+| G8 | 취소·재시도 | 취소 후 partial 없음, 재시도가 디코더를 새로 열어 완주 | PASS |
 | G9 | 패키징 | `SHA256SUMS` 전부 일치 | PASS (124항목) |
 | G10 | macOS 실기 | 인코더 검증 + 런처 실행 | **BLOCKED** (하드웨어 없음) |
 | G11 | Windows 실기 | 인코더 검증 + 런처 실행 | **BLOCKED** (하드웨어 없음) |

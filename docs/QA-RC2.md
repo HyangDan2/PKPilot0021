@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | 배경 영상 MP4/WebM 내보내기 | **PASS** (17/17) | `downloads/ljoma-rc2-qa/qa-rc2-video-render.json` |
 | 프리뷰 = 렌더 (배경 영상) | **PASS** (5/5) | `downloads/ljoma-rc2-qa/qa-rc2-video-preview.json` |
-| 보안·취소·프로세스 정리 | **PASS** (9/9) | `downloads/ljoma-rc2-qa/qa-rc2-video-security.json` |
+| 보안·취소·재시도·프로세스 정리 | **PASS** (10/10) | `downloads/ljoma-rc2-qa/qa-rc2-video-security.json` |
 | 테스트 프로젝트 번들 | **PASS** (13파일 · 49.7 MB) | `downloads/ljoma-rc2-qa/test-project/` |
 | 단위 테스트 | **162/162 통과** | `npm test` |
 | 타입 검사 | 통과 (`tsc --noEmit`, `tsc -p tsconfig.companion.json`) | — |
@@ -93,7 +93,7 @@ Studio를 Chromium에 띄워 `window.__ljoma.renderAt`로 캔버스를 그리고
 대조: 비디오 레이어를 숨기면 PSNR 5.2 dB / 변경 99.7 % — 프리뷰 프레임에 실제로 영상이 들어 있습니다. Studio 콘솔 오류 0건.
 스크린샷: `downloads/ljoma-rc2-qa/screenshots/preview-video-*.png`, `render-video-*.png`.
 
-## 4. 보안·취소 (9/9)
+## 4. 보안·취소·재시도 (10/10)
 
 스크립트: `tools/qa-rc2-video.mjs --stage security` · 결과: `qa-rc2-video-security.json`
 
@@ -107,7 +107,9 @@ Studio를 Chromium에 띄워 `window.__ljoma.renderAt`로 캔버스를 그리고
 
 모두 **프레임을 그리기 전에** 실패하고 출력 파일을 만들지 않았습니다.
 
-취소: API로 90초 프로젝트(배경 영상 + 비주얼라이저)를 시작하고 6초 뒤 취소 → 상태 `cancelled`, 취소 직전 FFmpeg 2개(인코더+디코더) → 취소 후 **0개**, partial 파일 없음.
+취소: API로 90초 프로젝트(배경 영상 + 비주얼라이저)를 시작하고 6초 뒤 취소 → 상태 `cancelled`, 취소 직전 FFmpeg 2개(인코더+디코더) → 취소 후 **0개**, partial 파일 없음(SIGTERM→2초/1초→SIGKILL 유예를 넘겨 확인).
+
+재시도: 8초 프로젝트를 시작 → 2.5초 뒤 취소 → 같은 잡을 재시도(`retryOf` 기록) → 디코더를 새로 열어 **completed**, `retry-run.mp4` 생성.
 
 ## 5. 성능 (이 QA 호스트: Linux x64 · 2 vCPU · GPU 없음)
 

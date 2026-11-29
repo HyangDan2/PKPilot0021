@@ -769,6 +769,62 @@ async function stageSecurity() {
       `before cancel: ${before.length} ffmpeg · after: ${after.length}${after.length ? ` → ${after.join(' | ').slice(0, 200)}` : ''}`,
     );
     check('security: cancel leaves no partial output file', leftovers.length === 0, leftovers.join(', ') || 'none');
+
+    // Retry after a cancel must build a fresh runner (new encoder, new video
+    // decoder) and finish. A short project keeps this inside the harness budget.
+    const shortProject = projectFile({
+      name: 'RC2 retry',
+      seconds: 8,
+      layers: [stillBackground(), videoLayer({ videoUrl: 'lujiazui-night-720p.mp4', fileName: 'lujiazui-night-720p.mp4' })],
+    });
+    const shortPath = await writeProject('retry', shortProject);
+    const createdShort = await (
+      await fetch(`http://127.0.0.1:${port}/api/jobs`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-ljoma-token': token },
+        body: JSON.stringify({
+          project: JSON.parse(await readFile(shortPath, 'utf8')),
+          mediaDirectory: MEDIA,
+          settings: {
+            outputDirectory: outDir,
+            fileName: 'retry-run',
+            preset: 'youtube-standard',
+            width: 640,
+            height: 360,
+            fps: 30,
+            quality: 'small',
+            encoder: 'auto',
+            aspectPolicy: 'fit',
+            youtubePackage: false,
+            thumbnailTime: null,
+            description: '',
+            copyright: '',
+          },
+        }),
+      })
+    ).json();
+    const shortId = createdShort?.job?.id;
+    await new Promise((resolve) => setTimeout(resolve, 2500));
+    await fetch(`http://127.0.0.1:${port}/api/jobs/${shortId}/cancel`, { method: 'POST', headers: { 'x-ljoma-token': token } });
+    await new Promise((resolve) => setTimeout(resolve, 2500));
+    const retried = await (
+      await fetch(`http://127.0.0.1:${port}/api/jobs/${shortId}/retry`, { method: 'POST', headers: { 'x-ljoma-token': token } })
+    ).json();
+    const retryId = retried?.job?.id;
+    let retryState = '';
+    const retryDeadline = Date.now() + 120_000;
+    while (Date.now() < retryDeadline) {
+      const status = await (await fetch(`http://127.0.0.1:${port}/api/jobs/${retryId}`, { headers: { 'x-ljoma-token': token } })).json();
+      retryState = status?.job?.state ?? '';
+      if (['completed', 'failed', 'cancelled'].includes(retryState)) break;
+      await new Promise((resolve) => setTimeout(resolve, 700));
+    }
+    const retryArtifact = path.join(outDir, 'retry-run.mp4');
+    check(
+      'security: retry after a cancel decodes the video again and completes',
+      retryState === 'completed' && exists(retryArtifact),
+      `retry job ${retryId} → ${retryState}${retried?.job?.retryOf ? ` (retryOf ${retried.job.retryOf})` : ''}`,
+    );
   } finally {
     await stopCompanion(companion);
   }
