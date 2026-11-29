@@ -169,6 +169,27 @@ describe('scene rendering', () => {
     expect(ctx.calls.save).toBeGreaterThanOrEqual(6);
   });
 
+  it('keeps editor placeholders out of a rendered frame', () => {
+    const ctx = mockCtx() as unknown as CanvasRenderingContext2D & { texts: string[] };
+    const layers = createDefaultLayers('16:9');
+    const lyrics = layers.find((layer) => layer.type === 'lyrics')!;
+    renderScene(ctx, {
+      layers,
+      comp,
+      time: 3,
+      visualizer: frame,
+      lyrics: null,
+      tokens: { title: 'Glass Wave' },
+      artwork: null,
+      background: null,
+      duration: 120,
+      showPlaceholders: false,
+    });
+    expect(ctx.texts).toContain('Glass Wave');
+    expect(ctx.texts).not.toContain('NO ARTWORK');
+    expect(ctx.texts.join(' ')).not.toContain(lyrics.type === 'lyrics' ? lyrics.data.fallback : 'never');
+  });
+
   it('skips hidden layers', () => {
     const ctx = mockCtx() as unknown as CanvasRenderingContext2D & { calls: Record<string, number>; texts: string[] };
     const layers = createDefaultLayers('16:9');

@@ -265,18 +265,22 @@ function layoutFor(layout: TemplateLayout, aspect: AspectId, comp: { width: numb
         lyrics: { transform: { x: 0.5, y: portrait ? 0.52 : 0.54, w: 0.84, h: portrait ? 0.4 : 0.46 } },
       };
     case 'vinyl':
+      // The disc was larger than the title's band and the two overlapped
+      // (D-03). A slightly smaller disc keeps the vinyl look and a clean top line.
       return {
         'background-image': { transform: { x: 0.5, y: 0.5, w: 1, h: 1 } },
-        'album-artwork': { transform: { x: 0.5, y: portrait ? 0.42 : 0.45, w: portrait ? 0.78 : 0.42, h: portrait ? (0.78 * comp.width) / comp.height : (0.42 * comp.width) / comp.height } },
+        'album-artwork': { transform: { x: 0.5, y: portrait ? 0.42 : 0.46, w: portrait ? 0.68 : 0.32, h: portrait ? (0.68 * comp.width) / comp.height : (0.32 * comp.width) / comp.height } },
         visualizer: { transform: { x: 0.5, y: portrait ? 0.78 : 0.82, w: portrait ? 0.84 : 0.62, h: 0.1 } },
         text: { transform: { x: 0.5, y: portrait ? 0.08 : 0.09, w: 0.84, h: 0.09 } },
         lyrics: { transform: { x: 0.5, y: portrait ? 0.92 : 0.93, w: 0.82, h: 0.09 } },
       };
     case 'orb':
+      // The ring reached the title band (D-03); it now sits inside the middle
+      // 80% of the frame, with the cover centred in it.
       return {
         'background-image': { transform: { x: 0.5, y: 0.5, w: 1, h: 1 } },
-        'album-artwork': { transform: { x: 0.5, y: portrait ? 0.42 : 0.43, w: portrait ? 0.5 : 0.24, h: portrait ? (0.5 * comp.width) / comp.height : (0.24 * comp.width) / comp.height } },
-        visualizer: { transform: { x: 0.5, y: portrait ? 0.42 : 0.43, w: portrait ? 0.84 : 0.56, h: portrait ? (0.84 * comp.width) / comp.height : (0.56 * comp.width) / comp.height }, z: 5 },
+        'album-artwork': { transform: { x: 0.5, y: portrait ? 0.4 : 0.4, w: portrait ? 0.5 : 0.24, h: portrait ? (0.5 * comp.width) / comp.height : (0.24 * comp.width) / comp.height } },
+        visualizer: { transform: { x: 0.5, y: portrait ? 0.4 : 0.4, w: portrait ? 0.72 : 0.42, h: portrait ? (0.72 * comp.width) / comp.height : (0.42 * comp.width) / comp.height }, z: 5 },
         text: { transform: { x: 0.5, y: portrait ? 0.78 : 0.83, w: 0.84, h: 0.1 } },
         lyrics: { transform: { x: 0.5, y: portrait ? 0.9 : 0.93, w: 0.82, h: 0.09 } },
       };
@@ -285,11 +289,25 @@ function layoutFor(layout: TemplateLayout, aspect: AspectId, comp: { width: numb
       return {
         'background-image': { transform: { x: 0.5, y: 0.5, w: 1, h: 1 } },
         'album-artwork': { transform: { x: 0.5, y: portrait ? 0.44 : 0.43, w: portrait ? 0.72 : 0.3, h: portrait ? (0.72 * comp.width) / comp.height : (0.3 * comp.width) / comp.height } },
-        visualizer: { transform: { x: 0.5, y: portrait ? 0.76 : 0.78, w: 0.84, h: portrait ? 0.16 : 0.16 } },
+        // The bar band used to end where the lyric block starts, so the top
+        // context line sat on the visualizer's tail (D-03). Lifted a little.
+        visualizer: { transform: { x: 0.5, y: portrait ? 0.74 : 0.76, w: 0.84, h: portrait ? 0.16 : 0.16 } },
         text: { transform: { x: 0.5, y: portrait ? 0.08 : 0.09, w: 0.84, h: 0.1 } },
         lyrics: { transform: { x: 0.5, y: portrait ? 0.91 : 0.92, w: 0.82, h: 0.1 } },
       };
   }
+}
+
+/**
+ * Moves authored `y` keyframes by a layout change.
+ *
+ * Applying a template moves the text layer; a keyframe animation holds absolute
+ * positions, so without this the title stays where the previous template put it
+ * (D-03: a DRAUMR title rendered at the NEON position).
+ */
+function rebaseY(animation: LayerAnimation | undefined, delta: number): LayerAnimation | undefined {
+  if (!animation?.y || !animation.y.length || Math.abs(delta) < 1e-9) return animation;
+  return { ...animation, y: animation.y.map((frame) => ({ ...frame, value: frame.value + delta })) };
 }
 
 /** Adds the template's intro without discarding animation the user authored. */
@@ -383,7 +401,7 @@ export function applyTemplate(project: {
           ...template.text,
           size: Math.round((template.text.size ?? 54) * (portrait ? 1.15 : 1)),
         },
-        animation: mergeIntro(layer.animation, introAnimation(template, transform.y)),
+        animation: mergeIntro(rebaseY(layer.animation, transform.y - layer.transform.y), introAnimation(template, transform.y)),
       } as Layer;
     } else if (layer.type === 'lyrics') {
       next = {

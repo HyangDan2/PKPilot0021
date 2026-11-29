@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { StudioController } from '../app/controller';
 import type { StudioState } from '../core/project/store';
 import { Icons } from './Icons';
+import { APP_INFO } from '../core/appInfo';
 
 interface Props {
   controller: StudioController;
@@ -10,9 +11,10 @@ interface Props {
   onOpen: () => void;
   onSave: () => void;
   onExport: () => void;
+  onAbout: () => void;
 }
 
-export function TopBar({ controller, state, busy, onOpen, onSave, onExport }: Props) {
+export function TopBar({ controller, state, busy, onOpen, onSave, onExport, onAbout }: Props) {
   const [name, setName] = useState(state.project.name);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
@@ -67,6 +69,10 @@ export function TopBar({ controller, state, busy, onOpen, onSave, onExport }: Pr
               }}
             >
               <Icons.export size={13} /> 영상 내보내기
+            </button>
+            <div className="menu-sep" />
+            <button className="menu-item" onClick={() => { setMenuOpen(false); onAbout(); }} data-testid="about-menu-item">
+              <Icons.sparkle size={13} /> 정보 (About LJÓMA)
             </button>
             <div className="menu-sep" />
             <div className="menu-keys">
@@ -139,7 +145,8 @@ export function TopBar({ controller, state, busy, onOpen, onSave, onExport }: Pr
         </span>
       )}
 
-      <span className="pill">SONA fe9d58a</span>
+      <span className="pill" title={`LJÓMA ${APP_INFO.version}`}>{APP_INFO.version}</span>
+      <span className="pill">SONA {APP_INFO.upstream.short}</span>
       <button className="btn primary" onClick={onExport} title="영상 내보내기 (MP4 + YouTube 패키지)" data-testid="export-button">
         <Icons.export size={14} /> Export
       </button>

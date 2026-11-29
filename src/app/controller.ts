@@ -309,6 +309,7 @@ export class StudioController {
         lrc: lrcText ? parseLrc(lrcText) : null,
       };
       this.media.set(clip.id, entry);
+      this.warmArtwork(clip.id);
       added.push(lrcText ? { ...clip, lyrics: lrcText } : clip);
       report.added.push(file.name);
       if (lrcText) report.lyrics += 1;
@@ -380,6 +381,7 @@ export class StudioController {
     }
     if (!patches.size) return { added: [], failed: [], lyrics: 0 };
     for (const [id, { track, loaded }] of patches) {
+      this.warmArtwork(id);
       this.media.set(id, {
         file: matched.find((file) => file.name.toLowerCase() === track.fileName.toLowerCase()) ?? null,
         buffer: loaded.buffer,
@@ -1023,7 +1025,19 @@ export class StudioController {
     if (!clip) return null;
     const entry = this.media.get(clip.id);
     if (!entry?.artworkUrl) return null;
+    // The preview used to wait for an image nobody had asked to load, so a
+    // track with embedded art showed "NO ARTWORK" while the render showed the
+    // cover (D-03). Warm it here and repaint when it arrives.
+    this.warmArtwork(clip.id);
     return loadedImage(entry.artworkUrl);
+  }
+
+  /** Starts decoding a clip's embedded artwork once, and repaints on arrival. */
+  private warmArtwork(clipId: string): void {
+    const url = this.media.get(clipId)?.artworkUrl;
+    if (!url || loadedImage(url)) return;
+    ensureImage(url);
+    void this.whenImage(url);
   }
 
   backgroundImage(): CanvasImageSource | null {

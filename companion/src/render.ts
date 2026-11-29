@@ -15,7 +15,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { copyFile, mkdir, rm, stat } from 'node:fs/promises';
 import { statSync } from 'node:fs';
 import { existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { isAbsolute, join, relative } from 'node:path';
 import type { Image } from 'skia-canvas';
 import { buildTimeline, clipAt, type Timeline } from '../../src/core/audio/timeline';
 import type { TrackClip } from '../../src/core/audio/types';
@@ -23,7 +23,7 @@ import { normalizationFor, renderMix, type MixPlan } from '../../src/core/audio/
 import type { ProjectState } from '../../src/core/project/types';
 import { compOf, type CompSize } from '../../src/core/scene/defaults';
 import { renderFrame } from '../../src/core/render/frame';
-import { frameSourcesAt, type ClipAnalysisAudio } from '../../src/core/render/sources';
+import { frameSourcesAt, visualizerConfigOf, visualizerWarmup, type ClipAnalysisAudio } from '../../src/core/render/sources';
 import type { VisualizerFrame } from '../../src/core/visualizer/frame';
 import type { LrcLine } from '../../src/upstream/sona/LrcParser';
 import { parseLrc } from '../../src/upstream/sona';
@@ -42,8 +42,8 @@ import {
   type VerifyReport,
 } from './ffmpeg';
 import { decodePcm, extractArtwork, measurePeak, readLrcSidecar, toMono, wavInfo, WavWriter, type ClipPcm } from './audio';
-import { clearImageCache, createSurface, installGrainSurface, loadImage, materializeVideo, probeVideo, registerFonts, VideoFrameReader, type Surface } from './canvas';
-import type { CompanionConfig } from './config';
+import { clearImageCache, createSurface, installGrainSurface, loadImage, registerFonts, type Surface } from './canvas';
+import { safeMediaName, type CompanionConfig } from './config';
 import { writePackage, type PackageResult } from './ytpackage';
 
 // ── export profiles ────────────────────────────────────────────────────────
@@ -219,11 +219,18 @@ export class MediaLibrary {
   ) {}
 
   fileFor(clip: TrackClip): string | null {
+    // Project files are untrusted input: only a bare file name is ever joined
+    // onto the media folder (D-04, path traversal).
+    const name = safeMediaName(clip.fileName);
     const explicit = this.explicit[clip.id];
-    if (explicit && existsSync(explicit)) return explicit;
-    const direct = join(this.mediaDirectory, clip.fileName);
+    if (explicit && existsSync(explicit)) {
+      const rel = relative(this.mediaDirectory, explicit);
+      if (rel && !rel.startsWith('..') && !isAbsolute(rel)) return explicit;
+    }
+    if (!name) return null;
+    const direct = join(this.mediaDirectory, name);
     if (existsSync(direct)) return direct;
-    const base = clip.fileName.replace(/\.[^.\\/]+$/, '');
+    const base = name.replace(/\.[^.\\/]+$/, '');
     for (const candidate of [base, `${base}.mp3`, `${base}.flac`, `${base}.m4a`, `${base}.wav`, `${base}.ogg`, `${base}.opus`]) {
       const path = join(this.mediaDirectory, candidate);
       if (existsSync(path)) return path;
@@ -340,15 +347,17 @@ class Composer {
   }
 
   draw(request: Parameters<typeof renderFrame>[1]): void {
+    // An exported file never carries editor hints such as "NO ARTWORK".
+    const frame = { ...request, showPlaceholders: false };
     if (this.sameAspect) {
       const scale = this.output.width / this.comp.width;
       const ctx = this.outSurface.ctx;
       ctx.setTransform(scale, 0, 0, scale, 0, 0);
-      renderFrame(ctx, request);
+      renderFrame(ctx, frame);
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       return;
     }
-    renderFrame(this.sceneSurface.ctx, request);
+    renderFrame(this.sceneSurface.ctx, frame);
     const ctx = this.outSurface.ctx;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = '#000000';
@@ -548,24 +557,18 @@ export class RenderRunner {
       const mixMs = Date.now() - mixStarted;
 
       // ── video frame source (only when the scene uses one) ────────────────
-      let videoReader: VideoFrameReader | null = null;
       const videoLayer = project.layers.find((layer) => layer.type === 'background-video' && layer.visible);
       if (videoLayer && videoLayer.type === 'background-video' && videoLayer.data.videoUrl) {
-        const videoFile = materializeVideo(videoLayer.data.videoUrl, join(tempDir, 'background-video-source'));
-        if (videoFile) {
-          tempFiles.push(videoFile);
-          const info = await probeVideo(this.env.tools.ffprobe, videoFile);
-          if (info) {
-            videoReader = new VideoFrameReader(this.env.tools.ffmpeg!, info, settings.fps);
-            warnings.push(`background video ${info.width}x${info.height} ${info.fps.toFixed(2)}fps is sampled at frame timestamps`);
-          } else {
-            warnings.push('background video could not be probed; the layer renders as a solid plate');
-          }
-        } else {
-          warnings.push('background video is a Blob URL that the companion cannot read; re-import it as a file or data URL');
-        }
+        // The Studio preview plays a background video in the browser, but the
+        // offline frame reader is not qualified for v1.0.0-rc1: on the release
+        // QA host it read one frame every 8 s (frame pipe never filling), which
+        // looks like a hung export. Fail fast with something a person can act on
+        // instead of rendering for hours (see KNOWN_LIMITATIONS.md).
+        throw new RenderError(
+          'background video is not supported in MP4 export yet — set a still image or gradient as the background, or hide the video layer',
+          'unsupported-layer',
+        );
       }
-
       const backgroundImage = await (async () => {
         const layer = project.layers.find((item) => item.type === 'background-image');
         if (layer && layer.type === 'background-image' && layer.data.kind === 'image' && layer.data.imageUrl) {
@@ -671,11 +674,9 @@ export class RenderRunner {
             previousFrame = sources.visualizer;
             if (profile) profile.sources += performance.now() - pSources;
 
-            let videoFrame: unknown = null;
-            if (videoReader && videoLayer && videoLayer.type === 'background-video') {
-              const offset = videoLayer.data.syncOffset ?? 0;
-              videoFrame = await videoReader.frameAt(Math.max(0, Math.round((time + offset) * settings.fps)));
-            }
+            // v1.0.0-rc1 exports still backgrounds only; a visible video layer
+            // is refused above, so there is no frame reader here.
+            const videoFrame: unknown = null;
 
             const pDraw = profile ? performance.now() : 0;
             composer.draw({
@@ -879,13 +880,16 @@ export class RenderRunner {
     const comp = compOf(options.project.aspect);
     const sameAspect = Math.abs(options.width / options.height - comp.width / comp.height) < 0.005;
     const composer = new Composer({ width: options.width, height: options.height }, comp, options.policy, sameAspect);
+    const stillLookup = (id: string) => options.library.analysisAudio(id);
+    const stillConfig = visualizerConfigOf(options.project);
+    const warm = stillConfig ? visualizerWarmup(stillLookup, options.timeline, stillConfig, options.time) : null;
     const sources = frameSourcesAt(
       options.project,
       options.timeline,
-      (id) => options.library.analysisAudio(id),
+      stillLookup,
       (id) => options.library.lrcById(new Map(options.timeline.clips.map((clip) => [clip.id, clip])), id),
       options.time,
-      null,
+      warm,
     );
     composer.draw({
       project: options.project,
@@ -983,7 +987,10 @@ export async function renderStillFile(
   const clip = clipAt(timeline, options.time);
   const pcm = clip ? await library.pcm(clip) : null;
   void pcm;
-  const sources = frameSourcesAt(options.project, timeline, (id) => library.analysisAudio(id), (id) => library.lrcById(new Map(timeline.clips.map((c) => [c.id, c as TrackClip])), id), options.time, null);
+  const stillLookup = (id: string) => library.analysisAudio(id);
+  const stillConfig = visualizerConfigOf(options.project);
+  const warm = stillConfig ? visualizerWarmup(stillLookup, timeline, stillConfig, options.time) : null;
+  const sources = frameSourcesAt(options.project, timeline, stillLookup, (id) => library.lrcById(new Map(timeline.clips.map((c) => [c.id, c as TrackClip])), id), options.time, warm);
   const artwork = clip ? await library.artwork(clip, join(env.config.tempDir, 'still')) : null;
   composer.draw({
     project: options.project,

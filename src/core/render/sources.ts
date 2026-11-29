@@ -111,6 +111,29 @@ export function visualizerAt(
   return smoothFrame(previous, built, config.smoothing);
 }
 
+/**
+ * The visualizer frame a continuous render would have at `time`.
+ *
+ * A single still has no history, so the smoothing chain starts from silence and
+ * a thumbnail (or a QA still) shows a flat line where the video shows bars. This
+ * walks the same steps the render loop would have walked before that moment.
+ */
+export function visualizerWarmup(
+  lookup: ClipAudioLookup,
+  timeline: Timeline,
+  config: VisualizerConfig,
+  time: number,
+  seconds = 1.5,
+  fps = 30,
+): VisualizerFrame | null {
+  const steps = Math.max(1, Math.min(240, Math.round(seconds * fps)));
+  let frame: VisualizerFrame | null = null;
+  for (let index = steps; index >= 1; index -= 1) {
+    frame = visualizerAt(lookup, timeline, config, Math.max(0, time - index / fps), frame);
+  }
+  return frame;
+}
+
 /** Lyric view of the clip that owns a moment. */
 export function lyricsAt(
   lrc: ClipLrcLookup,

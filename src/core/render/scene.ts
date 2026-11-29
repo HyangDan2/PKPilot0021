@@ -35,6 +35,12 @@ export interface SceneRenderInput {
   effects?: EffectsConfig;
   /** Deterministic analysis of the same moment, used by the reactive camera. */
   analysis?: AudioAnalysis;
+  /**
+   * Editor-only hints ("NO ARTWORK", the LRC instruction line). The preview
+   * shows them; an exported video never does, so a finished file has no
+   * placeholder text in it (D-03). Defaults to true.
+   */
+  showPlaceholders?: boolean;
 }
 
 export function layerActive(layer: Layer, time: number, duration: number): boolean {
@@ -281,6 +287,7 @@ function drawArtwork(
   comp: CompSize,
   artwork: CanvasImageSource | null,
   transform: Layer['transform'],
+  showPlaceholder: boolean,
 ): void {
   const rect = transformToPx(transform, comp);
   const data = layer.data;
@@ -304,6 +311,10 @@ function drawArtwork(
     ctx.fill();
   }
   if (!artwork) {
+    if (!showPlaceholder) {
+      ctx.restore();
+      return;
+    }
     ctx.fillStyle = 'rgba(255,255,255,0.07)';
     roundedRect(ctx, x, y, rect.w, rect.h, data.radius);
     ctx.fill();
@@ -342,12 +353,14 @@ function drawLyricsLayer(
   lyricsInput: LyricsInput,
   transform: Layer['transform'],
   tokens: Record<string, string>,
+  showPlaceholder: boolean,
 ): void {
   const data = layer.data;
   const lyrics = normalizeLyrics(lyricsInput);
   const rect = transformToPx(transform, comp);
-  const content = lyrics ?? { lines: [resolveTokens(data.fallback, tokens)], times: [0], active: 0, progress: 0, remaining: null };
-  if (!content.lines.length) return;
+  const placeholder = showPlaceholder ? resolveTokens(data.fallback, tokens) : '';
+  const content = lyrics ?? (placeholder.trim() ? { lines: [placeholder], times: [0], active: 0, progress: 0, remaining: null } : null);
+  if (!content || !content.lines.length) return;
 
   const contextLines = Math.max(0, Math.round(data.contextLines));
   const active = content.active < 0 ? 0 : content.active;
@@ -431,7 +444,7 @@ export function renderScene(ctx: CanvasRenderingContext2D, input: SceneRenderInp
     } else if (layer.type === 'background-video') {
       drawVideo(ctx, layer, comp, transform, input.backgroundVideo ?? null);
     } else if (layer.type === 'album-artwork') {
-      drawArtwork(ctx, layer, comp, input.artwork, transform);
+      drawArtwork(ctx, layer, comp, input.artwork, transform, input.showPlaceholders !== false);
     } else if (layer.type === 'visualizer') {
       const rect = transformToPx(transform, comp);
       drawVisualizer(
@@ -443,7 +456,7 @@ export function renderScene(ctx: CanvasRenderingContext2D, input: SceneRenderInp
     } else if (layer.type === 'text') {
       drawTextLayer(ctx, layer, comp, input.tokens, transform);
     } else if (layer.type === 'lyrics') {
-      drawLyricsLayer(ctx, layer, comp, input.lyrics, transform, input.tokens);
+      drawLyricsLayer(ctx, layer, comp, input.lyrics, transform, input.tokens, input.showPlaceholders !== false);
     }
     ctx.restore();
   }

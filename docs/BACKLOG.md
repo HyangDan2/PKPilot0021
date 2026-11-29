@@ -43,3 +43,17 @@
 | OPS-04 | 번들 크기 예산 | Studio 439 KB(gzip 135 KB), CSS 28 KB. 컴패니언은 별도 번들(`companion/dist`, skia-canvas/ws는 external) |
 | OPS-05 | Lighthouse/접근성 자동 측정 | 미착수 |
 | OPS-06 | main 병합·운영 배포 | 워크오더 16항에 따라 PO 승인 대상. Phase C 브랜치는 원격 Push까지만 수행 |
+
+## Phase D에서 남긴 것 (v1.0.0-rc1)
+
+| # | 항목 | 현재 상태 | 착수 조건 |
+| --- | --- | --- | --- |
+| D-P1-01 | macOS/Windows 실기 검증 | 런처·인코더 후보 코드만 있음. Linux만 실검증 | 실기에서 `capabilities` 실행 후 `docs/QA-PHASE-D.md` §5 표 갱신 |
+| D-P1-02 | 단일 프로세스 60분 렌더 | QA 컨테이너 5분 제한으로 **BLOCKED**. Phase C 구간 증거(41.0/39.1fps·321MB·0ms)로 대체 | 제약 없는 기기에서 1회 연속 실행 |
+| D-P1-03 | 배경 영상 MP4 내보내기 | 오프라인 프레임 리더가 안정화되지 않아 **명확한 오류로 차단**(D-02에서 발견: `ImageData is not defined` 수정, 백프레셔 추가 후에도 1080p AV1/프레임 파이프가 멈춤) | 프레임 파이프 진단 + 720p/H.264 회귀 테스트 |
+| D-P1-04 | CI 등록 | GitHub App `workflows` 권한 없음 | 권한 승인 후 `docs/ci.yml.example` → `.github/workflows/ci.yml` |
+| D-P1-05 | 하드웨어 인코더 실기 | libx264만 검증 | macOS VideoToolbox / Windows NVENC·QSV·AMF 실검증 |
+| D-P2-01 | 표지 없는 곡의 대체 이미지 | 아트워크 영역이 비어 있음(문구는 안 인쇄) | 곡별 기본 커버/이니셜 카드 프리셋 |
+| D-P2-02 | 썸네일 전용 레이아웃 | 현재 장면을 1280×720으로 렌더 | 썸네일 프리셋(C-P2-02와 동일) |
+| D-P2-03 | 예상 크기 정확도 / 취소 지연 | Phase C 그대로 | C-P1-02, C-P1-04 |
+| D-P2-04 | ffmpeg.wasm CDN 폴백 고지 | 네이티브 디코딩 실패 시 unpkg에서 core를 받음 | 오프라인 번들 옵션 또는 UI 고지 |

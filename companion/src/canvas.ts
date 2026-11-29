@@ -213,10 +213,14 @@ export class VideoFrameReader {
   private lastFrame = -1;
   private closed = false;
   private surface: Surface;
+  /** Frame bytes, used to bound how far ahead the decoder may run. */
+  private frameSize = 0;
+  private paused = false;
 
   constructor(private readonly ffmpeg: string, private readonly info: VideoInfo, fps: number) {
     this.fps = fps;
     this.surface = createSurface(info.width, info.height);
+    this.frameSize = info.width * info.height * 4;
   }
 
   private fps: number;
@@ -237,6 +241,13 @@ export class VideoFrameReader {
     this.pending = Buffer.alloc(0);
     child.stdout.on('data', (chunk: Buffer) => {
       this.pending = this.pending.length ? Buffer.concat([this.pending, chunk]) : chunk;
+      // A decoder that is asked for 8 MB frames produces them far faster than the
+      // scene is drawn; without backpressure the buffer grew without limit and
+      // the render appeared to hang (D-02 background video).
+      if (!this.paused && this.pending.length > this.frameSize * 3) {
+        this.paused = true;
+        child.stdout.pause();
+      }
     });
     child.on('close', () => {
       if (this.child === child) this.child = null;
@@ -253,6 +264,11 @@ export class VideoFrameReader {
     }
     const frame = this.pending.subarray(0, size);
     this.pending = this.pending.subarray(size);
+    if (this.paused && this.pending.length < this.frameSize * 2) {
+      this.paused = false;
+      const stream = this.child?.stdout;
+      stream?.resume();
+    }
     return Buffer.from(frame);
   }
 
@@ -274,7 +290,11 @@ export class VideoFrameReader {
     const raw = await this.readOne();
     if (!raw) return null;
     const ctx = this.surface.ctx;
-    const image = new ImageData(new Uint8ClampedArray(raw), this.info.width, this.info.height);
+    // skia-canvas has no global ImageData, so the frame is built through the
+    // surface's own allocator (D-02: a background video used to abort the export
+    // with "ImageData is not defined").
+    const image = ctx.createImageData(this.info.width, this.info.height);
+    image.data.set(new Uint8ClampedArray(raw.buffer, raw.byteOffset, raw.length));
     ctx.putImageData(image as unknown as globalThis.ImageData, 0, 0);
     return this.surface.canvas;
   }

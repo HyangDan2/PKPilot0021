@@ -50,6 +50,8 @@ export interface RenderFrameRequest {
   background: CanvasImageSource | null;
   backgroundVideo: CanvasImageSource | null;
   analysis: AudioAnalysis;
+  /** Editor hints such as "NO ARTWORK"; the preview sets true, a render false. */
+  showPlaceholders?: boolean;
 }
 
 /** Draws the frame at `request.time`; returns the snapshot it drew. */
@@ -69,6 +71,7 @@ export function renderFrame(ctx: CanvasRenderingContext2D, request: RenderFrameR
     duration,
     effects: request.project.effects,
     analysis: request.analysis,
+    showPlaceholders: request.showPlaceholders,
   });
   return snapshot;
 }

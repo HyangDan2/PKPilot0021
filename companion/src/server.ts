@@ -15,10 +15,10 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, isAbsolute, join } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { createReadStream, statSync } from 'node:fs';
 import { WebSocketServer, type WebSocket } from 'ws';
-import { isSafeFileName, isWritableOutputPath, type CompanionConfig } from './config';
+import { isAllowedReadPath, isSafeFileName, isWritableOutputPath, safeMediaName, type CompanionConfig } from './config';
 import { buildEnvironment, estimateOutputBytes, EXPORT_PRESETS, RenderError, type ExportRequest, type RendererEnvironment } from './render';
 import { JobManager, type JobSummary } from './jobs';
 import { listDirectories } from './ffmpeg';
@@ -26,8 +26,9 @@ import { registerFonts } from './canvas';
 import { buildChapters } from './ytpackage';
 import { buildTimeline } from '../../src/core/audio/timeline';
 import { parseProject, PROJECT_SCHEMA_VERSION } from '../../src/core/project/types';
+import { APP_INFO } from '../../src/core/appInfo';
 
-export const COMPANION_VERSION = '1.0.0-phase-c';
+export const COMPANION_VERSION = APP_INFO.version;
 
 export interface ServerOptions {
   config: CompanionConfig;
@@ -78,6 +79,7 @@ function json(response: ServerResponse, status: number, body: unknown, origin?: 
     'content-type': 'application/json; charset=utf-8',
     'content-length': Buffer.byteLength(payload),
     'cache-control': 'no-store',
+    ...SAFETY_HEADERS,
     ...(origin ? corsHeaders(origin) : {}),
   });
   response.end(payload);
@@ -92,6 +94,13 @@ function corsHeaders(origin: string): Record<string, string> {
     vary: 'origin',
   };
 }
+
+/** Headers every response carries, so a browser never sniffs or frames it. */
+const SAFETY_HEADERS: Record<string, string> = {
+  'x-content-type-options': 'nosniff',
+  'x-frame-options': 'DENY',
+  'referrer-policy': 'no-referrer',
+};
 
 async function readJson(request: IncomingMessage, limitBytes = 96 * 1024 * 1024): Promise<unknown> {
   return new Promise((resolvePromise, reject) => {
@@ -119,7 +128,7 @@ async function readJson(request: IncomingMessage, limitBytes = 96 * 1024 * 1024)
 }
 
 /** Validates the request shape before any work starts. */
-export function validateExportRequest(payload: unknown): ExportRequest {
+export function validateExportRequest(payload: unknown, config?: CompanionConfig): ExportRequest {
   if (!payload || typeof payload !== 'object') throw new RenderError('request body must be an object', 'bad-request');
   const body = payload as Partial<ExportRequest> & { project?: unknown; settings?: unknown };
   const projectReport = parseProject(typeof body.project === 'string' ? body.project : JSON.stringify(body.project));
@@ -129,10 +138,29 @@ export function validateExportRequest(payload: unknown): ExportRequest {
   if (!settings || typeof settings !== 'object') throw new RenderError('settings are missing', 'bad-request');
   if (typeof body.mediaDirectory !== 'string' || !body.mediaDirectory) throw new RenderError('mediaDirectory is missing', 'bad-request');
   if (!isSafeFileName(settings.fileName ?? '')) throw new RenderError('fileName is not a safe file name', 'bad-file-name');
+  // A reused segment mix is a path, so it is only honoured inside the
+  // companion's own scratch space or an export root (D-04, arbitrary read).
+  if (settings.mixPath) {
+    if (!config) throw new RenderError('mixPath cannot be accepted here', 'bad-mix');
+    const mix = isAllowedReadPath(settings.mixPath, config);
+    if (!mix.ok) throw new RenderError(`mixPath refused: ${mix.reason}`, 'bad-mix');
+    settings.mixPath = mix.path!;
+  }
+  const mediaFiles: Record<string, string> = {};
+  if (typeof body.mediaFiles === 'object' && body.mediaFiles) {
+    // An explicit path must still sit inside the folder the person chose.
+    const directory = resolve(body.mediaDirectory);
+    for (const [id, file] of Object.entries(body.mediaFiles as Record<string, string>)) {
+      if (typeof file !== 'string' || !isAbsolute(file)) continue;
+      const target = resolve(file);
+      const rel = relative(directory, target);
+      if (rel && !rel.startsWith('..') && !isAbsolute(rel) && safeMediaName(target)) mediaFiles[id] = target;
+    }
+  }
   return {
     project: projectReport.project,
     mediaDirectory: body.mediaDirectory,
-    mediaFiles: typeof body.mediaFiles === 'object' && body.mediaFiles ? (body.mediaFiles as Record<string, string>) : {},
+    mediaFiles,
     settings: {
       ...settings,
       description: typeof settings.description === 'string' ? settings.description.slice(0, 4000) : '',
@@ -244,8 +272,10 @@ export async function startServer(options: ServerOptions): Promise<CompanionServ
         const { join } = await import('node:path');
         const missing: string[] = [];
         for (const track of report.project.tracks) {
-          const candidates = [join(directory, track.fileName)];
-          if (!candidates.some((file) => existsSync(file))) missing.push(track.fileName);
+          // The name comes from a project file, so it is reduced to a bare name
+          // before it is joined; `../../x` can never leave the folder (D-04).
+          const name = safeMediaName(track.fileName);
+          if (!name || !existsSync(join(directory, name))) missing.push(track.fileName);
         }
         return json(response, 200, {
           total: report.project.tracks.length,
@@ -256,7 +286,7 @@ export async function startServer(options: ServerOptions): Promise<CompanionServ
       }
       if (url.pathname === '/api/jobs' && request.method === 'POST') {
         const payload = await readJson(request);
-        const exportRequest = validateExportRequest(payload);
+        const exportRequest = validateExportRequest(payload, config);
         const output = isWritableOutputPath(exportRequest.settings.outputDirectory, config);
         if (!output.ok) return json(response, 400, { error: output.reason }, origin);
         exportRequest.settings.outputDirectory = output.path!;
@@ -309,7 +339,7 @@ export async function startServer(options: ServerOptions): Promise<CompanionServ
           'content-length': stat.size,
           ...(request.method === 'GET' ? {} : {}),
           ...(origin ? corsHeaders(origin) : {}),
-          'content-disposition': `attachment; filename="${name}"`,
+          'content-disposition': `attachment; filename="${name.replace(/["\\\r\n]/g, '')}"`,
         });
         createReadStream(match).pipe(response);
         return undefined;

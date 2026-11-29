@@ -5,7 +5,6 @@
       <stop offset="1" stop-color="#38e0c8"/>
     </linearGradient>
   </defs>
-  <rect width="64" height="64" rx="14" fill="#080b14"/>
   <circle cx="32" cy="34" r="8.5" fill="none" stroke="url(#g)" stroke-width="3"/>
   <g stroke="url(#g)" stroke-width="2.6" stroke-linecap="round">
     <path d="M32 8v7"/><path d="M32 53v3"/>

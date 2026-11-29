@@ -7,6 +7,7 @@ import { Inspector } from './components/Inspector';
 import { Timeline } from './components/Timeline';
 import { Transport } from './components/Transport';
 import { ExportDialog } from './components/ExportDialog';
+import { AboutDialog } from './components/AboutDialog';
 import { useBusy, useMessages, usePersistentNumber, useStudio } from './hooks/useStudio';
 import { buildTimeline } from './core/audio/timeline';
 import { moveTransform } from './core/scene/geometry';
@@ -22,6 +23,7 @@ export function App() {
   const [timelineH, setTimelineH] = usePersistentNumber('ljoma.layout.timeline', 286);
   const [dragging, setDragging] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
+  const [aboutOpen, setAboutOpen] = useState(false);
   const [expired, setExpired] = useState<number[]>([]);
   const openInput = useRef<HTMLInputElement | null>(null);
   const dragDepth = useRef(0);
@@ -208,7 +210,7 @@ export function App() {
 
   return (
     <div className="app" style={{ ['--left-w' as string]: `${leftW}px`, ['--right-w' as string]: `${rightW}px`, ['--timeline-h' as string]: `${timelineH}px` }}>
-      <TopBar controller={controller} state={state} busy={busy} onOpen={() => openInput.current?.click()} onSave={save} onExport={() => setExportOpen(true)} />
+      <TopBar controller={controller} state={state} busy={busy} onOpen={() => openInput.current?.click()} onSave={save} onExport={() => setExportOpen(true)} onAbout={() => setAboutOpen(true)} />
 
       <div className="workspace">
         <LeftPanel controller={controller} state={state} />
@@ -272,6 +274,8 @@ export function App() {
       <span className="sr-only" data-testid="timeline-summary">
         {timeline.clips.length} tracks, {Math.round(timeline.total)} seconds
       </span>
+
+      {aboutOpen && <AboutDialog onClose={() => setAboutOpen(false)} />}
 
       {exportOpen && (
         <ExportDialog

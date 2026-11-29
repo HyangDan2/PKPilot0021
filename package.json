@@ -1,9 +1,9 @@
 {
   "name": "ljoma",
   "private": true,
-  "version": "0.1.0",
+  "version": "1.0.0-rc1",
   "type": "module",
-  "description": "LJÓMA — Music Visualization & Playlist Video Studio (HD2Lab), upstream-pinned to SONA Music",
+  "description": "LJÓMA — Music Visualization Studio (HD2Lab). Turn a music playlist into a YouTube-ready visualization video on your own machine.",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
@@ -17,7 +17,11 @@
     "render": "node companion/dist/companion.mjs render",
     "qa:phase-c": "node tools/qa-phase-c.mjs",
     "qa:phase-c:consistency": "node tools/qa-consistency.mjs",
-    "qa:phase-c:performance": "node tools/qa-performance.mjs"
+    "qa:phase-c:performance": "node tools/qa-performance.mjs",
+    "qa:phase-d:uat": "node tools/qa-phase-d-uat.mjs",
+    "qa:phase-d:security": "node tools/qa-phase-security.mjs",
+    "qa:phase-d:templates": "node tools/qa-phase-d-templates.mjs",
+    "qa:phase-d:package": "node tools/qa-package.mjs"
   },
   "dependencies": {
     "@ffmpeg/ffmpeg": "0.12.10",
@@ -38,5 +42,8 @@
     "typescript": "^5.7.3",
     "vite": "^6.2.0",
     "vitest": "^3.0.5"
+  },
+  "engines": {
+    "node": ">=20.10"
   }
 }

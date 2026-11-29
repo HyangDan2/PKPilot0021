@@ -34,6 +34,13 @@ export function defaultTempDir(): string {
   return process.env.LJOMA_TEMP_DIR ?? join(process.cwd(), '.ljoma-tmp');
 }
 
+/** A concurrent job count a person can set: whole numbers, 1..4. */
+export function clampMaxJobs(value: unknown, fallback = 1): number {
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed)) return fallback;
+  return Math.min(4, Math.max(1, Math.round(parsed)));
+}
+
 export function defaultConfig(overrides: Partial<CompanionConfig> = {}): CompanionConfig {
   const home = homedir();
   return {
@@ -67,7 +74,7 @@ export function defaultConfig(overrides: Partial<CompanionConfig> = {}): Compani
       '/usr/share/fonts',
       join(home, '.fonts'),
     ]),
-    maxConcurrentJobs: Number(process.env.LJOMA_MAX_JOBS ?? 1),
+    maxConcurrentJobs: clampMaxJobs(process.env.LJOMA_MAX_JOBS ?? 1),
     ...overrides,
   };
 }
@@ -106,4 +113,33 @@ export function isSafeFileName(name: string): boolean {
   if (name.includes('/') || name.includes('\\') || name.includes('\0')) return false;
   if (name === '.' || name === '..') return false;
   return !/[\u0000-\u001f]/.test(name);
+}
+
+/**
+ * Path check for a file the request asks the companion to READ (a reused
+ * segment mix). A browser may only point at scratch space or an export root —
+ * never at an arbitrary absolute path on the machine. The local CLI does not
+ * go through this: whoever runs the CLI already has their own shell.
+ */
+export function isAllowedReadPath(requested: string, config: CompanionConfig): { ok: boolean; reason?: string; path?: string } {
+  if (typeof requested !== 'string' || !requested.trim()) return { ok: false, reason: 'path is empty' };
+  if (requested.includes('\0')) return { ok: false, reason: 'path contains a null byte' };
+  if (!isAbsolute(requested)) return { ok: false, reason: 'path must be absolute' };
+  const target = resolve(requested);
+  const roots = [config.tempDir, ...config.outputRoots].map((entry) => resolve(entry));
+  const allowed = roots.some((entry) => target === entry || target.startsWith(`${entry}/`));
+  if (!allowed) return { ok: false, reason: `read path ${target} is outside the companion's scratch and export roots` };
+  return { ok: true, path: target };
+}
+
+/**
+ * A track's file name, reduced to a name the companion may open inside the
+ * media folder. A project file can carry anything, so `../../secret.flac`
+ * becomes `secret.flac` (and simply fails to match) instead of escaping.
+ */
+export function safeMediaName(name: string): string | null {
+  if (typeof name !== 'string' || !name.trim()) return null;
+  const base = name.split(/[\\/]/).pop() ?? '';
+  if (!isSafeFileName(base)) return null;
+  return base;
 }
