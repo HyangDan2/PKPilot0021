@@ -168,7 +168,8 @@ try {
     const aboutVersion = (await page.locator('[data-testid="about-version"]').innerText()).trim();
     const aboutProduct = (await page.locator('[data-testid="about-product-id"]').innerText()).trim();
     await shot('02-about-dialog');
-    check('D-08 About screen shows product id ljoma and version 1.0.0-rc1', aboutProduct === 'ljoma' && aboutVersion === '1.0.0-rc1', `${aboutProduct} / ${aboutVersion}`);
+    const currentVersion = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8')).version;
+    check(`D-08 About screen shows product id ljoma and version ${currentVersion}`, aboutProduct === 'ljoma' && aboutVersion === `v${currentVersion}` || aboutVersion === currentVersion, `${aboutProduct} / ${aboutVersion}`);
     await page.click('[data-testid="about-close"]');
 
     // ── step 1: real audio + LRC ───────────────────────────────────────────

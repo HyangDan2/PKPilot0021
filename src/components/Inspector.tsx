@@ -768,6 +768,7 @@ function BackgroundProps({
             <select value={data.fit} onChange={(event) => patch(layer, { fit: event.target.value })}>
               <option value="cover">cover</option>
               <option value="contain">contain</option>
+              <option value="crop">crop</option>
               <option value="stretch">stretch</option>
             </select>
           </label>
@@ -810,9 +811,10 @@ function BackgroundVideoProps({
           <label className="mini-field">
             맞춤
             <select value={data.fit} onChange={(event) => patch(layer, { fit: event.target.value })}>
-              <option value="cover">cover</option>
-              <option value="contain">contain</option>
-              <option value="stretch">stretch</option>
+              <option value="cover">cover (채우기)</option>
+              <option value="contain">contain (맞추기)</option>
+              <option value="crop">crop (채우고 자르기)</option>
+              <option value="stretch">stretch (늘이지기)</option>
             </select>
           </label>
           <label className="mini-field">
@@ -824,6 +826,37 @@ function BackgroundVideoProps({
               onChange={(event) => patch(layer, { syncOffset: Number(event.target.value) })}
             />
           </label>
+          <label className="mini-field">
+            시작 (s)
+            <input
+              type="number"
+              min={0}
+              step={0.1}
+              value={data.trimStart}
+              onChange={(event) => patch(layer, { trimStart: Math.max(0, Number(event.target.value)) })}
+            />
+          </label>
+          <label className="mini-field">
+            끝 (s · 0=파일 끝)
+            <input
+              type="number"
+              min={0}
+              step={0.1}
+              value={data.trimEnd}
+              onChange={(event) => patch(layer, { trimEnd: Math.max(0, Number(event.target.value)) })}
+            />
+          </label>
+          <label className="mini-field">
+            재생 속도 (x)
+            <input
+              type="number"
+              min={0.1}
+              max={8}
+              step={0.05}
+              value={data.playbackRate}
+              onChange={(event) => patch(layer, { playbackRate: Math.min(8, Math.max(0.1, Number(event.target.value) || 1)) })}
+            />
+          </label>
         </div>
         <label className="switch">
           <span>반복 (loop)</span>
@@ -833,6 +866,9 @@ function BackgroundVideoProps({
           <span>음소거 (영상 트랙 무시)</span>
           <input type="checkbox" checked={data.muted} onChange={(event) => patch(layer, { muted: event.target.checked })} />
         </label>
+        <div className="tiny-note">
+          영상의 소리는 내보낸 파일에 들어가지 않습니다(믹스가 유일한 오디오입니다).
+        </div>
         <Slider label="Dim" value={data.dim} min={0} max={1} step={0.02} onChange={(value) => patch(layer, { dim: value })} />
         <Slider label="Blur (px)" value={data.blur} min={0} max={40} step={1} onChange={(value) => patch(layer, { blur: value })} />
         <div className="tiny-note">

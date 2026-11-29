@@ -1,5 +1,5 @@
 @echo off
-REM LJOMA - Music Visualization Studio v1.0.0-rc1
+REM LJOMA - Music Visualization Studio v1.0.0-rc2
 REM
 REM Starts the local rendering companion and the Studio, then opens the browser.
 REM Nothing leaves this machine: the companion listens on 127.0.0.1 only.
@@ -26,7 +26,7 @@ if errorlevel 1 (
   if "%FFMPEG%"=="" echo FFmpeg was not found. The Studio opens, but rendering needs it - see docs\FFMPEG.md
 )
 
-echo LJOMA v1.0.0-rc1
+echo LJOMA v1.0.0-rc2
 start "LJOMA Studio" /min %NODE% release\serve-studio.mjs --port %LJOMA_STUDIO_PORT%
 start "LJOMA Companion" /min %NODE% companion\dist\companion.mjs serve --port %LJOMA_PORT%
 

@@ -1100,7 +1100,7 @@ export class StudioController {
     const layer = this.store.project.layers.find((item) => item.type === 'background-video');
     if (!layer || layer.type !== 'background-video' || !layer.visible) return;
     if (!layer.data.videoUrl) return;
-    syncVideo(layer.data.videoUrl, time, this.engine.isPlaying, layer.data.syncOffset, layer.data.muted);
+    syncVideo(layer.data.videoUrl, time, this.engine.isPlaying, layer.start, layer.data);
   }
 
   private videoFrame(): CanvasImageSource | null {

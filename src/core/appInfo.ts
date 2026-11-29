@@ -9,7 +9,7 @@
 export const APP_INFO = {
   name: 'LJÓMA',
   productId: 'ljoma',
-  version: '1.0.0-rc1',
+  version: '1.0.0-rc2',
   subtitle: 'Music Visualization Studio',
   slogan: 'Let the music become light.',
   organization: 'HD2Lab',

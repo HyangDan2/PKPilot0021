@@ -110,7 +110,7 @@ await writeChunk(ffmpeg.stdin, rgba);                            // backpressure
 
 - `renderFrame`은 Phase B 그대로다. 새 렌더 경로를 만들지 않았다.
 - **해상도 독립**: 컴포지션은 1080p 기준(`compOf(aspect)`)이고, 출력이 1440p/4K면 `ctx.setTransform(scale)`로 같은 장면을 벡터로 다시 그린다. 비율이 다르면(fit/fill/crop) 컴포지션 크기로 그린 뒤 합성한다.
-- **배경 영상**: `VideoFrameReader`가 FFmpeg로 `-ss`(정확 탐색) 후 `fps=<렌더fps>`로 디코드해 raw RGBA를 순서대로 읽는다. 프레임 인덱스가 같으면 같은 그림이다. 뒤로 점프하면 그 지점에서 다시 시작한다.
+- **배경 영상**: RC2에서 `companion/src/video.ts`의 `BackgroundVideoSource`로 대체됐다. 지속 FFmpeg 1개가 `-ss` 후 `-vf fps=<렌더fps>`로 raw RGBA를 stdout에 쓰고, 대기 버퍼는 2프레임으로 제한된다. 트림·재생 속도·루프는 `src/core/render/videoTiming.ts`가 프리뷰와 공유한다(`docs/QA-RC2.md`).
 - **그레인**: Phase B의 `document.createElement('canvas')` 의존을 없애고 `OffscreenCanvas` 또는 주입된 타일 공장(컴패니언은 Skia 캔버스)을 쓴다. 이제 워커에서도, headless에서도 같은 그레인이 나온다 (B-P2-08 해소).
 - **메모리**: 한 프레임(8.3 MB RGBA)만 들고 있다. FFmpeg stdin이 `false`를 돌려주면 `drain`까지 멈춘다. 전체 프레임을 디스크/메모리에 쌓지 않는다.
 

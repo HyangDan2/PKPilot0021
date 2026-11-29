@@ -1,4 +1,4 @@
-# QUICKSTART — LJÓMA v1.0.0-rc1
+# QUICKSTART — LJÓMA v1.0.0-rc2
 
 처음 설치해서 첫 영상을 뽑기까지의 절차입니다. (Linux 기준으로 실검증되었고, macOS/Windows는 미검증입니다 — [KNOWN_LIMITATIONS.md](./KNOWN_LIMITATIONS.md))
 
@@ -17,8 +17,8 @@ FFmpeg가 없다면 [docs/FFMPEG.md](./docs/FFMPEG.md)를 보세요. Studio는 F
 ### 배포 zip으로 설치한 경우
 
 ```bash
-unzip ljoma-1.0.0-rc1.zip
-cd ljoma-1.0.0-rc1
+unzip ljoma-1.0.0-rc2.zip
+cd ljoma-1.0.0-rc2
 cd companion && npm install --omit=dev && cd ..   # 이미 포함되어 있으면 생략
 ```
 

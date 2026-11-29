@@ -1,5 +1,5 @@
 #!/bin/bash
-# LJÓMA — Music Visualization Studio · v1.0.0-rc1
+# LJÓMA — Music Visualization Studio · v1.0.0-rc2
 #
 # Starts the local rendering companion and the Studio, then opens the browser.
 # Nothing leaves this machine: the companion listens on 127.0.0.1 only.
@@ -25,7 +25,7 @@ if ! command -v ffmpeg >/dev/null 2>&1 && [ -z "${FFMPEG:-}" ]; then
   echo "(see docs/FFMPEG.md — the Studio also accepts FFMPEG=/path/to/ffmpeg)"
 fi
 
-echo "LJÓMA v1.0.0-rc1"
+echo "LJÓMA v1.0.0-rc2"
 "$NODE" release/serve-studio.mjs --port "$STUDIO_PORT" &
 STUDIO_PID=$!
 "$NODE" companion/dist/companion.mjs serve --port "$COMPANION_PORT" &

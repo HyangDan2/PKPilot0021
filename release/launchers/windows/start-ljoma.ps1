@@ -1,4 +1,4 @@
-# LJOMA - Music Visualization Studio v1.0.0-rc1
+# LJOMA - Music Visualization Studio v1.0.0-rc2
 #
 # Same job as start-ljoma.bat, with PowerShell's own process handling so the
 # two servers can be stopped together with Stop-Process.
@@ -23,7 +23,7 @@ if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue) -and -not $env:FFMPE
   Write-Host 'FFmpeg was not found. The Studio opens, but rendering needs it - see docs\FFMPEG.md'
 }
 
-Write-Host 'LJOMA v1.0.0-rc1'
+Write-Host 'LJOMA v1.0.0-rc2'
 $studio = Start-Process -FilePath $node -ArgumentList @('release/serve-studio.mjs', '--port', $studioPort) -PassThru -WindowStyle Minimized
 $companion = Start-Process -FilePath $node -ArgumentList @('companion/dist/companion.mjs', 'serve', '--port', $companionPort) -PassThru -WindowStyle Minimized
 

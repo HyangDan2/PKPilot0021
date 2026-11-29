@@ -255,7 +255,7 @@ export function LeftPanel({ controller, state }: Props) {
                       </span>
                     </span>
                     <span style={{ display: 'grid', gap: 3, justifyItems: 'end' }}>
-                      <span className="badge codec">{track.codec.toUpperCase()}</span>
+                      <span className="badge codec">{(track.codec ?? 'audio').toUpperCase()}</span>
                       {track.missing && <span className="badge warn">재연결</span>}
                     </span>
                   </button>

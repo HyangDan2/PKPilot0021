@@ -1,4 +1,4 @@
-# USER GUIDE — LJÓMA v1.0.0-rc1
+# USER GUIDE — LJÓMA v1.0.0-rc2
 
 ## 1. 화면 구성
 

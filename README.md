@@ -1,6 +1,6 @@
 # LJÓMA — Music Visualization Studio
 
-> **버전 `1.0.0-rc1`** · Product ID `ljoma` · 조직 HD2Lab · 슬로건 *Let the music become light.*
+> **버전 `1.0.0-rc2`** · Product ID `ljoma` · 조직 HD2Lab · 슬로건 *Let the music become light.*
 
 음악 플레이리스트를 **유튜브에 바로 올릴 수 있는 비주얼라이저 영상**으로 만드는 로컬 스튜디오입니다. 음원·플레이리스트·메타데이터·LRC 가사는 상위 프로젝트 **SONA Music**(`HyangDan2/PKPilot0016`, `fe9d58a`) 규격을 그대로 이어받고, 렌더링은 사용자의 컴퓨터에서 도는 **로컬 컴패니언 + FFmpeg**가 맡습니다.
 
@@ -8,7 +8,7 @@
 - 미리보기와 최종 영상은 **같은 렌더 함수**를 씁니다(`sceneAt` / `analysisAtBuffer` / `renderFrame`). 미리보기에서 본 그림이 그대로 MP4가 됩니다.
 - 내보내기는 영상 하나로 끝나지 않습니다. `thumbnail.jpg` · `chapters.txt` · `description.txt` · `playlist.mp4` · `project.json`을 함께 만듭니다.
 
-## 지금 상태 (v1.0.0-rc1)
+## 지금 상태 (v1.0.0-rc2)
 
 | 항목 | 상태 |
 | --- | --- |
@@ -42,7 +42,7 @@ npm run dev              # http://127.0.0.1:5177
 | --- | --- |
 | [QUICKSTART.md](./QUICKSTART.md) | 설치·실행·첫 영상까지 5분 절차 |
 | [USER_GUIDE.md](./USER_GUIDE.md) | 화면 사용법, 플레이리스트·템플릿·가사·내보내기 |
-| [RELEASE_NOTES.md](./RELEASE_NOTES.md) | v1.0.0-rc1 변경점과 수정된 결함 |
+| [RELEASE_NOTES.md](./RELEASE_NOTES.md) | v1.0.0-rc2 변경점과 수정된 결함 |
 | [KNOWN_LIMITATIONS.md](./KNOWN_LIMITATIONS.md) | 아직 안 되는 것과 그 이유 |
 | [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md) | 사용한 오픈소스·폰트·음원 라이선스 |
 | [docs/FFMPEG.md](./docs/FFMPEG.md) | FFmpeg 설치·탐지·인코더 확인 |

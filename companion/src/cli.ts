@@ -255,6 +255,7 @@ async function main(): Promise<number> {
           peakMemoryMb: result.peakMemoryMb,
           cpuMs: result.cpuMs,
           encoder: result.encoder,
+          video: result.video,
           fallbacks: result.fallbacks,
           warnings: result.warnings,
           verify: result.verify && { ok: result.verify.ok, problems: result.verify.problems, video: result.verify.video, audio: result.verify.audio, duration: result.verify.duration, avDurationDiff: result.verify.avDurationDiff, faststart: result.verify.faststart },

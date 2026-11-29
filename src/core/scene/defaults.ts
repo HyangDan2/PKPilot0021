@@ -167,6 +167,9 @@ export function createBackgroundVideoLayer(_comp: CompSize, patch: Partial<Backg
       muted: true,
       loop: true,
       syncOffset: 0,
+      trimStart: 0,
+      trimEnd: 0,
+      playbackRate: 1,
       ...(patch.data ?? {}),
     },
   };

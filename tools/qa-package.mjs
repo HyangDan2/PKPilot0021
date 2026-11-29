@@ -8,7 +8,8 @@
  * build: `studio/` is `vite build` output and `companion/dist/companion.mjs` is
  * the esbuild bundle the QA ran against.
  *
- * Output: <out>/release/ljoma-1.0.0-rc1/ and <out>/release/ljoma-1.0.0-rc1.zip
+ * Output: <out>/release/ljoma-<version>/ and <out>/release/ljoma-<version>.zip,
+ * where the version comes from package.json (one source of truth).
  */
 
 import path from 'node:path';
@@ -25,7 +26,7 @@ const readArg = (name, fallback) => {
   return inline ? inline.slice(name.length + 3) : fallback;
 };
 const OUT = readArg('out', '/workspace/downloads/ljoma-phase-d-qa');
-const VERSION = '1.0.0-rc1';
+const VERSION = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8')).version;
 const NAME = `ljoma-${VERSION}`;
 const stage = path.join(OUT, 'release', NAME);
 const releaseRoot = path.join(OUT, 'release');
@@ -69,7 +70,7 @@ await cp(path.join(root, 'release', 'serve-studio.mjs'), path.join(stage, 'relea
 await cp(path.join(root, 'release', 'launchers'), path.join(stage, 'release', 'launchers'), { recursive: true });
 await chmodLaunchers(path.join(stage, 'release', 'launchers'));
 await mkdir(path.join(stage, 'docs'), { recursive: true });
-const docs = ['README.md', 'QUICKSTART.md', 'USER_GUIDE.md', 'RELEASE_NOTES.md', 'THIRD_PARTY_NOTICES.md', 'KNOWN_LIMITATIONS.md', 'docs/FFMPEG.md', 'docs/ARCHITECTURE.md', 'docs/UPSTREAM.md', 'docs/QA-PHASE-D.md', 'docs/BACKLOG.md'];
+const docs = ['README.md', 'QUICKSTART.md', 'USER_GUIDE.md', 'RELEASE_NOTES.md', 'THIRD_PARTY_NOTICES.md', 'KNOWN_LIMITATIONS.md', 'docs/FFMPEG.md', 'docs/ARCHITECTURE.md', 'docs/UPSTREAM.md', 'docs/QA-PHASE-D.md', 'docs/QA-RC2.md', 'docs/CODEX_HANDOFF.md', 'docs/BACKLOG.md'];
 for (const doc of docs) {
   const from = path.join(root, doc);
   if (existsSync(from)) await cp(from, path.join(stage, 'docs', path.basename(doc)));

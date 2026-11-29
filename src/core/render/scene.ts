@@ -7,6 +7,7 @@ import type {
   EffectsConfig,
   Layer,
   LyricsData,
+  MediaFit,
   TextData,
   VisualizerConfig,
 } from '../scene/types';
@@ -114,7 +115,7 @@ function drawImageFit(
   ctx: CanvasRenderingContext2D,
   image: CanvasImageSource,
   rect: { x: number; y: number; w: number; h: number },
-  fit: 'cover' | 'contain' | 'stretch',
+  fit: MediaFit,
   radius: number,
 ): void {
   const source = image as unknown as { width?: number; height?: number; videoWidth?: number; videoHeight?: number };
@@ -123,7 +124,7 @@ function drawImageFit(
   if (!iw || !ih) return;
   let scaleX = rect.w / iw;
   let scaleY = rect.h / ih;
-  if (fit === 'cover') {
+  if (fit === 'cover' || fit === 'crop') {
     const scale = Math.max(scaleX, scaleY);
     scaleX = scale;
     scaleY = scale;
@@ -140,6 +141,12 @@ function drawImageFit(
   ctx.save();
   if (radius > 0) {
     roundedRect(ctx, rect.x, rect.y, rect.w, rect.h, radius);
+    ctx.clip();
+  } else if (fit === 'crop') {
+    // `cover` lets a picture larger than its box spill over; `crop` is the
+    // layer-sized window: fill the box, then keep only what is inside it.
+    ctx.beginPath();
+    ctx.rect(rect.x, rect.y, rect.w, rect.h);
     ctx.clip();
   }
   ctx.drawImage(image, x, y, w, h);

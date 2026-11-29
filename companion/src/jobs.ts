@@ -141,6 +141,13 @@ export class JobManager extends EventEmitter {
       record.state = result.phase;
       record.error = result.error;
       for (const warning of result.warnings) this.log(record.id, 'warn', warning);
+      if (result.video) {
+        this.log(
+          record.id,
+          'info',
+          `background video: ${result.video.codec ?? 'unknown'} ${result.video.duration.toFixed(2)}s decoded at ${result.video.decodeWidth}x${result.video.decodeHeight}; ${result.video.restarts} decoder start(s), ${result.video.framesRead} frame(s) read, ${result.video.framesReused} reused, peak buffer ${(result.video.peakBufferedBytes / 1048576).toFixed(1)} MB`,
+        );
+      }
       for (const fallback of result.fallbacks) this.log(record.id, 'warn', `encoder fallback ${fallback.from} → ${fallback.to}: ${fallback.reason}`);
       if (result.phase === 'failed') this.log(record.id, 'error', result.error ?? 'render failed');
       else this.log(record.id, 'info', `job ${result.phase} in ${(result.totalMs / 1000).toFixed(1)}s`);

@@ -1,12 +1,14 @@
 /**
- * Video background registry (B-08).
+ * Video background registry (B-08, revised in RC2).
  *
  * One HTMLVideoElement per source URL, kept muted and inline so autoplay is
- * allowed. The preview seeks it to the master clock; when the transport plays,
- * the element plays and is only re-seeked on drift. The Phase C renderer does
- * not use this registry: it extracts the frame at `t` with FFmpeg and feeds the
- * same `renderFrame` path (see docs/PHASE-C-CONTRACT.md).
+ * allowed. The preview seeks it to the moment `videoSampleAt` names — the same
+ * function the offline renderer uses — so trim, playback rate and looping look
+ * the same in the editor and in the exported file.
  */
+
+import { playbackRateOf, videoSampleAt } from './videoTiming';
+import type { BackgroundVideoData } from '../scene/types';
 
 const videos = new Map<string, HTMLVideoElement>();
 
@@ -67,20 +69,31 @@ export function videoReady(video: HTMLVideoElement | null): video is HTMLVideoEl
 
 /**
  * Aligns the element with the master clock.
- * Paused: exact seek. Playing: let it run and correct audio-clock drift.
+ * Paused: exact seek. Playing: let it run at the layer's rate and correct drift.
+ *
+ * The seek aims a few milliseconds *inside* the frame rather than exactly on its
+ * boundary: a browser asks for the frame that contains the timestamp, and a
+ * boundary sits on two frames at once (measured: seeking to 0.400 s on a 30 fps
+ * clip displayed frame 0.367, one frame behind the renderer).
  */
+const SEEK_INSIDE_FRAME = 0.008;
+
 export function syncVideo(
   url: string | null | undefined,
   time: number,
   playing: boolean,
-  offset = 0,
-  muted = true,
+  layerStart: number,
+  data: BackgroundVideoData,
 ): void {
   const video = ensureVideo(url);
   if (!video) return;
-  video.muted = muted;
+  video.muted = data.muted !== false;
   if (!Number.isFinite(video.duration) || video.duration <= 0) return;
-  const target = ((time + offset) % video.duration + video.duration) % video.duration;
+  const sample = videoSampleAt(data, time, layerStart, video.duration);
+  if (!sample.active) return;
+  const rate = playbackRateOf(data);
+  if (Math.abs(video.playbackRate - rate) > 1e-3) video.playbackRate = rate;
+  const target = Math.min(Math.max(0, video.duration - 0.001), sample.sourceTime + SEEK_INSIDE_FRAME);
   if (playing) {
     if (video.paused) void video.play().catch(() => undefined);
     if (Math.abs(video.currentTime - target) > 0.28) video.currentTime = target;

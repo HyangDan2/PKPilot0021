@@ -21,9 +21,12 @@ import { buildTimeline, clipAt, type Timeline } from '../../src/core/audio/timel
 import type { TrackClip } from '../../src/core/audio/types';
 import { normalizationFor, renderMix, type MixPlan } from '../../src/core/audio/mixdown';
 import type { ProjectState } from '../../src/core/project/types';
+import type { BackgroundVideoLayer } from '../../src/core/scene/types';
 import { compOf, type CompSize } from '../../src/core/scene/defaults';
 import { renderFrame } from '../../src/core/render/frame';
 import { frameSourcesAt, visualizerConfigOf, visualizerWarmup, type ClipAnalysisAudio } from '../../src/core/render/sources';
+import { videoSampleAt } from '../../src/core/render/videoTiming';
+import { layerActive } from '../../src/core/render/scene';
 import type { VisualizerFrame } from '../../src/core/visualizer/frame';
 import type { LrcLine } from '../../src/upstream/sona/LrcParser';
 import { parseLrc } from '../../src/upstream/sona';
@@ -43,6 +46,7 @@ import {
 } from './ffmpeg';
 import { decodePcm, extractArtwork, measurePeak, readLrcSidecar, toMono, wavInfo, WavWriter, type ClipPcm } from './audio';
 import { clearImageCache, createSurface, installGrainSurface, loadImage, registerFonts, type Surface } from './canvas';
+import { BackgroundVideoSource, materializeBackgroundVideo, probeBackgroundVideo } from './video';
 import { safeMediaName, type CompanionConfig } from './config';
 import { writePackage, type PackageResult } from './ytpackage';
 
@@ -119,6 +123,19 @@ export interface RenderProgress {
   peakMemoryMb: number;
 }
 
+export interface VideoDecodeReport {
+  codec: string | null;
+  duration: number;
+  decodeWidth: number;
+  decodeHeight: number;
+  /** Decoder processes started: one per continuous run, one per loop wrap. */
+  restarts: number;
+  framesRead: number;
+  framesReused: number;
+  framesSkipped: number;
+  peakBufferedBytes: number;
+}
+
 export interface RenderResult {
   phase: 'completed' | 'failed' | 'cancelled';
   outputPath: string | null;
@@ -133,6 +150,8 @@ export interface RenderResult {
   /** CPU time used by the render process (user + system), for CPU utilisation. */
   cpuMs: number;
   encoder: EncoderId | null;
+  /** Background-video decoder evidence, when the scene had a video layer. */
+  video: VideoDecodeReport | null;
   fallbacks: Array<{ from: string; to: EncoderId; reason: string }>;
   error: string | null;
   warnings: string[];
@@ -441,18 +460,23 @@ function killTree(child: ChildProcessWithoutNullStreams | null): void {
     } catch {
       /* already gone */
     }
-  }, 3000).unref?.();
+  }, 2000).unref?.();
 }
 
 export class RenderRunner {
   private activeChild: ChildProcessWithoutNullStreams | null = null;
+  private activeVideo: BackgroundVideoSource | null = null;
 
   constructor(private readonly env: RendererEnvironment) {}
 
-  /** Kills the running FFmpeg (cancel). The loop notices and unwinds. */
+  /** Kills the running FFmpeg processes (cancel). The loop notices and unwinds. */
   abort(): void {
     killTree(this.activeChild);
     this.activeChild = null;
+    // The video decoder is a second child process; cancelling must not leave it
+    // decoding a clip nobody will watch (RC2 process cleanup).
+    void this.activeVideo?.close();
+    this.activeVideo = null;
   }
 
   async run(request: ExportRequest, hooks: RenderHooks): Promise<RenderResult> {
@@ -465,6 +489,17 @@ export class RenderRunner {
     const fallbacks: Array<{ from: string; to: EncoderId; reason: string }> = [];
     const tempFiles: string[] = [];
     const tempDir = join(this.env.config.tempDir, hooks.jobId);
+    let videoSource: BackgroundVideoSource | null = null;
+    const videoReport = (): VideoDecodeReport | null =>
+      videoSource
+        ? {
+            codec: videoSource.info.codec,
+            duration: videoSource.info.duration,
+            decodeWidth: videoSource.target.width,
+            decodeHeight: videoSource.target.height,
+            ...videoSource.stats,
+          }
+        : null;
     const peakMemoryMb = { value: 0 };
     const cpuStart = process.cpuUsage();
     const sampleMemory = () => {
@@ -556,17 +591,32 @@ export class RenderRunner {
       }
       const mixMs = Date.now() - mixStarted;
 
-      // ── video frame source (only when the scene uses one) ────────────────
-      const videoLayer = project.layers.find((layer) => layer.type === 'background-video' && layer.visible);
-      if (videoLayer && videoLayer.type === 'background-video' && videoLayer.data.videoUrl) {
-        // The Studio preview plays a background video in the browser, but the
-        // offline frame reader is not qualified for v1.0.0-rc1: on the release
-        // QA host it read one frame every 8 s (frame pipe never filling), which
-        // looks like a hung export. Fail fast with something a person can act on
-        // instead of rendering for hours (see KNOWN_LIMITATIONS.md).
-        throw new RenderError(
-          'background video is not supported in MP4 export yet — set a still image or gradient as the background, or hide the video layer',
-          'unsupported-layer',
+      // ── background video frame source (RC2, WO-RC2-01) ──────────────────
+      // One streaming decoder feeds the scene in timeline order. The clip's own
+      // audio is never decoded; the mix stays the only audio track.
+      const videoSetup = await this.openBackgroundVideo({
+        project,
+        mediaDirectory: request.mediaDirectory,
+        tempDir,
+        fps: settings.fps,
+        comp: compOf(project.aspect),
+        warnings,
+      });
+      videoSource = videoSetup?.source ?? null;
+      this.activeVideo = videoSource;
+      if (videoSetup) tempFiles.push(...videoSetup.tempFiles);
+      const videoFrameAt = async (time: number): Promise<CanvasImageSource | null> => {
+        const layer = videoSetup?.layer ?? null;
+        if (!videoSource || !layer) return null;
+        if (!layerActive(layer, time, timeline.total)) return null;
+        const sample = videoSampleAt(layer.data, time, layer.start, videoSource.info.duration);
+        if (!sample.active) return null;
+        const canvas = await videoSource.frameAtSourceTime(sample.sourceTime);
+        return (canvas as unknown as CanvasImageSource) ?? null;
+      };
+      if (videoSetup) {
+        warnings.push(
+          `background video decoded at ${videoSetup.source.target.width}x${videoSetup.source.target.height} (${videoSetup.source.info.codec ?? 'unknown'} ${videoSetup.source.info.duration.toFixed(2)}s, trim ${videoSetup.layer.data.trimStart.toFixed(2)}–${(videoSetup.layer.data.trimEnd || videoSetup.source.info.duration).toFixed(2)}s, ${videoSetup.layer.data.playbackRate}x)`,
         );
       }
       const backgroundImage = await (async () => {
@@ -674,10 +724,9 @@ export class RenderRunner {
             previousFrame = sources.visualizer;
             if (profile) profile.sources += performance.now() - pSources;
 
-            // v1.0.0-rc1 exports still backgrounds only; a visible video layer
-            // is refused above, so there is no frame reader here.
-            const videoFrame: unknown = null;
-
+            // RC2: the scene draws the decoded frame of this moment exactly as
+            // the preview draws the element's frame (same `videoSampleAt`).
+            const videoFrame = videoSource ? await videoFrameAt(time) : null;
             const pDraw = profile ? performance.now() : 0;
             composer.draw({
               project,
@@ -798,6 +847,7 @@ export class RenderRunner {
           height: 720,
           policy: settings.aspectPolicy,
           artworkFor: async (time) => artworkByClip.get(clipAt(timeline, time)?.id ?? '') ?? null,
+          videoFrame: await videoFrameAt(thumbnailTime),
         });
         packageResult = await writePackage({
           outputDirectory,
@@ -831,6 +881,7 @@ export class RenderRunner {
         peakMemoryMb: peakMemoryMb.value,
         cpuMs: Math.round((process.cpuUsage(cpuStart).user + process.cpuUsage(cpuStart).system) / 1000),
         encoder,
+        video: videoReport(),
         fallbacks,
         error: null,
         warnings,
@@ -854,15 +905,64 @@ export class RenderRunner {
         peakMemoryMb: peakMemoryMb.value,
         cpuMs: Math.round((process.cpuUsage(cpuStart).user + process.cpuUsage(cpuStart).system) / 1000),
         encoder: null,
+        video: videoReport(),
         fallbacks,
         error: cancelled ? null : message,
         warnings,
         tempFiles,
       };
     } finally {
+      await videoSource?.close().catch(() => undefined);
+      this.activeVideo = null;
       clearImageCache();
       await rm(tempDir, { recursive: true, force: true }).catch(() => undefined);
     }
+  }
+
+  /**
+   * Resolves and opens the background-video layer, or returns null when the
+   * scene has none. A clip that cannot be read stops the job before the first
+   * frame with a message a person can act on.
+   */
+  private async openBackgroundVideo(options: {
+    project: ProjectState;
+    mediaDirectory: string;
+    tempDir: string;
+    fps: number;
+    comp: CompSize;
+    warnings: string[];
+  }): Promise<{ source: BackgroundVideoSource; layer: BackgroundVideoLayer; tempFiles: string[] } | null> {
+    const layer = options.project.layers.find((item) => item.type === 'background-video' && item.visible);
+    if (!layer || layer.type !== 'background-video' || !layer.data.videoUrl) return null;
+    if (!this.env.tools.ffprobe) {
+      throw new RenderError('FFprobe is required to read a background video; install it next to FFmpeg or set FFPROBE', 'ffprobe-missing');
+    }
+    const file = materializeBackgroundVideo(layer.data.videoUrl, {
+      mediaDirectory: options.mediaDirectory,
+      tempDir: options.tempDir,
+      name: layer.data.fileName ?? 'background-video',
+    });
+    const info = await probeBackgroundVideo(this.env.tools.ffprobe, file);
+    if (!info) {
+      throw new RenderError(
+        'the background video could not be read (FFprobe found no video stream — the codec may be unsupported by this FFmpeg build)',
+        'video-unreadable',
+      );
+    }
+    if (!info.duration) throw new RenderError('the background video has no duration', 'video-unreadable');
+    if (layer.data.muted === false) {
+      options.warnings.push('the background video\'s own audio is not used; the timeline mix is the only audio track');
+    }
+    const source = new BackgroundVideoSource({
+      ffmpeg: this.env.tools.ffmpeg!,
+      file,
+      info,
+      fps: options.fps,
+      maxWidth: options.comp.width,
+      maxHeight: options.comp.height,
+    });
+    const tempFiles = file.startsWith(options.tempDir) ? [file] : [];
+    return { source, layer, tempFiles };
   }
 
   /** Renders one still (thumbnail / QA comparison) at an arbitrary size. */
@@ -876,6 +976,8 @@ export class RenderRunner {
     height: number;
     policy: AspectPolicy;
     artworkFor: (time: number) => Promise<Image | null>;
+    /** The decoded background-video frame at `time`, when the scene has one. */
+    videoFrame?: CanvasImageSource | null;
   }): Promise<Buffer | null> {
     const comp = compOf(options.project.aspect);
     const sameAspect = Math.abs(options.width / options.height - comp.width / comp.height) < 0.005;
@@ -900,7 +1002,7 @@ export class RenderRunner {
       tokens: sources.tokens,
       artwork: (await options.artworkFor(options.time)) as unknown as CanvasImageSource | null,
       background: options.backgroundImage as unknown as CanvasImageSource | null,
-      backgroundVideo: null,
+      backgroundVideo: options.videoFrame ?? null,
       analysis: sources.analysis,
     });
     // Encode as JPEG through skia (small, and what YouTube wants for a thumb).
@@ -992,26 +1094,47 @@ export async function renderStillFile(
   const warm = stillConfig ? visualizerWarmup(stillLookup, timeline, stillConfig, options.time) : null;
   const sources = frameSourcesAt(options.project, timeline, stillLookup, (id) => library.lrcById(new Map(timeline.clips.map((c) => [c.id, c as TrackClip])), id), options.time, warm);
   const artwork = clip ? await library.artwork(clip, join(env.config.tempDir, 'still')) : null;
-  composer.draw({
-    project: options.project,
-    time: options.time,
-    duration: timeline.total,
-    visualizer: sources.visualizer,
-    lyrics: sources.lyrics,
-    tokens: sources.tokens,
-    artwork: artwork as unknown as CanvasImageSource | null,
-    background: backgroundImage as unknown as CanvasImageSource | null,
-    backgroundVideo: null,
-    analysis: sources.analysis,
-  });
-  await mkdir(join(env.config.tempDir, 'still'), { recursive: true });
-  const format = options.format ?? 'png';
-  const buffer = format === 'jpeg'
-    ? (composer.canvas().toBufferSync('image/jpeg', { quality: 0.92 }) as unknown as Buffer)
-    : (composer.canvas().toBufferSync('image/png') as unknown as Buffer);
-  const { writeFile } = await import('node:fs/promises');
-  await writeFile(options.outPath, buffer);
-  return { path: options.outPath, width: options.width, height: options.height };
+  // A still of a video-background scene must show the video's own frame at that
+  // moment; the QA compares this file with the Studio canvas and with the MP4.
+  // The decoder stays open until the frame has been drawn: the picture lives in
+  // its canvas, which `close()` releases.
+  let stillVideoSource: BackgroundVideoSource | null = null;
+  try {
+    const layer = options.project.layers.find((item) => item.type === 'background-video' && item.visible);
+    if (layer && layer.type === 'background-video' && layer.data.videoUrl && layerActive(layer, options.time, timeline.total)) {
+      const tempDir = join(env.config.tempDir, 'still');
+      await mkdir(tempDir, { recursive: true });
+      const file = materializeBackgroundVideo(layer.data.videoUrl, { mediaDirectory: options.mediaDirectory, tempDir, name: layer.data.fileName ?? 'background-video' });
+      const info = await probeBackgroundVideo(env.tools.ffprobe, file);
+      if (!info?.duration) throw new RenderError('the background video could not be read for this still', 'video-unreadable');
+      stillVideoSource = new BackgroundVideoSource({ ffmpeg: env.tools.ffmpeg!, file, info, fps: options.project.fps, maxWidth: comp.width, maxHeight: comp.height });
+      const sample = videoSampleAt(layer.data, options.time, layer.start, info.duration);
+      if (sample.active) await stillVideoSource.frameAtSourceTime(sample.sourceTime);
+    }
+    const stillVideo = (stillVideoSource?.frame ?? null) as CanvasImageSource | null;
+    composer.draw({
+      project: options.project,
+      time: options.time,
+      duration: timeline.total,
+      visualizer: sources.visualizer,
+      lyrics: sources.lyrics,
+      tokens: sources.tokens,
+      artwork: artwork as unknown as CanvasImageSource | null,
+      background: backgroundImage as unknown as CanvasImageSource | null,
+      backgroundVideo: stillVideo,
+      analysis: sources.analysis,
+    });
+    await mkdir(join(env.config.tempDir, 'still'), { recursive: true });
+    const format = options.format ?? 'png';
+    const buffer = format === 'jpeg'
+      ? (composer.canvas().toBufferSync('image/jpeg', { quality: 0.92 }) as unknown as Buffer)
+      : (composer.canvas().toBufferSync('image/png') as unknown as Buffer);
+    const { writeFile } = await import('node:fs/promises');
+    await writeFile(options.outPath, buffer);
+    return { path: options.outPath, width: options.width, height: options.height };
+  } finally {
+    await stillVideoSource?.close();
+  }
 }
 
 function fileSizeOf(path: string | null): number {

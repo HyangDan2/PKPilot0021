@@ -9,6 +9,7 @@
  *   v1  Phase A: tracks + five layers (no effects, no animation).
  *   v2  Phase B: effect stack, keyframes, richer type/lyrics styling,
  *       background-video layer, template id.
+ *   v3  RC2: background-video trim window and playback rate.
  */
 
 import {
@@ -19,11 +20,12 @@ import {
 } from '../scene/defaults';
 import type { EffectsConfig, Layer } from '../scene/types';
 
-export const CURRENT_SCHEMA_VERSION = 2;
+export const CURRENT_SCHEMA_VERSION = 3;
 
 export const SCHEMA_CHANGELOG: Array<{ version: number; note: string }> = [
   { version: 1, note: 'Phase A foundation: playlist tracks + five scene layers' },
   { version: 2, note: 'Phase B Creative Studio: effects stack, keyframes, background video, richer type' },
+  { version: 3, note: 'RC2: background video trim window, playback rate and crop fit' },
 ];
 
 export interface MigrationReport {
@@ -86,6 +88,9 @@ export function repairLayer(raw: unknown): Layer | null {
         muted: true,
         loop: true,
         syncOffset: 0,
+        trimStart: 0,
+        trimEnd: 0,
+        playbackRate: 1,
         ...(isDict(layer.data) ? layer.data : {}),
       },
     } as Layer;
@@ -120,6 +125,16 @@ export function migrateProject(raw: unknown): { project: Dict | null; report: Mi
     };
     report.steps.push('v1 → v2: effects stack, keyframe animation, background-video layer and richer typography added');
     report.to = 2;
+  }
+  if ((project.schemaVersion as number) < 3) {
+    // Trim and playback-rate are additive; `repairLayer` fills the defaults for
+    // every file, so the step only has to re-run it and record the change.
+    const layers = Array.isArray(project.layers)
+      ? (project.layers.map(repairLayer).filter(Boolean) as Layer[])
+      : [];
+    project = { ...project, schemaVersion: 3, layers };
+    report.steps.push('v2 → v3: background video trim window (trimStart/trimEnd), playbackRate and crop fit');
+    report.to = 3;
   }
   return { project, report };
 }

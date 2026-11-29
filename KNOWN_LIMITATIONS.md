@@ -1,4 +1,4 @@
-# KNOWN LIMITATIONS — LJÓMA v1.0.0-rc1
+# KNOWN LIMITATIONS — LJÓMA v1.0.0-rc2
 
 정직하게 남기는 목록입니다. 각 항목에는 **무엇이 확인되지 않았는지**와 **어떻게 확인할 수 있는지**를 적었습니다.
 
@@ -14,19 +14,24 @@ auto-detection(FFmpeg 탐지, 인코더 목록)은 플랫폼별로 다르게 동
 
 ## 2. 렌더링
 
-- **배경 영상은 MP4 내보내기에서 지원하지 않습니다.** Studio 프리뷰에서는 재생되지만, 오프라인 프레임 리더가 v1.0.0-rc1 기준으로 안정화되지 않았습니다(릴리스 후보 호스트에서 프레임 파이프가 채워지지 않아 프레임당 8초 대기 → 사실상 멈춤). 그래서 컴패니언이 **명확한 오류로 즉시 실패**합니다: `background video is not supported in MP4 export yet`. 배경은 이미지나 그라디언트를 쓰세요.
+- **배경 영상은 RC2에서 지원합니다** (MP4·WebM/VP9·AV1). 확인된 것과 남은 경계:
+  - 트림(시작/끝), 재생 속도 0.1~8×, 루프(짧은 클립이 타임라인보다 짧을 때), fit `cover`/`contain`/`crop`/`stretch`, 비주얼라이저·이펙트와의 합성 — 모두 검증됨(`docs/QA-RC2.md`).
+  - 영상 파일의 **원래 소리는 쓰지 않습니다**(믹스가 유일한 오디오). 의도된 동작입니다.
+  - 4K(3840×2160) 이상 소스는 컴포지션 크기로 **축소 디코드**합니다(메모리·속도). 4K 출력에서 4K 소스를 1:1로 쓰지는 않습니다.
+  - 루프 클립이 짧으면 바퀴마다 디코더를 다시 시작합니다(프레임마다가 아님). 8초 클립·24초 렌더에서 4회.
+  - `blob:`/`http(s):` URL은 컴패니언이 읽지 않습니다. 배경 영상은 프로젝트에 저장되거나(데이터 URL) 미디어 폴더에 있어야 합니다.
 - **단일 프로세스 60분 연속 렌더는 측정하지 않았습니다.** QA 컨테이너가 프로세스를 5분까지만 유지하므로, Phase C에서 30분/60분을 5분 구간으로 나눠 측정했습니다(30분 41.0fps / 60분 39.1fps / 피크 321MB / A/V 0ms). 제약 없는 기기에서 아래처럼 한 번에 확인하세요:
 
 ```bash
-# 60분 프로젝트를 하나의 프로세스로
-time node companion/dist/companion.mjs render --project long.ljoma.json --media ./songs --out ./out --name long-60min
-# 시간당 RSS 추이 관찰
-/usr/bin/time -v node companion/dist/companion.mjs render ... 
+# RC2: 프로젝트 생성 + 한 프로세스 렌더 + 프로세스 트리 측정을 한 번에
+node tools/rc2/render-60min.mjs --minutes 60 --width 1920 --height 1080 --out ./rc2-60min
+# 임의의 렌더를 감싸 메모리/CPU/GPU만 재기
+node tools/rc2/measure.mjs --out measure.json -- node companion/dist/companion.mjs render ...
 ```
 
-- **하드웨어 인코더**는 이 빌드(FFmpeg 7.0.2 static, libx264만 포함)에서 libx264만 실검증했습니다. macOS/Windows 실기에서 각각 확인이 필요합니다.
+- **하드웨어 인코더**는 이 빌드(FFmpeg 7.0.2 static, libx264만 포함)에서 libx264만 실검증했습니다. macOS/Windows 실기에서 `node tools/rc2/verify-encoders.mjs`로 각각 확인이 필요합니다.
 - **예상 출력 크기**는 경험식입니다(어두운 장면은 실제가 추정의 1/8 수준일 수 있음).
-- **취소 지연**: SIGTERM 후 최대 3초 뒤 SIGKILL. 파이프 쓰기 중이면 즉시 죽지 않을 수 있습니다.
+- **취소 지연**: SIGTERM 후 최대 2초(배경 영상 디코더는 1초) 뒤 SIGKILL. 큰 파일을 먹싱하는 중이면 종료가 그만큼 늦어질 수 있습니다.
 - **썸네일**: 현재 장면을 1280×720으로 렌더합니다(썸네일 전용 레이아웃 아님).
 
 ## 3. 기능
@@ -47,7 +52,7 @@ time node companion/dist/companion.mjs render --project long.ljoma.json --media 
 
 ## 5. CI / 배포
 
-- **CI 미설치**: GitHub App에 `workflows` 권한이 없어 `.github/workflows/`를 쓸 수 없습니다. `docs/ci.yml.example`은 템플릿일 뿐 실행된 CI가 아닙니다. 필요한 권한과 설치 절차는 `docs/QA-PHASE-D.md` 9절 참고.
+- **CI 미설치**: GitHub App에 `workflows` 권한이 없어 `.github/workflows/`를 쓸 수 없습니다. `docs/ci.yml.example`은 템플릿일 뿐 실행된 CI가 아닙니다. 절차는 `docs/CODEX_HANDOFF.md` 7절.
 - **코드 서명·공증 없음**(macOS Gatekeeper 경고, Windows SmartScreen 경고 가능).
 - 자동 업데이트 없음.
 
@@ -55,4 +60,4 @@ time node companion/dist/companion.mjs render --project long.ljoma.json --media 
 
 - 3D/WebGL 장면은 없습니다(Canvas 2D 전용).
 - 챕터가 10초 미만이면 YouTube가 무시합니다. `chapters.txt`는 타임라인 그대로 쓰고 경고하지 않습니다.
-- 대용량 배경 영상 자산은 프로젝트 JSON에 data URL로 들어가 파일이 커집니다.
+- 대용량 배경 영상 자산은 프로젝트 JSON에 data URL로 들어가 파일이 커집니다(상한 512 MB). 미디어 폴더의 파일 이름을 쓰면 프로젝트가 가벼워집니다.

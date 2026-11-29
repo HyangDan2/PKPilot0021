@@ -136,26 +136,41 @@ export interface GradientSpec {
   angle: number;
 }
 
+/**
+ * How a picture fills its box. `cover` fills and may overflow, `crop` fills and
+ * is clipped to the box, `contain` letterboxes and `stretch` distorts.
+ */
+export type MediaFit = 'cover' | 'contain' | 'stretch' | 'crop';
+
+export const MEDIA_FITS: MediaFit[] = ['cover', 'contain', 'crop', 'stretch'];
+
 export interface BackgroundData {
   kind: 'gradient' | 'image';
   gradient: GradientSpec;
   imageUrl: string | null;
-  fit: 'cover' | 'contain' | 'stretch';
+  fit: MediaFit;
   blur: number;
   dim: number;
 }
 
 export interface BackgroundVideoData {
-  /** Data URL or object URL of the chosen clip. */
+  /** Data URL, object URL or media-folder file name of the chosen clip. */
   videoUrl: string | null;
   fileName: string | null;
-  fit: 'cover' | 'contain' | 'stretch';
+  fit: MediaFit;
   blur: number;
   dim: number;
+  /** The clip's own audio track is never used; the mix is the only audio. */
   muted: boolean;
   loop: boolean;
   /** Seconds added to the master clock when sampling the video. */
   syncOffset: number;
+  /** First second of the file the layer plays (RC2). */
+  trimStart: number;
+  /** Last second of the file the layer plays; 0 or past the end = file end. */
+  trimEnd: number;
+  /** 1 = real time; 0.5 = half speed; 2 = double speed (RC2). */
+  playbackRate: number;
 }
 
 export interface ArtworkFrame {

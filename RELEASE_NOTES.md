@@ -1,5 +1,44 @@
 # RELEASE NOTES — LJÓMA
 
+## v1.0.0-rc2 — Release Candidate 2 (2026-11-29)
+
+RC1의 **차단 항목이던 배경 영상 MP4 내보내기를 실제로 구현**하고, 스키마·버전·인수인계를 정리한 후보입니다. Phase A~D의 PASS 증거는 그대로 재사용했고, 바뀐 범위만 새로 측정했습니다(`docs/QA-RC2.md`).
+
+### 새로 되는 것
+
+- **배경 영상 내보내기**: MP4(H.264) · WebM(VP9/AV1) 배경 영상이 들어간 프로젝트를 그대로 내보냅니다. RC1에서는 `background video is not supported in MP4 export yet`로 즉시 실패했습니다.
+- **영상 타이밍 제어**: 트림(시작/끝), 재생 속도 0.1~8×, 루프(짧은 클립이 타임라인보다 짧을 때), 동기 오프셋. 루프 경계에서 누적 드리프트가 없습니다(프레임 인덱스에서 직접 계산).
+- **Fit / Fill / Crop**: `cover` · `contain` · `crop`(레이어 박스로 클립) · `stretch`.
+- **Inspector**: 배경 영상 패널에 시작/끝/재생 속도 입력과 crop 옵션.
+- **스키마 v3**: `trimStart`, `trimEnd`, `playbackRate`. v2 이하 파일은 열 때 기본값으로 마이그레이션.
+- **인수인계 자산**: `docs/CODEX_HANDOFF.md`(요구 10항목), `tools/rc2/`(60분 연속 렌더·측정·인코더 검증·패키징), `downloads/ljoma-rc2-qa/test-project/`(실제 CC0/PD 자산 번들).
+
+### 구조
+
+- 오프라인 프레임 소스: 지속 스트리밍 FFmpeg 1개(`companion/src/video.ts`). `-ss` + `-vf fps=<렌더fps>` → raw RGBA stdout, 대기 버퍼 2프레임. 프레임마다 프로세스를 만들지 않고, 프레임을 디스크에 미리 풀지 않습니다.
+- 프리뷰와 렌더가 **같은 타이밍 함수**(`src/core/render/videoTiming.ts`)를 씁니다.
+- 영상의 원래 소리는 항상 버립니다(`-an`). 믹스가 유일한 오디오입니다.
+- 취소 시 인코더와 디코더를 함께 종료하고 partial 파일을 지웁니다.
+- `videoUrl`은 데이터 URL 또는 미디어 폴더 안의 파일만 허용(`blob:`/`http(s):`/경로 탈출 거부).
+
+### RC2에서 고친 결함
+
+| # | 증상 | 원인 / 수정 |
+| --- | --- | --- |
+| 1 | 배경 영상이 있으면 프레임당 readback 4 ms → 212 ms, RSS 1.6 GB | 같은 캔버스에 `putImageData` 반복 시 skia 손상 누적 → 프레임별 캔버스 + `dispose()` |
+| 2 | 스틸 렌더 `Cannot access .width on a disposed Canvas` | 그리기 전에 디코더를 닫던 순서 수정 |
+| 3 | 프리뷰가 렌더보다 한 프레임 뒤(0.400 s에서 0.367 s 표시) | `<video>` 시크가 프레임 경계에 걸림 → 프레임 안쪽 8 ms로 시크 |
+| 4 | 트랙에 `codec` 필드가 없으면 Studio가 죽음 | `LeftPanel`이 코덱을 가정 → 없으면 `audio` |
+
+### 검증 요약 (Linux x64 · 2 vCPU · GPU 없음)
+
+- 단위 테스트 **162개 통과**, 두 타입 검사 통과, `vite build` 통과, `upstream:verify` 9파일 일치.
+- 배경 영상 QA **17/17**: MP4/WebM(VP9)/AV1, 프레임 시각 정확도 36.4~37.4 dB(틀린 프레임 15.7~18.7 dB), 트림 39.3~40.4 dB, 2× · 0.5× 38.8~41.4 dB, 루프 3바퀴 동일 위상, 오디오 미포함(최대차 0).
+- 프리뷰 = 렌더 **5/5**: PSNR 34.23 dB · 구조 37.12 dB · 변경 0.20 %.
+- 보안·취소 **9/9**: 경로 탈출·원격 URL·blob 거부, 취소 후 FFmpeg 0개, partial 없음.
+- 패키징: 122파일 SHA-256 전부 일치, zip 15,661,049 B (`0738ba19…af7b2c`).
+- **BLOCKED**: macOS/Windows 실기, 단일 60분 연속 렌더(컨테이너 5분 제한), CI(`workflows` 권한).
+
 ## v1.0.0-rc1 — Release Candidate 1 (2026-11-29)
 
 첫 릴리스 후보입니다. Phase A(기반) → Phase B(크리에이티브 스튜디오) → Phase C(프로덕션 엔진) → Phase D(품질·보안·패키징)을 거쳐, **실제 음원으로 영상을 만들어 유튜브 패키지까지 나오는 상태**를 확인했습니다.

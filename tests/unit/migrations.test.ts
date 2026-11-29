@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { createDefaultLayers } from '../../src/core/scene/defaults';
+import { createBackgroundVideoLayer, createDefaultLayers } from '../../src/core/scene/defaults';
+import { compOf } from '../../src/core/scene/defaults';
 import { createProject, parseProject, serializeProject, PROJECT_SCHEMA_VERSION } from '../../src/core/project/types';
 import { CURRENT_SCHEMA_VERSION, migrateProject, repairEffects } from '../../src/core/project/migrations';
 import { upsertKeyframe } from '../../src/core/scene/animation';
@@ -43,18 +44,19 @@ function legacyProject(): Record<string, unknown> {
 }
 
 describe('schema versioning', () => {
-  it('reports the current schema as 2', () => {
-    expect(PROJECT_SCHEMA_VERSION).toBe(2);
-    expect(CURRENT_SCHEMA_VERSION).toBe(2);
+  it('reports the current schema as 3', () => {
+    expect(PROJECT_SCHEMA_VERSION).toBe(3);
+    expect(CURRENT_SCHEMA_VERSION).toBe(3);
   });
 
-  it('migrates a v1 project to v2 and fills the new defaults', () => {
+  it('migrates a v1 project to the current schema and fills the new defaults', () => {
     const report = parseProject(JSON.stringify(legacyProject()));
     expect(report.project).not.toBeNull();
     const project = report.project!;
-    expect(project.schemaVersion).toBe(2);
+    expect(project.schemaVersion).toBe(3);
     expect(report.migratedFrom).toBe(1);
     expect(report.migrations?.some((step) => step.includes('v1 → v2'))).toBe(true);
+    expect(report.migrations?.some((step) => step.includes('v2 → v3'))).toBe(true);
     expect(project.effects.seed).toBeTypeOf('number');
     expect(project.effects.grain.enabled).toBe(false);
     const visualizer = project.layers.find((layer) => layer.type === 'visualizer')!;
@@ -69,6 +71,10 @@ describe('schema versioning', () => {
       expect(lyrics.data.transition).toBe('fade');
       expect(lyrics.data.fallback.length).toBeGreaterThan(0);
     }
+    const video = createBackgroundVideoLayer(compOf('16:9'));
+    expect(video.data.trimStart).toBe(0);
+    expect(video.data.trimEnd).toBe(0);
+    expect(video.data.playbackRate).toBe(1);
   });
 
   it('treats a file without a version as legacy v0', () => {
@@ -77,7 +83,7 @@ describe('schema versioning', () => {
     const { project, report } = migrateProject(legacy);
     expect(report.from).toBe(0);
     expect(report.steps[0]).toContain('v0 → v1');
-    expect(project?.schemaVersion).toBe(2);
+    expect(project?.schemaVersion).toBe(3);
   });
 
   it('refuses a newer schema instead of half-reading it', () => {

@@ -32,3 +32,17 @@ jobs:
         run: npx vite build
       # The Phase C QA needs Chromium, FFmpeg and a process that may run for
       # minutes; see docs/BACKLOG.md OPS-02 before adding it here.
+  # Background-video QA (RC2, WO-RC2-01). Needs FFmpeg, Playwright Chromium and
+  # a few minutes; keep it in its own job. `--stage preview` additionally needs
+  # `npx playwright install chromium`. See docs/CODEX_HANDOFF.md §7.
+  # video-qa:
+  #   runs-on: ubuntu-latest
+  #   steps:
+  #     - uses: actions/checkout@v4
+  #     - uses: actions/setup-node@v4
+  #       with: { node-version: 22, cache: npm }
+  #     - run: npm ci
+  #     - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+  #     - run: npm run companion:build && npx vite build
+  #     - run: node tools/qa-rc2-video.mjs --stage assets
+  #     - run: node tools/qa-rc2-video.mjs --stage render
