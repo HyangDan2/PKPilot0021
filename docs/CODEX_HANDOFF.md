@@ -222,7 +222,7 @@ node tools/rc2/package-rc2.mjs --out /workspace/downloads/ljoma-rc2-qa
 | 스테이징 | `/workspace/downloads/ljoma-rc2-qa/release/ljoma-1.0.0-rc2/` |
 | 파일 수 | `SHA256SUMS` 124항목 **전부 일치** (매니페스트 29파일 + `node_modules`) |
 | zip | `/workspace/downloads/ljoma-rc2-qa/release/ljoma-1.0.0-rc2.zip` |
-| zip 크기 | 15,675,833 B |
+| zip 크기 | 약 15.7 MB (문서 포함, 빌드마다 수십 바이트 차이) |
 | zip SHA-256 | 빌드마다 달라집니다(문서가 zip 안에 들어가므로). `release/ljoma-1.0.0-rc2.zip.sha256`에 자동 기록되고, 이번 작업 빌드의 값은 릴리스 보고에 첨부했습니다. |
 | 매니페스트 | `release/ljoma-1.0.0-rc2/manifest.json` (upstream SHA·의존성·파일별 해시) |
 | 체크섬 | `release/ljoma-1.0.0-rc2/SHA256SUMS` |
