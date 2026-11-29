@@ -1,4 +1,4 @@
-import { clipSpan, type TrackClip } from './types';
+import { MIN_TRIM_SPAN, clipSpan, type TrackClip } from './types';
 
 /** A clip placed on the master timeline. */
 export interface TimelineClip extends TrackClip {
@@ -117,4 +117,73 @@ export function chapterLine(time: number, label: string): string {
 
 export function chapters(timeline: Timeline): string {
   return timeline.markers.map((marker) => chapterLine(marker.time, marker.label)).join('\n');
+}
+
+// ── snapping & clip edits (B-02) ──────────────────────────────────────────
+
+export interface SnapResult {
+  value: number;
+  snapped: boolean;
+  target: number | null;
+}
+
+/**
+ * Snap candidates: the start, every clip boundary, every chapter marker and
+ * whole seconds. Extra candidates (layer keyframes, playhead) are appended.
+ */
+export function snapTargets(timeline: Timeline, extras: number[] = [], step = 1): number[] {
+  const targets = new Set<number>([0, timeline.total]);
+  for (const clip of timeline.clips) {
+    targets.add(round3(clip.start));
+    targets.add(round3(clip.end));
+  }
+  for (const marker of timeline.markers) targets.add(round3(marker.time));
+  if (step > 0) {
+    const limit = Math.min(timeline.total + step, 3600);
+    for (let t = 0; t <= limit; t += step) targets.add(round3(t));
+  }
+  for (const extra of extras) if (Number.isFinite(extra)) targets.add(round3(extra));
+  return [...targets].sort((a, b) => a - b);
+}
+
+function round3(value: number): number {
+  return Math.round(value * 1000) / 1000;
+}
+
+/** Nearest snap target within `threshold` seconds, else the raw value. */
+export function snapTime(value: number, targets: number[], threshold: number): SnapResult {
+  let best: number | null = null;
+  let bestDistance = Math.max(0, threshold);
+  for (const target of targets) {
+    const distance = Math.abs(target - value);
+    if (distance <= bestDistance) {
+      best = target;
+      bestDistance = distance;
+    }
+  }
+  if (best === null) return { value, snapped: false, target: null };
+  return { value: best, snapped: true, target: best };
+}
+
+/**
+ * Trim one edge of a clip by a pointer delta in seconds, clamped so the clip
+ * keeps at least MIN_TRIM_SPAN and never leaves its source file.
+ */
+export function trimClip(track: TrackClip, edge: 'start' | 'end', deltaSeconds: number): { trimStart: number; trimEnd: number } {
+  if (edge === 'start') {
+    const next = Math.max(0, Math.min(track.trimStart + deltaSeconds, track.trimEnd - MIN_TRIM_SPAN));
+    return { trimStart: next, trimEnd: track.trimEnd };
+  }
+  const next = Math.max(track.trimStart + MIN_TRIM_SPAN, Math.min(track.trimEnd + deltaSeconds, track.duration));
+  return { trimStart: track.trimStart, trimEnd: next };
+}
+
+/** Index a clip should move to when dropped at a timeline second. */
+export function dropIndexAt(timeline: Timeline, id: string, dropTime: number): number {
+  const others = timeline.clips.filter((clip) => clip.id !== id);
+  let index = 0;
+  for (const clip of others) {
+    if (dropTime >= clip.start + clip.span / 2) index += 1;
+  }
+  return Math.max(0, Math.min(others.length, index));
 }

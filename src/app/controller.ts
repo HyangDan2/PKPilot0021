@@ -5,14 +5,25 @@ import { PlaybackEngine, type EngineClip } from '../core/audio/playbackEngine';
 import { Autosaver, autosaveStorage, loadProject } from '../core/project/autosave';
 import { ProjectStore, type StudioState } from '../core/project/store';
 import { createProject, parseProject, serializeProject, type ProjectState } from '../core/project/types';
-import { createLayer, compOf } from '../core/scene/defaults';
+import { createLayer, compOf, createBackgroundVideoLayer } from '../core/scene/defaults';
 import { SCENE_PRESETS } from '../core/scene/presets';
-import type { AspectId, FrameRate, Layer, VisualizerConfig } from '../core/scene/types';
+import type { AspectId, EffectGroupId, EffectsConfig, FrameRate, Layer, LayerAnimation, TransformKey, VisualizerConfig } from '../core/scene/types';
+import { evaluateTransform, moveKeyframe, removeKeyframe, updateKeyframe, upsertKeyframe } from '../core/scene/animation';
+import {
+  applyCustomTemplate as buildFromCustomTemplate,
+  applyTemplate as applySceneTemplate,
+  customTemplateFromProject,
+  templateById,
+  type CustomTemplate,
+} from '../core/scene/templates';
+import { analysisFromFrame, type AudioAnalysis } from '../core/audio/analysis';
 import { silentFrame, smoothFrame, buildFrame, type VisualizerFrame } from '../core/visualizer/frame';
 import { analyzeMono, monoMix } from '../core/visualizer/fft';
 import { ensureImage, loadedImage } from '../core/render/images';
+import { lyricsView, type LyricsView } from '../core/render/lyrics';
+import { renderFrame, sceneAt, type SceneSnapshot } from '../core/render/frame';
+import { ensureVideo, syncVideo, videoFor, videoReady } from '../core/render/video';
 import {
-  activeLineIndex,
   matchSnapshotToFiles,
   parseLrc,
   parseSnapshot,
@@ -95,10 +106,15 @@ export class StudioController {
       this.store.setProject({ ...project, tracks: project.tracks.map((track) => ({ ...track, missing: true })) }, { autosave: false });
     }
     for (const layer of project.layers) {
-      const url = layer.type === 'background-image' ? layer.data.imageUrl : null;
-      if (url && !loadedImage(url)) {
-        ensureImage(url);
-        void this.whenImage(url);
+      if (layer.type === 'background-image') {
+        const url = layer.data.imageUrl;
+        if (url && !loadedImage(url)) {
+          ensureImage(url);
+          void this.whenImage(url);
+        }
+      } else if (layer.type === 'background-video') {
+        const url = layer.data.videoUrl;
+        if (url) ensureVideo(url);
       }
     }
   }
@@ -489,6 +505,39 @@ export class StudioController {
     }
   }
 
+  private applyTiming(project: ProjectState, id: string, timing: { trimStart: number; trimEnd: number }): ProjectState {
+    return {
+      ...project,
+      tracks: project.tracks.map((track) => (track.id === id ? clampClipNumbers({ ...track, ...timing }) : track)),
+    };
+  }
+
+  /** Live trim while dragging: no history, no autosave, no audio rebuild. */
+  liveTrackTiming(id: string, timing: { trimStart: number; trimEnd: number }): void {
+    this.store.setProject(this.applyTiming(this.store.project, id, timing), { autosave: false });
+  }
+
+  /** Ends a trim with exactly one undo step and a fresh waveform. */
+  commitTrackTiming(id: string, before: { trimStart: number; trimEnd: number }, after: { trimStart: number; trimEnd: number }): void {
+    this.store.setProject(this.applyTiming(this.store.project, id, before), { autosave: false });
+    this.store.commit((project) => this.applyTiming(project, id, after));
+    const entry = this.media.get(id);
+    const track = this.store.project.tracks.find((item) => item.id === id);
+    if (entry && track) entry.peaks = computePeaks(entry.buffer, 900, track.trimStart, track.trimEnd);
+    this.rebuildAudio({ keepTime: true });
+    this.audioChanged();
+  }
+
+  /** One undo step for a whole keyframe drag. */
+  commitLayerAnimation(layerId: string, before: LayerAnimation, after: LayerAnimation): void {
+    const apply = (animation: LayerAnimation) => (project: ProjectState): ProjectState => ({
+      ...project,
+      layers: project.layers.map((layer) => (layer.id === layerId ? { ...layer, animation } : layer)),
+    });
+    this.store.setProject(apply(before)(this.store.project), { autosave: false });
+    this.store.commit(apply(after));
+  }
+
   // ── scene / layers ───────────────────────────────────────────────────────
 
   addLayer(type: Layer['type']): void {
@@ -522,28 +571,62 @@ export class StudioController {
     }));
   }
 
-  /** Live transform while dragging; committed once on pointer-up. */
-  setLayerTransform(id: string, transform: Layer['transform'], commit = false): void {
+  /**
+   * Live transform while dragging; committed once on pointer-up.
+   * An animated property is written as a keyframe at `time` instead of the
+   * static value, so dragging an animated layer edits the curve (auto-key).
+   */
+  setLayerTransform(id: string, transform: Layer['transform'], commit = false, time = this.currentTime()): void {
     const apply = (project: ProjectState): ProjectState => ({
       ...project,
-      layers: project.layers.map((layer) => (layer.id === id ? { ...layer, transform } : layer)),
+      layers: project.layers.map((layer) => {
+        if (layer.id !== id) return layer;
+        let animation = layer.animation;
+        for (const key of ['x', 'y', 'w', 'h', 'rotation', 'opacity'] as TransformKey[]) {
+          if (!animation?.[key]?.length) continue;
+          animation = upsertKeyframe(animation, key, { time, value: transform[key], easing: 'ease-in-out' });
+        }
+        return { ...layer, transform, ...(animation !== layer.animation ? { animation } : {}) };
+      }),
     });
     if (commit) this.store.commit(apply);
     else this.store.setProject(apply(this.store.project), { autosave: false });
   }
 
   /**
-   * Ends a drag: the live transform was applied without history, so rewind to
-   * the pre-drag value first and then commit the final one — one undo step that
-   * restores where the layer started.
+   * Ends a drag: rewind the pre-drag transform (and keyframes, if animated)
+   * first, then commit the final one — one undo step.
    */
-  commitLayerTransform(id: string, before: Layer['transform'], after: Layer['transform']): void {
-    const apply = (transform: Layer['transform']) => (project: ProjectState): ProjectState => ({
+  commitLayerTransform(
+    id: string,
+    before: Layer['transform'],
+    after: Layer['transform'],
+    beforeAnimation?: LayerAnimation,
+  ): void {
+    const finalLayer = this.store.project.layers.find((layer) => layer.id === id);
+    const afterAnimation = finalLayer?.animation;
+    const apply = (transform: Layer['transform'], animation?: LayerAnimation) => (project: ProjectState): ProjectState => ({
       ...project,
-      layers: project.layers.map((layer) => (layer.id === id ? { ...layer, transform } : layer)),
+      layers: project.layers.map((layer) =>
+        layer.id === id ? { ...layer, transform, ...(animation ? { animation } : {}) } : layer,
+      ),
     });
-    this.store.setProject(apply(before)(this.store.project), { autosave: false });
-    this.store.commit(apply(after));
+    this.store.setProject(apply(before, beforeAnimation)(this.store.project), { autosave: false });
+    this.store.commit(apply(after, afterAnimation));
+  }
+
+  /** Inspector edit: animated properties become a keyframe at the playhead. */
+  setTransformValue(id: string, key: TransformKey, value: number, time = this.currentTime()): void {
+    this.store.commit((project) => ({
+      ...project,
+      layers: project.layers.map((layer) => {
+        if (layer.id !== id) return layer;
+        if (layer.animation?.[key]?.length) {
+          return { ...layer, animation: upsertKeyframe(layer.animation, key, { time, value, easing: 'ease-in-out' }) };
+        }
+        return { ...layer, transform: { ...layer.transform, [key]: value } };
+      }),
+    }));
   }
 
   moveLayerZ(id: string, direction: 1 | -1): void {
@@ -569,6 +652,176 @@ export class StudioController {
 
   selectTrack(id: string | null): void {
     this.store.selectTrack(id);
+  }
+
+  toggleLayerLock(id: string): void {
+    this.store.commit((project) => ({
+      ...project,
+      layers: project.layers.map((layer) => (layer.id === id ? { ...layer, locked: !layer.locked } : layer)),
+    }));
+  }
+
+  /** Moves a layer to a specific index in the painter order (drag or buttons). */
+  moveLayerToIndex(id: string, targetIndex: number): void {
+    this.store.commit((project) => {
+      const sorted = [...project.layers].sort((a, b) => a.z - b.z);
+      const from = sorted.findIndex((layer) => layer.id === id);
+      if (from < 0) return project;
+      const target = Math.max(0, Math.min(sorted.length - 1, targetIndex));
+      if (target === from) return project;
+      const [moved] = sorted.splice(from, 1);
+      sorted.splice(target, 0, moved);
+      const zById = new Map(sorted.map((layer, index) => [layer.id, index * 10]));
+      return { ...project, layers: project.layers.map((layer) => ({ ...layer, z: zById.get(layer.id) ?? layer.z })) };
+    });
+  }
+
+  // ── keyframes (B-01) ─────────────────────────────────────────────────────
+
+  private patchAnimation(layerId: string, apply: (animation: LayerAnimation | undefined) => LayerAnimation, commit = true): void {
+    const mutate = (project: ProjectState): ProjectState => ({
+      ...project,
+      layers: project.layers.map((layer) => (layer.id === layerId ? { ...layer, animation: apply(layer.animation) } : layer)),
+    });
+    if (commit) this.store.commit(mutate);
+    else this.store.setProject(mutate(this.store.project), { autosave: false });
+  }
+
+  /** Adds a keyframe at `time` holding the layer's current value of `key`. */
+  addKeyframe(layerId: string, key: TransformKey, time = this.currentTime()): void {
+    const layer = this.store.project.layers.find((item) => item.id === layerId);
+    if (!layer) return;
+    const value = evaluateTransform(layer, time)[key];
+    this.patchAnimation(layerId, (animation) => upsertKeyframe(animation, key, { time, value, easing: 'ease-in-out' }));
+  }
+
+  /** Removes the keyframe near `time`, or adds one when there is none. */
+  toggleKeyframe(layerId: string, key: TransformKey, time = this.currentTime()): boolean {
+    const layer = this.store.project.layers.find((item) => item.id === layerId);
+    if (!layer) return false;
+    const near = (layer.animation?.[key] ?? []).find((frame) => Math.abs(frame.time - time) <= 0.04);
+    if (near) {
+      this.patchAnimation(layerId, (animation) => removeKeyframe(animation, key, near.id));
+      return false;
+    }
+    this.addKeyframe(layerId, key, time);
+    return true;
+  }
+
+  addKeyframesForAll(layerId: string, time = this.currentTime()): void {
+    this.store.commit((project) => ({
+      ...project,
+      layers: project.layers.map((layer) => {
+        if (layer.id !== layerId) return layer;
+        let animation = layer.animation;
+        for (const key of ['x', 'y', 'w', 'h', 'rotation', 'opacity'] as TransformKey[]) {
+          animation = upsertKeyframe(animation, key, { time, value: evaluateTransform(layer, time)[key], easing: 'ease-in-out' });
+        }
+        return { ...layer, animation };
+      }),
+    }));
+  }
+
+  removeKeyframe(layerId: string, key: TransformKey, id: string): void {
+    this.patchAnimation(layerId, (animation) => removeKeyframe(animation, key, id));
+  }
+
+  updateKeyframe(layerId: string, key: TransformKey, id: string, patch: { time?: number; value?: number; easing?: 'linear' | 'ease-in-out' }): void {
+    this.patchAnimation(layerId, (animation) => updateKeyframe(animation, key, id, patch));
+  }
+
+  /** Live keyframe drag: preview without history, commit the final time. */
+  setLayerAnimation(layerId: string, animation: LayerAnimation, commit = false): void {
+    this.patchAnimation(layerId, () => animation, commit);
+  }
+
+  moveKeyframeLive(layerId: string, key: TransformKey, id: string, time: number, commit = false): void {
+    this.patchAnimation(layerId, (animation) => moveKeyframe(animation, key, id, time), commit);
+  }
+
+  // ── effects (B-05) ───────────────────────────────────────────────────────
+
+  setSeed(seed: number): void {
+    const clean = Math.max(0, Math.round(seed)) || 1;
+    this.store.commit((project) => ({ ...project, effects: { ...project.effects, seed: clean } }));
+  }
+
+  reseed(): void {
+    this.setSeed(Math.floor(Math.random() * 999_999) + 1);
+  }
+
+  setEffectGroup(key: EffectGroupId, patch: Record<string, unknown>): void {
+    this.store.commit((project) => ({
+      ...project,
+      effects: { ...project.effects, [key]: { ...(project.effects[key] as object), ...patch } } as EffectsConfig,
+    }));
+  }
+
+  setEffects(patch: Partial<EffectsConfig>): void {
+    this.store.commit((project) => ({ ...project, effects: { ...project.effects, ...patch } }));
+  }
+
+  // ── templates (B-06) ─────────────────────────────────────────────────────
+
+  applyTemplate(templateId: string): boolean {
+    const template = templateById(templateId);
+    if (!template) return false;
+    this.store.commit((project) => {
+      const result = applySceneTemplate(project, template);
+      return { ...project, layers: result.layers, effects: result.effects, templateId: result.templateId };
+    });
+    this.message('info', `${template.name} 템플릿을 적용했습니다.`);
+    return true;
+  }
+
+  saveCustomTemplate(name: string): CustomTemplate {
+    return customTemplateFromProject(name, this.store.project);
+  }
+
+  applyCustomTemplate(template: CustomTemplate): void {
+    this.store.commit((project) => {
+      const result = buildFromCustomTemplate(project, template);
+      return { ...project, layers: result.layers, effects: result.effects, templateId: template.id };
+    });
+    this.message('info', `사용자 템플릿 “${template.name}”을 적용했습니다.`);
+  }
+
+  // ── background video (B-08) ──────────────────────────────────────────────
+
+  async addBackgroundVideo(file: File): Promise<void> {
+    const url = await readAsDataUrl(file);
+    if (!url) {
+      this.message('error', `${file.name} 영상을 읽지 못했습니다.`);
+      return;
+    }
+    ensureVideo(url);
+    const existing = this.store.project.layers.find((layer) => layer.type === 'background-video');
+    this.store.commit((project) => {
+      if (existing) {
+        return {
+          ...project,
+          layers: project.layers.map((layer) =>
+            layer.id === existing.id && layer.type === 'background-video'
+              ? { ...layer, visible: true, data: { ...layer.data, videoUrl: url, fileName: file.name } }
+              : layer,
+          ),
+        };
+      }
+      const layer = createBackgroundVideoLayer(compOf(project.aspect));
+      return {
+        ...project,
+        layers: [
+          {
+            ...layer,
+            id: `layer-video-${Date.now().toString(36)}`,
+            name: `배경 영상 · ${file.name}`,
+            data: { ...layer.data, videoUrl: url, fileName: file.name },
+          },
+          ...project.layers,
+        ],
+      };
+    });
+    this.message('info', `${file.name} 배경 영상을 적용했습니다. (음소거·반복·오디오 클럭 동기화)`);
   }
 
   // ── transport ────────────────────────────────────────────────────────────
@@ -800,33 +1053,67 @@ export class StudioController {
     };
   }
 
-  lyricsAt(time: number): { lines: string[]; active: number } | null {
+  /** LRC view at a moment: visible lines, active index, progress, line timing. */
+  lyricsViewAt(time: number): LyricsView | null {
     const timeline = this.timeline();
     const clip = clipAt(timeline, time);
     if (!clip) return null;
     const parsed = this.media.get(clip.id)?.lrc ?? (clip.lyrics ? parseLrc(clip.lyrics) : null);
     if (!parsed || !parsed.lines.length) return null;
-    const local = sourceTimeAt(clip, time);
-    return { lines: parsed.lines.map((line) => line.text), active: activeLineIndex(parsed.lines, local) };
+    return lyricsView(parsed.lines, sourceTimeAt(clip, time));
+  }
+
+  /** Legacy shape kept for panels that only need text + active index. */
+  lyricsAt(time: number): { lines: string[]; active: number } | null {
+    const view = this.lyricsViewAt(time);
+    return view ? { lines: view.lines, active: view.active } : null;
   }
 
   activeClipAt(time: number): TimelineClip | null {
     return clipAt(this.timeline(), time);
   }
 
-  /** Drawing data for the current moment; used by preview and (later) render. */
-  sceneInput(time: number) {
-    return {
-      layers: this.store.project.layers,
-      comp: compOf(this.store.project.aspect),
+  /** Deterministic analysis of the same moment the visualizer frame uses. */
+  analysisAt(time: number): AudioAnalysis {
+    const progress = this.timeline().total > 0 ? time / this.timeline().total : 0;
+    return analysisFromFrame(this.frameAt(time), time, progress);
+  }
+
+  /** Scene(t): layers with keyframes evaluated, ready for the renderer. */
+  sceneAt(time: number): SceneSnapshot {
+    return sceneAt(this.project, time, this.timeline().total);
+  }
+
+  /** Aligns the background video element with the master clock. */
+  syncBackgroundVideo(time: number): void {
+    const layer = this.store.project.layers.find((item) => item.type === 'background-video');
+    if (!layer || layer.type !== 'background-video' || !layer.visible) return;
+    if (!layer.data.videoUrl) return;
+    syncVideo(layer.data.videoUrl, time, this.engine.isPlaying, layer.data.syncOffset, layer.data.muted);
+  }
+
+  private videoFrame(): CanvasImageSource | null {
+    const layer = this.store.project.layers.find((item) => item.type === 'background-video');
+    if (!layer || layer.type !== 'background-video') return null;
+    const video = videoFor(layer.data.videoUrl);
+    return videoReady(video) ? video : null;
+  }
+
+  /** The single shared render path: preview canvas now, OffscreenCanvas later. */
+  renderAt(ctx: CanvasRenderingContext2D, time: number): SceneSnapshot {
+    this.syncBackgroundVideo(time);
+    return renderFrame(ctx, {
+      project: this.store.project,
       time,
+      duration: this.timeline().total,
       visualizer: this.frameAt(time),
-      lyrics: this.lyricsAt(time),
+      lyrics: this.lyricsViewAt(time),
       tokens: this.tokensAt(time),
       artwork: this.artworkAt(time),
       background: this.backgroundImage(),
-      duration: this.timeline().total,
-    };
+      backgroundVideo: this.videoFrame(),
+      analysis: this.analysisAt(time),
+    });
   }
 
   undo(): void {

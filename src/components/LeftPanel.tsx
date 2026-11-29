@@ -3,6 +3,14 @@ import type { StudioController } from '../app/controller';
 import { formatTime } from '../core/audio/timeline';
 import { compOf } from '../core/scene/defaults';
 import { SCENE_PRESETS } from '../core/scene/presets';
+import {
+  TEMPLATES,
+  exportCustomTemplates,
+  importCustomTemplates,
+  loadCustomTemplates,
+  saveCustomTemplates,
+  type CustomTemplate,
+} from '../core/scene/templates';
 import type { StudioState } from '../core/project/store';
 import { Icons } from './Icons';
 
@@ -20,8 +28,12 @@ export function LeftPanel({ controller, state }: Props) {
   const [dropIndex, setDropIndex] = useState<number | null>(null);
   const audioInput = useRef<HTMLInputElement>(null);
   const imageInput = useRef<HTMLInputElement>(null);
+  const videoInput = useRef<HTMLInputElement>(null);
   const snapshotInput = useRef<HTMLInputElement>(null);
   const relinkInput = useRef<HTMLInputElement>(null);
+  const templateImportInput = useRef<HTMLInputElement>(null);
+  const [customTemplates, setCustomTemplates] = useState<CustomTemplate[]>(() => loadCustomTemplates());
+  const [templateName, setTemplateName] = useState('');
 
   const timeline = controller.timeline();
   const missing = state.project.tracks.filter((track) => track.missing).length;
@@ -31,8 +43,10 @@ export function LeftPanel({ controller, state }: Props) {
   const handleFiles = async (files: FileList | null) => {
     if (!files || !files.length) return;
     const list = Array.from(files);
+    const videos = list.filter((file) => file.type.startsWith('video/'));
     const images = list.filter((file) => file.type.startsWith('image/'));
-    const audio = list.filter((file) => !file.type.startsWith('image/'));
+    const audio = list.filter((file) => !file.type.startsWith('image/') && !file.type.startsWith('video/'));
+    if (videos.length) await controller.addBackgroundVideo(videos[0]);
     if (images.length) await controller.addBackgroundImage(images[0]);
     if (audio.length) {
       const hasMissing = state.project.tracks.some((track) => track.missing);
@@ -53,6 +67,39 @@ export function LeftPanel({ controller, state }: Props) {
 
   const reorder = (fromId: string, to: number) => {
     controller.moveTrack(fromId, to);
+  };
+
+  const storeTemplates = (list: CustomTemplate[]) => {
+    setCustomTemplates(list);
+    saveCustomTemplates(list);
+  };
+
+  const saveTemplate = () => {
+    const template = controller.saveCustomTemplate(templateName);
+    storeTemplates([template, ...customTemplates].slice(0, 24));
+    setTemplateName('');
+    controller.message('info', `사용자 템플릿 “${template.name}”을 저장했습니다.`);
+  };
+
+  const exportTemplates = () => {
+    const json = exportCustomTemplates(customTemplates);
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = 'ljoma-templates.json';
+    anchor.click();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+  };
+
+  const importTemplates = async (file: File) => {
+    const report = importCustomTemplates(await file.text());
+    if (report.error) {
+      controller.message('error', `템플릿을 가져오지 못했습니다: ${report.error}`);
+      return;
+    }
+    storeTemplates([...report.templates, ...customTemplates].slice(0, 24));
+    controller.message('info', `사용자 템플릿 ${report.templates.length}개를 가져왔습니다.`);
   };
 
   return (
@@ -93,6 +140,9 @@ export function LeftPanel({ controller, state }: Props) {
               </button>
               <button className="btn ghost tiny" onClick={() => imageInput.current?.click()}>
                 <Icons.image size={12} /> 배경
+              </button>
+              <button className="btn ghost tiny" onClick={() => videoInput.current?.click()} title="배경 영상 (Video 레이어)">
+                <Icons.film size={12} /> 영상
               </button>
               <button className="btn ghost tiny" onClick={() => snapshotInput.current?.click()} title="SONA LibrarySnapshot JSON">
                 <Icons.layers size={12} /> SONA 스냅샷
@@ -140,6 +190,18 @@ export function LeftPanel({ controller, state }: Props) {
             onChange={(event) => {
               const file = event.target.files?.[0];
               if (file) void controller.addBackgroundImage(file);
+              event.target.value = '';
+            }}
+          />
+          <input
+            ref={videoInput}
+            className="sr-only"
+            data-testid="video-input"
+            type="file"
+            accept="video/*"
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              if (file) void controller.addBackgroundVideo(file);
               event.target.value = '';
             }}
           />
@@ -393,10 +455,96 @@ export function LeftPanel({ controller, state }: Props) {
       {tab === 'template' && (
         <div className="left-body" style={{ flex: 1, minHeight: 0 }}>
           <div className="panel-head">
-            <span className="panel-title">Layout Presets</span>
-            <span className="pill phase">WO-09 · B</span>
+            <span className="panel-title">Templates</span>
+            <span className="pill phase">B-06</span>
           </div>
           <div className="panel-body">
+            <div className="preset-grid template-grid">
+              {TEMPLATES.map((template) => (
+                <button
+                  key={template.id}
+                  className={`preset template-card ${state.project.templateId === template.id ? 'selected' : ''}`}
+                  onClick={() => controller.applyTemplate(template.id)}
+                  data-testid={`template-${template.id}`}
+                  title={template.note}
+                >
+                  <span
+                    className="preset-swatch"
+                    style={{ background: `linear-gradient(140deg, ${template.swatches[0]}, ${template.swatches[1]} 62%, ${template.swatches[2]})` }}
+                  >
+                    <span style={{ left: 6, top: 6, width: 18, height: 18, background: 'rgba(255,255,255,0.85)' }} />
+                    <span style={{ left: 6, bottom: 6, width: 40, height: 3, background: 'rgba(255,255,255,0.6)' }} />
+                  </span>
+                  <span>
+                    <b>{template.name}</b>
+                    <small>{template.note}</small>
+                  </span>
+                </button>
+              ))}
+            </div>
+
+            <div className="panel-head" style={{ paddingTop: 6 }}>
+              <span className="panel-title">내 템플릿</span>
+              <span className="pill">{customTemplates.length}</span>
+            </div>
+            <div className="field-row" style={{ marginBottom: 6 }}>
+              <input
+                placeholder="템플릿 이름"
+                value={templateName}
+                onChange={(event) => setTemplateName(event.target.value)}
+                aria-label="사용자 템플릿 이름"
+                data-testid="template-name"
+              />
+              <button className="btn tiny accent" onClick={saveTemplate} data-testid="template-save">
+                <Icons.save size={12} /> 저장
+              </button>
+            </div>
+            <div className="field-row" style={{ marginBottom: 8 }}>
+              <button className="btn tiny ghost" onClick={exportTemplates} disabled={!customTemplates.length} data-testid="template-export">
+                <Icons.download size={12} /> JSON Export
+              </button>
+              <button className="btn tiny ghost" onClick={() => templateImportInput.current?.click()} data-testid="template-import">
+                <Icons.folder size={12} /> Import
+              </button>
+              <input
+                ref={templateImportInput}
+                className="sr-only"
+                type="file"
+                accept="application/json,.json"
+                onChange={(event) => {
+                  const file = event.target.files?.[0];
+                  if (file) void importTemplates(file);
+                  event.target.value = '';
+                }}
+              />
+            </div>
+            <div className="clip-list">
+              {customTemplates.length === 0 && (
+                <div className="empty-note">현재 레이어·효과 구성에 이름을 붙여 저장하면 여기에 쌓입니다. localStorage에 보관되고 JSON으로 내보낼 수 있습니다.</div>
+              )}
+              {customTemplates.map((template) => (
+                <div className="clip-row" key={template.id} data-testid={`custom-template-${template.id}`}>
+                  <span className="drag-handle">◆</span>
+                  <span className="row-main" role="button" tabIndex={0} onClick={() => controller.applyCustomTemplate(template)} onKeyDown={(event) => event.key === 'Enter' && controller.applyCustomTemplate(template)}>
+                    <span className="row-title">{template.name}</span>
+                    <span className="row-sub">
+                      {template.aspect} · 레이어 {template.layers.length} · seed {template.effects?.seed}
+                    </span>
+                  </span>
+                  <button
+                    className="btn icon tiny"
+                    title="삭제"
+                    onClick={() => storeTemplates(customTemplates.filter((item) => item.id !== template.id))}
+                  >
+                    <Icons.close size={12} />
+                  </button>
+                </div>
+              ))}
+            </div>
+
+            <div className="panel-head" style={{ paddingTop: 10 }}>
+              <span className="panel-title">빠른 배치</span>
+            </div>
             <div className="preset-grid">
               {SCENE_PRESETS.map((preset) => (
                 <button key={preset.id} className="preset" onClick={() => applyPreset(preset.id)} data-testid={`preset-${preset.id}`}>
@@ -414,9 +562,8 @@ export function LeftPanel({ controller, state }: Props) {
                 </button>
               ))}
             </div>
-            <div className="empty-note" style={{ textAlign: 'left', paddingTop: 0 }}>
-              8종 템플릿(NÓTT · REGN · DRAUMR · AURORA · NEON · KYRR · MÓÐA · STJARNA)과 JSON Import/Export는 Phase B에서
-              추가됩니다. 지금은 배치 프리셋으로 레이어 위치만 잡습니다.
+            <div className="tiny-note" style={{ textAlign: 'left', paddingTop: 6 }}>
+              템플릿은 배경·스펙트럼·타이포·가사·효과·시드를 한 번에 바꿉니다. 적용은 Undo 한 번으로 되돌아갑니다.
             </div>
           </div>
         </div>

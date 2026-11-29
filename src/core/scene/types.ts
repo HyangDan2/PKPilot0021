@@ -6,6 +6,10 @@
  * stored relative to the composition so a project renders identically at
  * 1080p and 4K: `x`/`y` are the layer centre as a fraction of composition
  * width/height, `w`/`h` are fractions of composition width/height.
+ *
+ * Phase B adds, in schema order: keyframe animation on every transform
+ * property, a scene-wide deterministic effects stack, richer typography and
+ * LRC lyric styling, and a video background layer.
  */
 
 export type AspectId = '16:9' | '9:16' | '1:1';
@@ -49,10 +53,11 @@ export const BLEND_MODES: BlendMode[] = [
   'color-dodge',
 ];
 
-export type LayerType = 'background-image' | 'album-artwork' | 'visualizer' | 'text' | 'lyrics';
+export type LayerType = 'background-image' | 'background-video' | 'album-artwork' | 'visualizer' | 'text' | 'lyrics';
 
 export const LAYER_TYPE_LABEL: Record<LayerType, string> = {
   'background-image': '배경 이미지',
+  'background-video': '배경 영상',
   'album-artwork': '앨범 아트워크',
   visualizer: '비주얼라이저',
   text: '텍스트',
@@ -70,6 +75,44 @@ export interface LayerTransform {
   opacity: number;
 }
 
+// ── keyframe animation (B-01) ──────────────────────────────────────────────
+
+/** Scene properties a keyframe can drive. */
+export type TransformKey = 'x' | 'y' | 'w' | 'h' | 'rotation' | 'opacity';
+
+export const TRANSFORM_KEYS: TransformKey[] = ['x', 'y', 'w', 'h', 'rotation', 'opacity'];
+
+export const TRANSFORM_LABEL: Record<TransformKey, string> = {
+  x: 'X',
+  y: 'Y',
+  w: 'W',
+  h: 'H',
+  rotation: '회전',
+  opacity: '불투명도',
+};
+
+export const TRANSFORM_UNIT: Record<TransformKey, string> = {
+  x: '%',
+  y: '%',
+  w: '%',
+  h: '%',
+  rotation: '°',
+  opacity: '',
+};
+
+export type KeyframeEasing = 'linear' | 'ease-in-out';
+
+export interface Keyframe {
+  id: string;
+  /** Seconds on the master timeline. */
+  time: number;
+  value: number;
+  easing: KeyframeEasing;
+}
+
+/** Keyframes per animated property; a missing property keeps its static value. */
+export type LayerAnimation = Partial<Record<TransformKey, Keyframe[]>>;
+
 export interface LayerBase {
   id: string;
   name: string;
@@ -83,6 +126,8 @@ export interface LayerBase {
   end: number;
   blend: BlendMode;
   transform: LayerTransform;
+  /** Phase B: keyframed transform properties. */
+  animation?: LayerAnimation;
 }
 
 export interface GradientSpec {
@@ -100,12 +145,60 @@ export interface BackgroundData {
   dim: number;
 }
 
+export interface BackgroundVideoData {
+  /** Data URL or object URL of the chosen clip. */
+  videoUrl: string | null;
+  fileName: string | null;
+  fit: 'cover' | 'contain' | 'stretch';
+  blur: number;
+  dim: number;
+  muted: boolean;
+  loop: boolean;
+  /** Seconds added to the master clock when sampling the video. */
+  syncOffset: number;
+}
+
 export interface ArtworkFrame {
   fit: 'cover' | 'contain';
   radius: number;
   shadow: boolean;
   frame: 'none' | 'card' | 'vinyl';
 }
+
+export type VisualizerPresetId =
+  | 'off'
+  | 'linear'
+  | 'circular'
+  | 'mirrored'
+  | 'waveform'
+  | 'progress'
+  | 'dots'
+  | 'orbit'
+  | 'blocks';
+
+export const VISUALIZER_LABELS: Record<VisualizerPresetId, string> = {
+  off: 'OFF',
+  linear: 'Linear Spectrum',
+  circular: 'Circular Spectrum',
+  mirrored: 'Mirrored Spectrum',
+  waveform: 'Audio Waveform',
+  progress: 'Minimal Progress Bar',
+  dots: 'Dot Matrix Spectrum',
+  orbit: 'Dual Orbit Spectrum',
+  blocks: 'LED Block Spectrum',
+};
+
+export const VISUALIZER_PRESETS: VisualizerPresetId[] = [
+  'linear',
+  'mirrored',
+  'blocks',
+  'dots',
+  'circular',
+  'orbit',
+  'waveform',
+  'progress',
+  'off',
+];
 
 export interface VisualizerConfig {
   preset: VisualizerPresetId;
@@ -118,9 +211,13 @@ export interface VisualizerConfig {
   color1: string;
   color2: string;
   glow: number;
+  glowColor: string;
+  gradientAngle: number;
   barWidth: number;
   barSpacing: number;
   radius: number;
+  barCount: number;
+  style: 'bars' | 'dots' | 'outline';
   bass: number;
   mid: number;
   treble: number;
@@ -137,7 +234,17 @@ export interface TextData {
   lineHeight: number;
   shadow: boolean;
   outline: boolean;
+  outlineColor: string;
+  /** Rounded background plate behind the paragraph. */
+  box: boolean;
+  boxColor: string;
+  boxOpacity: number;
+  boxPadding: number;
+  boxRadius: number;
+  uppercase: boolean;
 }
+
+export type LyricsTransition = 'fade' | 'scroll';
 
 export interface LyricsData {
   family: string;
@@ -148,22 +255,32 @@ export interface LyricsData {
   /** Lines shown around the active one (0 = active line only). */
   contextLines: number;
   shadow: boolean;
+  outline: boolean;
+  outlineColor: string;
+  /** fade = crossfade in place, scroll = slide the block up a line. */
+  transition: LyricsTransition;
+  /** Seconds of crossfade at a line change. */
+  crossfade: number;
+  box: boolean;
+  boxColor: string;
+  boxOpacity: number;
+  boxPadding: number;
+  boxRadius: number;
+  weight: number;
+  lineHeight: number;
+  uppercase: boolean;
+  /** Placeholder when the track has no LRC file. */
+  fallback: string;
 }
-
-export type VisualizerPresetId = 'off' | 'linear' | 'circular' | 'mirrored' | 'waveform' | 'progress';
-
-export const VISUALIZER_LABELS: Record<VisualizerPresetId, string> = {
-  off: 'OFF',
-  linear: 'Linear Spectrum',
-  circular: 'Circular Spectrum',
-  mirrored: 'Mirrored Spectrum',
-  waveform: 'Audio Waveform',
-  progress: 'Minimal Progress Bar',
-};
 
 export interface BackgroundLayer extends LayerBase {
   type: 'background-image';
   data: BackgroundData;
+}
+
+export interface BackgroundVideoLayer extends LayerBase {
+  type: 'background-video';
+  data: BackgroundVideoData;
 }
 
 export interface ArtworkLayer extends LayerBase {
@@ -186,7 +303,7 @@ export interface LyricsLayer extends LayerBase {
   data: LyricsData;
 }
 
-export type Layer = BackgroundLayer | ArtworkLayer | VisualizerLayer | TextLayer | LyricsLayer;
+export type Layer = BackgroundLayer | BackgroundVideoLayer | ArtworkLayer | VisualizerLayer | TextLayer | LyricsLayer;
 
 export function isVisualizerLayer(layer: Layer): layer is VisualizerLayer {
   return layer.type === 'visualizer';
@@ -204,6 +321,96 @@ export function isBackgroundLayer(layer: Layer): layer is BackgroundLayer {
   return layer.type === 'background-image';
 }
 
+export function isBackgroundVideoLayer(layer: Layer): layer is BackgroundVideoLayer {
+  return layer.type === 'background-video';
+}
+
 export function isArtworkLayer(layer: Layer): layer is ArtworkLayer {
   return layer.type === 'album-artwork';
 }
+
+// ── visual effects engine (B-05) ───────────────────────────────────────────
+
+export interface RainEffect {
+  enabled: boolean;
+  /** Drops per 1000 px of composition width. */
+  density: number;
+  /** Degrees from vertical; negative leans left. */
+  angle: number;
+  /** px per second at 1080p. */
+  speed: number;
+  opacity: number;
+  color: string;
+}
+
+export interface SnowEffect {
+  enabled: boolean;
+  density: number;
+  speed: number;
+  size: number;
+  opacity: number;
+  color: string;
+  /** Horizontal sway in px. */
+  drift: number;
+}
+
+export interface ParticleEffect {
+  enabled: boolean;
+  count: number;
+  size: number;
+  speed: number;
+  color: string;
+  /** 0…1: how much the particles react to bass. */
+  reactive: number;
+}
+
+export interface GrainEffect {
+  enabled: boolean;
+  /** 0…1 */
+  amount: number;
+}
+
+export interface GlowEffect {
+  enabled: boolean;
+  color: string;
+  amount: number;
+}
+
+export interface VignetteEffect {
+  enabled: boolean;
+  amount: number;
+  color: string;
+}
+
+export interface KenBurnsEffect {
+  enabled: boolean;
+  zoomFrom: number;
+  zoomTo: number;
+  /** -1…1 of composition width/height over the run. */
+  panX: number;
+  panY: number;
+}
+
+export interface ReactiveZoomEffect {
+  enabled: boolean;
+  amount: number;
+}
+
+/**
+ * Scene-wide effects. Every effect is a pure function of (time, seed, config),
+ * so the preview and the Phase C offline renderer draw identical frames.
+ */
+export interface EffectsConfig {
+  /** Deterministic random seed for rain, snow, particles and grain. */
+  seed: number;
+  rain: RainEffect;
+  snow: SnowEffect;
+  particles: ParticleEffect;
+  grain: GrainEffect;
+  glow: GlowEffect;
+  vignette: VignetteEffect;
+  kenBurns: KenBurnsEffect;
+  reactiveZoom: ReactiveZoomEffect;
+}
+
+export type EffectGroupId = 'rain' | 'snow' | 'particles' | 'grain' | 'glow' | 'vignette' | 'kenBurns' | 'reactiveZoom';

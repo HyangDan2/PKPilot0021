@@ -80,7 +80,8 @@ const BASS_TOP = 250;
 const TREBLE_FROM = 4000;
 
 export function buildFrame(source: AnalysisSource, config: VisualizerConfig, progress: number, time: number): VisualizerFrame {
-  const ranges = barRanges(config, source.sampleRate);
+  const barCount = Math.max(8, Math.min(256, Math.round(config.barCount || VISUALIZER_BARS)));
+  const ranges = barRanges(config, source.sampleRate, barCount);
   const bars = new Float32Array(ranges.length);
   const sensitivity = Math.max(0, config.sensitivity);
   let bassSum = 0;
@@ -166,5 +167,15 @@ export function smoothFrame(previous: VisualizerFrame | null, next: VisualizerFr
   };
 }
 
-/** Which visualizer presets Phase A actually draws. */
-export const PHASE_A_PRESETS: VisualizerPresetId[] = ['linear', 'circular', 'mirrored', 'waveform', 'progress', 'off'];
+/** Every preset the Phase B renderer draws (six Phase A + three new). */
+export const DRAWABLE_PRESETS: VisualizerPresetId[] = [
+  'linear',
+  'mirrored',
+  'blocks',
+  'dots',
+  'circular',
+  'orbit',
+  'waveform',
+  'progress',
+  'off',
+];

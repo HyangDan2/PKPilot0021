@@ -3,13 +3,18 @@ import {
   type AspectId,
   type ArtworkLayer,
   type BackgroundLayer,
+  type BackgroundVideoLayer,
+  type EffectsConfig,
   type Layer,
   type LayerTransform,
+  type LyricsData,
   type LyricsLayer,
+  type TextData,
   type TextLayer,
   type VisualizerConfig,
   type VisualizerLayer,
 } from './types';
+import { evaluateTransform } from './animation';
 
 export interface CompSize {
   width: number;
@@ -37,13 +42,84 @@ export const DEFAULT_VISUALIZER: VisualizerConfig = {
   color1: '#8f7bff',
   color2: '#3fe6d0',
   glow: 0.55,
+  glowColor: '#8f7bff',
+  gradientAngle: 0,
   barWidth: 0.62,
   barSpacing: 0.38,
   radius: 0.45,
+  barCount: 72,
+  style: 'bars',
   bass: 1.1,
   mid: 1,
   treble: 0.95,
 };
+
+export const DEFAULT_EFFECTS: EffectsConfig = {
+  seed: 19881119,
+  rain: { enabled: false, density: 170, angle: 12, speed: 620, opacity: 0.5, color: '#a8c8ff' },
+  snow: { enabled: false, density: 120, speed: 1, size: 2.4, opacity: 0.75, color: '#ffffff', drift: 26 },
+  particles: { enabled: false, count: 120, size: 2, speed: 1, color: '#cfd8ff', reactive: 0.7 },
+  grain: { enabled: false, amount: 0.16 },
+  glow: { enabled: false, color: '#8f7bff', amount: 0.35 },
+  vignette: { enabled: false, amount: 0.35, color: 'rgba(0,0,0,0.85)' },
+  kenBurns: { enabled: false, zoomFrom: 1.02, zoomTo: 1.12, panX: 0.04, panY: 0, },
+  reactiveZoom: { enabled: false, amount: 0.6 },
+};
+
+export const DEFAULT_TEXT: Omit<TextData, 'size'> = {
+  content: '{{title}}',
+  family: 'Pretendard, "Noto Sans KR", system-ui, sans-serif',
+  weight: 700,
+  align: 'center',
+  color: '#f4f6ff',
+  letterSpacing: -0.5,
+  lineHeight: 1.2,
+  shadow: true,
+  outline: false,
+  outlineColor: 'rgba(0,0,0,0.7)',
+  box: false,
+  boxColor: '#05060d',
+  boxOpacity: 0.45,
+  boxPadding: 18,
+  boxRadius: 14,
+  uppercase: false,
+};
+
+export const DEFAULT_LYRICS: Omit<LyricsData, 'size'> = {
+  family: 'Pretendard, "Noto Sans KR", system-ui, sans-serif',
+  align: 'center',
+  color: '#8b93b8',
+  activeColor: '#ffffff',
+  contextLines: 1,
+  shadow: true,
+  outline: false,
+  outlineColor: 'rgba(0,0,0,0.75)',
+  transition: 'fade',
+  crossfade: 0.35,
+  box: false,
+  boxColor: '#05060d',
+  boxOpacity: 0.4,
+  boxPadding: 14,
+  boxRadius: 12,
+  weight: 600,
+  lineHeight: 1.5,
+  uppercase: false,
+  fallback: '가사(.lrc)를 함께 가져오면 이 자리에 동기화됩니다',
+};
+
+export function defaultEffects(): EffectsConfig {
+  return {
+    ...DEFAULT_EFFECTS,
+    rain: { ...DEFAULT_EFFECTS.rain },
+    snow: { ...DEFAULT_EFFECTS.snow },
+    particles: { ...DEFAULT_EFFECTS.particles },
+    grain: { ...DEFAULT_EFFECTS.grain },
+    glow: { ...DEFAULT_EFFECTS.glow },
+    vignette: { ...DEFAULT_EFFECTS.vignette },
+    kenBurns: { ...DEFAULT_EFFECTS.kenBurns },
+    reactiveZoom: { ...DEFAULT_EFFECTS.reactiveZoom },
+  };
+}
 
 export function createBackgroundLayer(_comp: CompSize, patch: Partial<BackgroundLayer> = {}): BackgroundLayer {
   return {
@@ -66,6 +142,33 @@ export function createBackgroundLayer(_comp: CompSize, patch: Partial<Background
       dim: 0.12,
     },
     ...patch,
+  };
+}
+
+export function createBackgroundVideoLayer(_comp: CompSize, patch: Partial<BackgroundVideoLayer> = {}): BackgroundVideoLayer {
+  return {
+    id: 'layer-background-video',
+    name: '배경 영상',
+    type: 'background-video',
+    visible: true,
+    locked: false,
+    z: 1,
+    start: 0,
+    end: 0,
+    blend: 'normal',
+    transform: { x: 0.5, y: 0.5, w: 1, h: 1, rotation: 0, opacity: 1 },
+    ...patch,
+    data: {
+      videoUrl: null,
+      fileName: null,
+      fit: 'cover',
+      blur: 0,
+      dim: 0.25,
+      muted: true,
+      loop: true,
+      syncOffset: 0,
+      ...(patch.data ?? {}),
+    },
   };
 }
 
@@ -125,18 +228,7 @@ export function createTextLayer(comp: CompSize, patch: Partial<TextLayer> = {}):
     end: 0,
     blend: 'normal',
     transform: { x: 0.5, y: portrait ? 0.09 : 0.1, w: 0.8, h: 0.1, rotation: 0, opacity: 1 },
-    data: {
-      content: '{{title}}',
-      family: 'Pretendard, "Noto Sans KR", system-ui, sans-serif',
-      size: portrait ? 64 : 72,
-      weight: 700,
-      align: 'center',
-      color: '#f4f6ff',
-      letterSpacing: -0.5,
-      lineHeight: 1.2,
-      shadow: true,
-      outline: false,
-    },
+    data: { ...DEFAULT_TEXT, size: portrait ? 64 : 72 },
     ...patch,
   };
 }
@@ -161,15 +253,7 @@ export function createLyricsLayer(comp: CompSize, patch: Partial<LyricsLayer> = 
       rotation: 0,
       opacity: 1,
     },
-    data: {
-      family: 'Pretendard, "Noto Sans KR", system-ui, sans-serif',
-      size: portrait ? 40 : 36,
-      align: 'center',
-      color: '#8b93b8',
-      activeColor: '#ffffff',
-      contextLines: 1,
-      shadow: true,
-    },
+    data: { ...DEFAULT_LYRICS, size: portrait ? 40 : 36 },
     ...patch,
   };
 }
@@ -191,8 +275,7 @@ let layerSeq = 0;
 /** New layer of a type, placed clear of the existing ones. */
 export function createLayer(type: Layer['type'], aspect: AspectId, existing: Layer[] = []): Layer {
   layerSeq += 1;
-  const base = createDefaultLayers(aspect).find((layer) => layer.type === type);
-  if (!base) throw new Error(`unknown layer type: ${type}`);
+  const base = createDefaultLayers(aspect).find((layer) => layer.type === type) ?? createBackgroundVideoLayer(compOf(aspect));
   const z = existing.reduce((max, layer) => Math.max(max, layer.z), 0) + 10;
   const offset = existing.filter((layer) => layer.type === type).length;
   const layer = {
@@ -200,6 +283,7 @@ export function createLayer(type: Layer['type'], aspect: AspectId, existing: Lay
     id: `layer-${type}-${Date.now().toString(36)}-${layerSeq}`,
     name: `${base.name}${offset > 0 ? ` ${offset + 1}` : ''}`,
     z,
+    animation: {},
   } as Layer;
   // Nudge duplicates so they do not sit exactly on top of each other.
   if (offset > 0) {
@@ -226,8 +310,14 @@ export function sortLayers(layers: Layer[]): Layer[] {
 
 export const LAYER_COLOR: Record<Layer['type'], string> = {
   'background-image': '#5b6bb5',
+  'background-video': '#4f9bd9',
   'album-artwork': '#8f7bff',
   visualizer: '#3fe6d0',
   text: '#ffcf6b',
   lyrics: '#ff8fb1',
 };
+
+/** Layer transform at a moment, animation folded in. */
+export function transformAt(layer: Layer, time: number): LayerTransform {
+  return evaluateTransform(layer, time);
+}

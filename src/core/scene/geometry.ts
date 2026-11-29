@@ -88,6 +88,36 @@ export function handlePoints(t: LayerTransform, comp: CompSize): Record<HandleId
   return out;
 }
 
+/** Centre of the rotation grip, `offsetPx` above the top edge in layer space. */
+export function rotationHandlePoint(t: LayerTransform, comp: CompSize, offsetPx = 34): Point {
+  const rect = transformToPx(t, comp);
+  const grip = rotate({ x: 0, y: -rect.h / 2 - offsetPx }, t.rotation);
+  return { x: rect.cx + grip.x, y: rect.cy + grip.y };
+}
+
+export function rotationHandleAt(
+  layer: Pick<Layer, 'transform'>,
+  comp: CompSize,
+  point: Point,
+  tolerancePx = 12,
+  offsetPx = 34,
+): boolean {
+  const grip = rotationHandlePoint(layer.transform, comp, offsetPx);
+  return Math.hypot(grip.x - point.x, grip.y - point.y) <= tolerancePx;
+}
+
+/** Angle of `point` around the layer centre, degrees clockwise from +x. */
+export function angleTo(t: LayerTransform, comp: CompSize, point: Point): number {
+  const rect = transformToPx(t, comp);
+  return (Math.atan2(point.y - rect.cy, point.x - rect.cx) * 180) / Math.PI;
+}
+
+/** Rotate a layer to `degrees`, optionally snapping to 15° steps. */
+export function rotateTransform(t: LayerTransform, degrees: number, snap = false): LayerTransform {
+  const value = normalizeTransform({ ...t, rotation: snap ? Math.round(degrees / 15) * 15 : degrees });
+  return value;
+}
+
 export function handleAt(
   layer: Pick<Layer, 'transform'>,
   comp: CompSize,

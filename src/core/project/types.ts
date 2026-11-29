@@ -1,13 +1,14 @@
 import type { TrackClip } from '../audio/types';
 import { clampClipNumbers } from '../audio/types';
-import { createDefaultLayers } from '../scene/defaults';
-import { ASPECT_IDS, FRAME_RATES, BLEND_MODES, type AspectId, type FrameRate, type Layer } from '../scene/types';
+import { createDefaultLayers, defaultEffects } from '../scene/defaults';
+import { ASPECT_IDS, FRAME_RATES, BLEND_MODES, type AspectId, type EffectsConfig, type FrameRate, type Layer } from '../scene/types';
+import { CURRENT_SCHEMA_VERSION, migrateProject, repairEffects, repairLayer } from './migrations';
 
-export const PROJECT_SCHEMA_VERSION = 1;
+export const PROJECT_SCHEMA_VERSION = CURRENT_SCHEMA_VERSION;
 export const PROJECT_STORAGE_KEY = 'ljoma.project.v1';
 
 export interface ProjectState {
-  schemaVersion: typeof PROJECT_SCHEMA_VERSION;
+  schemaVersion: number;
   id: string;
   name: string;
   aspect: AspectId;
@@ -16,6 +17,10 @@ export interface ProjectState {
   normalize: boolean;
   tracks: TrackClip[];
   layers: Layer[];
+  /** Scene-wide deterministic effects (Phase B). */
+  effects: EffectsConfig;
+  /** Applied built-in template, when one was used. */
+  templateId: string | null;
   createdAt: number;
   updatedAt: number;
   /** The upstream this project was authored against. */
@@ -40,6 +45,8 @@ export function createProject(name = 'Untitled Playlist', aspect: AspectId = '16
     normalize: false,
     tracks: [],
     layers: createDefaultLayers(aspect),
+    effects: defaultEffects(),
+    templateId: null,
     createdAt: now,
     updatedAt: now,
     upstream: UPSTREAM_SOURCE,
@@ -50,21 +57,25 @@ export function createProject(name = 'Untitled Playlist', aspect: AspectId = '16
 export function serializeProject(project: ProjectState): string {
   const clean: ProjectState = {
     ...project,
+    schemaVersion: PROJECT_SCHEMA_VERSION,
     updatedAt: Date.now(),
     tracks: project.tracks.map((track) => ({ ...track })),
-    layers: project.layers.map((layer) => structuredCloneLayer(layer)),
+    layers: project.layers.map((layer) => cloneJson(layer)),
+    effects: cloneJson(project.effects),
   };
   return JSON.stringify(clean);
 }
 
-function structuredCloneLayer(layer: Layer): Layer {
-  return JSON.parse(JSON.stringify(layer)) as Layer;
+function cloneJson<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T;
 }
 
 export interface ParseReport {
   project: ProjectState | null;
   error?: string;
   droppedTracks?: number;
+  migratedFrom?: number;
+  migrations?: string[];
 }
 
 export function parseProject(raw: string | null | undefined): ParseReport {
@@ -76,19 +87,24 @@ export function parseProject(raw: string | null | undefined): ParseReport {
     return { project: null, error: 'not valid JSON' };
   }
   if (!parsed || typeof parsed !== 'object') return { project: null, error: 'not a project object' };
-  const data = parsed as Partial<ProjectState>;
-  if (data.schemaVersion !== PROJECT_SCHEMA_VERSION) {
-    return { project: null, error: `unsupported schema version: ${String(data.schemaVersion)}` };
+
+  const { project: data, report } = migrateProject(parsed);
+  if (!data) {
+    return {
+      project: null,
+      error: report.future
+        ? `unsupported schema version: ${report.from} (this build reads up to ${PROJECT_SCHEMA_VERSION})`
+        : 'not a project object',
+    };
   }
+
   const aspect: AspectId = ASPECT_IDS.includes(data.aspect as AspectId) ? (data.aspect as AspectId) : '16:9';
   const fps: FrameRate = FRAME_RATES.includes(data.fps as FrameRate) ? (data.fps as FrameRate) : 30;
   const now = Date.now();
-  const tracks = Array.isArray(data.tracks)
-    ? data.tracks.filter(isTrackLike).map((track) => repairTrack(track)).filter(Boolean) as TrackClip[]
-    : [];
-  const layers = Array.isArray(data.layers)
-    ? data.layers.filter(isLayerLike).map((layer) => ({ ...layer }))
-    : createDefaultLayers(aspect);
+  const rawTracks = Array.isArray(data.tracks) ? data.tracks : [];
+  const tracks = rawTracks.filter(isTrackLike).map((track) => repairTrack(track)).filter(Boolean) as TrackClip[];
+  const rawLayers = Array.isArray(data.layers) ? data.layers : [];
+  const layers = rawLayers.map(repairLayer).filter(Boolean) as Layer[];
   return {
     project: {
       schemaVersion: PROJECT_SCHEMA_VERSION,
@@ -99,10 +115,15 @@ export function parseProject(raw: string | null | undefined): ParseReport {
       normalize: Boolean(data.normalize),
       tracks,
       layers: layers.length ? layers : createDefaultLayers(aspect),
+      effects: repairEffects(data.effects),
+      templateId: typeof data.templateId === 'string' ? data.templateId : null,
       createdAt: typeof data.createdAt === 'number' ? data.createdAt : now,
       updatedAt: typeof data.updatedAt === 'number' ? data.updatedAt : now,
-      upstream: data.upstream && typeof data.upstream === 'object' ? data.upstream : UPSTREAM_SOURCE,
+      upstream: data.upstream && typeof data.upstream === 'object' ? (data.upstream as ProjectState['upstream']) : UPSTREAM_SOURCE,
     },
+    droppedTracks: Math.max(0, rawTracks.length - tracks.length),
+    migratedFrom: report.from,
+    migrations: report.steps,
   };
 }
 
@@ -110,17 +131,6 @@ function isTrackLike(value: unknown): value is TrackClip {
   if (!value || typeof value !== 'object') return false;
   const track = value as TrackClip;
   return typeof track.id === 'string' && typeof track.fileName === 'string' && typeof track.duration === 'number';
-}
-
-function isLayerLike(value: unknown): value is Layer {
-  if (!value || typeof value !== 'object') return false;
-  const layer = value as Layer;
-  return (
-    typeof layer.id === 'string' &&
-    typeof layer.type === 'string' &&
-    layer.transform != null &&
-    BLEND_MODES.includes(layer.blend)
-  );
 }
 
 function repairTrack(track: TrackClip): TrackClip | null {
@@ -139,3 +149,5 @@ function repairTrack(track: TrackClip): TrackClip | null {
     missing: true,
   });
 }
+
+export { BLEND_MODES };

@@ -164,6 +164,29 @@ export function App() {
         controller.selectLayer(null);
         return;
       }
+      if (event.key.toLowerCase() === 's') {
+        window.dispatchEvent(new Event('ljoma:toggle-snap'));
+        return;
+      }
+      if (event.key.toLowerCase() === 'f') {
+        (window as unknown as { __ljomaToggleFullscreen?: () => void }).__ljomaToggleFullscreen?.();
+        return;
+      }
+      if (event.key.toLowerCase() === 'l') {
+        const id = state.selection[0];
+        if (id) controller.toggleLayerLock(id);
+        return;
+      }
+      if (event.key.toLowerCase() === 'k') {
+        const id = state.selection[0];
+        if (id) controller.addKeyframesForAll(id, controller.currentTime());
+        return;
+      }
+      if (event.key === '[' || event.key === ']') {
+        const id = state.selection[0];
+        if (id) controller.moveLayerZ(id, event.key === ']' ? 1 : -1);
+        return;
+      }
       if (event.key.startsWith('Arrow')) {
         const layer = state.project.layers.find((item) => item.id === state.selection[0]);
         if (!layer) return;

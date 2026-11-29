@@ -1,15 +1,20 @@
 import type { StudioController } from '../app/controller';
 import { formatTime } from '../core/audio/timeline';
+import { evaluateTransform } from '../core/scene/animation';
 import { LAYER_COLOR, compOf } from '../core/scene/defaults';
 import {
   BLEND_MODES,
   LAYER_TYPE_LABEL,
   VISUALIZER_LABELS,
+  VISUALIZER_PRESETS,
   type VisualizerConfig,
   type VisualizerPresetId,
   type Layer,
 } from '../core/scene/types';
 import type { StudioState } from '../core/project/store';
+import { AnimationPanel } from './AnimationPanel';
+import { EffectsPanel } from './EffectsPanel';
+import { ColorField, Slider } from './controls';
 import { Icons } from './Icons';
 
 interface Props {
@@ -23,9 +28,14 @@ export function Inspector({ controller, state }: Props) {
   const selected = state.project.layers.find((layer) => layer.id === state.selection[0]) ?? null;
   const timeline = controller.timeline();
   const comp = compOf(state.project.aspect);
+  const selectedTime = controller.currentTime();
+  const selectedTransform = selected ? evaluateTransform(selected, selectedTime) : null;
 
   const patchTransform = (layer: Layer, patch: Partial<Layer['transform']>) => {
-    controller.updateLayer(layer.id, { transform: { ...layer.transform, ...patch } });
+    const time = controller.currentTime();
+    for (const [key, value] of Object.entries(patch)) {
+      controller.setTransformValue(layer.id, key as import('../core/scene/types').TransformKey, Number(value), time);
+    }
   };
   const patchData = (layer: Layer, patch: Record<string, unknown>) => {
     controller.updateLayer(layer.id, { data: { ...(layer.data as object), ...patch } } as unknown as Partial<Layer>);
@@ -73,6 +83,11 @@ export function Inspector({ controller, state }: Props) {
                 >
                   <span className="layer-dot" style={{ background: LAYER_COLOR[layer.type] }} />
                   <span className="name">{layer.name}</span>
+                  {(Object.values(layer.animation ?? {}).reduce((sum, list) => sum + (list?.length ?? 0), 0) > 0) && (
+                    <span className="kf-badge" title="키프레임 애니메이션 있음">
+                      ◆
+                    </span>
+                  )}
                   <button
                     className={`eye ${layer.visible ? '' : 'off'}`}
                     title={layer.visible ? '숨기기' : '보이기'}
@@ -82,6 +97,17 @@ export function Inspector({ controller, state }: Props) {
                     }}
                   >
                     {layer.visible ? <Icons.eye size={12} /> : <Icons.eyeOff size={12} />}
+                  </button>
+                  <button
+                    className={`eye ${layer.locked ? 'locked' : ''}`}
+                    title={layer.locked ? '잠금 해제' : '잠금'}
+                    data-testid={`layer-lock-${layer.id}`}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      controller.toggleLayerLock(layer.id);
+                    }}
+                  >
+                    <Icons.lock size={12} />
                   </button>
                   <button
                     className="eye"
@@ -240,7 +266,7 @@ export function Inspector({ controller, state }: Props) {
                       <input
                         type="number"
                         step={0.5}
-                        value={Number((selected.transform[key] * 100).toFixed(1))}
+                        value={Number(((selectedTransform ?? selected.transform)[key] * 100).toFixed(1))}
                         onChange={(event) => patchTransform(selected, { [key]: Number(event.target.value) / 100 })}
                       />
                     </label>
@@ -250,7 +276,7 @@ export function Inspector({ controller, state }: Props) {
                     <input
                       type="number"
                       step={1}
-                      value={Number(selected.transform.rotation.toFixed(1))}
+                      value={Number((selectedTransform ?? selected.transform).rotation.toFixed(1))}
                       onChange={(event) => patchTransform(selected, { rotation: Number(event.target.value) })}
                     />
                   </label>
@@ -261,7 +287,7 @@ export function Inspector({ controller, state }: Props) {
                       step={0.05}
                       min={0}
                       max={1}
-                      value={Number(selected.transform.opacity.toFixed(2))}
+                      value={Number((selectedTransform ?? selected.transform).opacity.toFixed(2))}
                       onChange={(event) => patchTransform(selected, { opacity: Number(event.target.value) })}
                     />
                   </label>
@@ -271,12 +297,14 @@ export function Inspector({ controller, state }: Props) {
                   min={0}
                   max={1}
                   step={0.01}
-                  value={selected.transform.opacity}
+                  value={(selectedTransform ?? selected.transform).opacity}
                   onChange={(event) => patchTransform(selected, { opacity: Number(event.target.value) })}
                   aria-label="불투명도"
                 />
               </div>
             </div>
+
+            <AnimationPanel controller={controller} layer={selected} time={controller.currentTime()} />
 
             {selected.type === 'visualizer' && (
               <VisualizerProps layer={selected} controller={controller} patch={patchData} />
@@ -285,6 +313,7 @@ export function Inspector({ controller, state }: Props) {
             {selected.type === 'lyrics' && <LyricsProps layer={selected} controller={controller} patch={patchData} />}
             {selected.type === 'album-artwork' && <ArtworkProps layer={selected} controller={controller} patch={patchData} />}
             {selected.type === 'background-image' && <BackgroundProps layer={selected} controller={controller} patch={patchData} />}
+            {selected.type === 'background-video' && <BackgroundVideoProps layer={selected} controller={controller} patch={patchData} />}
 
             <div className="section">
               <div className="section-body" style={{ paddingTop: 12 }}>
@@ -295,46 +324,14 @@ export function Inspector({ controller, state }: Props) {
             </div>
           </>
         )}
+
+        <EffectsPanel controller={controller} state={state} />
       </div>
     </aside>
   );
 }
 
 type Patch = (layer: Layer, patch: Record<string, unknown>) => void;
-
-function Slider({
-  label,
-  value,
-  min,
-  max,
-  step,
-  onChange,
-}: {
-  label: string;
-  value: number;
-  min: number;
-  max: number;
-  step: number;
-  onChange: (value: number) => void;
-}) {
-  return (
-    <label className="mini-field wide">
-      {label}
-      <span className="field-row">
-        <input type="range" min={min} max={max} step={step} value={value} onChange={(event) => onChange(Number(event.target.value))} />
-        <input
-          type="number"
-          min={min}
-          max={max}
-          step={step}
-          value={Number(value.toFixed(2))}
-          onChange={(event) => onChange(Number(event.target.value))}
-          style={{ width: 62 }}
-        />
-      </span>
-    </label>
-  );
-}
 
 function VisualizerProps({
   layer,
@@ -362,7 +359,7 @@ function VisualizerProps({
               }}
               data-testid="visualizer-preset"
             >
-              {(Object.keys(VISUALIZER_LABELS) as VisualizerPresetId[]).map((preset) => (
+              {VISUALIZER_PRESETS.map((preset) => (
                 <option key={preset} value={preset}>
                   {VISUALIZER_LABELS[preset]}
                 </option>
@@ -423,7 +420,36 @@ function VisualizerProps({
       <div className="section">
         <div className="section-head">Style</div>
         <div className="section-body">
+          <div className="field-grid">
+            <label className="mini-field">
+              스타일
+              <select value={data.style} onChange={(event) => set({ style: event.target.value as VisualizerConfig['style'] })}>
+                <option value="bars">bars</option>
+                <option value="dots">dots</option>
+                <option value="outline">outline</option>
+              </select>
+            </label>
+            <label className="mini-field">
+              그라디언트 (°)
+              <input
+                type="number"
+                step={5}
+                value={data.gradientAngle}
+                onChange={(event) => set({ gradientAngle: Number(event.target.value) })}
+              />
+            </label>
+          </div>
           <Slider label="Glow" value={data.glow} min={0} max={1} step={0.02} onChange={(value) => set({ glow: value })} />
+          <ColorField label="Glow 색" value={data.glowColor} onChange={(value) => set({ glowColor: value })} />
+          <Slider
+            label="Bar 수"
+            value={data.barCount}
+            min={8}
+            max={192}
+            step={4}
+            format={(value) => Math.round(value)}
+            onChange={(value) => set({ barCount: Math.round(value) })}
+          />
           <Slider label="Bar Width" value={data.barWidth} min={0.1} max={1} step={0.02} onChange={(value) => set({ barWidth: value })} />
           <Slider label="Bar Spacing" value={data.barSpacing} min={0} max={1} step={0.02} onChange={(value) => set({ barSpacing: value })} />
           <Slider label="원형 반지름" value={data.radius} min={0.05} max={0.95} step={0.01} onChange={(value) => set({ radius: value })} />
@@ -497,7 +523,44 @@ function TextProps({
             <span>외곽선</span>
             <input type="checkbox" checked={data.outline} onChange={(event) => patch(layer, { outline: event.target.checked })} />
           </label>
+          <label className="switch" style={{ flex: 1 }}>
+            <span>대문자</span>
+            <input type="checkbox" checked={data.uppercase} onChange={(event) => patch(layer, { uppercase: event.target.checked })} />
+          </label>
         </div>
+        {data.outline && <ColorField label="외곽선 색" value={data.outlineColor} onChange={(value) => patch(layer, { outlineColor: value })} />}
+        <div className="field-row">
+          <label className="switch" style={{ flex: 1 }}>
+            <span>배경 박스</span>
+            <input type="checkbox" checked={data.box} onChange={(event) => patch(layer, { box: event.target.checked })} />
+          </label>
+        </div>
+        {data.box && (
+          <>
+            <div className="field-grid">
+              <ColorField label="박스 색" value={data.boxColor} onChange={(value) => patch(layer, { boxColor: value })} />
+              <label className="mini-field">
+                박스 투명
+                <input
+                  type="number"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={data.boxOpacity}
+                  onChange={(event) => patch(layer, { boxOpacity: Number(event.target.value) })}
+                />
+              </label>
+              <label className="mini-field">
+                패딩 (px)
+                <input type="number" min={0} max={80} value={data.boxPadding} onChange={(event) => patch(layer, { boxPadding: Number(event.target.value) })} />
+              </label>
+              <label className="mini-field">
+                모서리 (px)
+                <input type="number" min={0} max={80} value={data.boxRadius} onChange={(event) => patch(layer, { boxRadius: Number(event.target.value) })} />
+              </label>
+            </div>
+          </>
+        )}
         <div className="tiny-note">
           현재 곡 <b style={{ color: 'var(--accent-2)' }}>{controller.activeClipAt(controller.currentTime())?.title ?? '—'}</b>
         </div>
@@ -517,7 +580,7 @@ function LyricsProps({
   const data = layer.data;
   return (
     <div className="section">
-      <div className="section-head">Lyrics</div>
+      <div className="section-head">Lyrics · LRC</div>
       <div className="section-body">
         <div className="field-grid">
           <label className="mini-field">
@@ -545,10 +608,73 @@ function LyricsProps({
             </select>
           </label>
           <label className="mini-field">
+            전환
+            <select value={data.transition} onChange={(event) => patch(layer, { transition: event.target.value })}>
+              <option value="fade">fade · 크로스페이드</option>
+              <option value="scroll">scroll · 스크롤</option>
+            </select>
+          </label>
+        </div>
+        <div className="field-grid">
+          <label className="mini-field">
+            굵기
+            <input type="number" min={100} max={900} step={100} value={data.weight} onChange={(event) => patch(layer, { weight: Number(event.target.value) })} />
+          </label>
+          <label className="mini-field">
+            행간
+            <input type="number" min={0.9} max={2.4} step={0.05} value={data.lineHeight} onChange={(event) => patch(layer, { lineHeight: Number(event.target.value) })} />
+          </label>
+          <label className="mini-field">
+            페이드 (s)
+            <input type="number" min={0} max={2} step={0.05} value={data.crossfade} onChange={(event) => patch(layer, { crossfade: Number(event.target.value) })} />
+          </label>
+          <label className="mini-field">
             폰트
             <input value={data.family} onChange={(event) => patch(layer, { family: event.target.value })} />
           </label>
         </div>
+        <div className="field-row">
+          <label className="switch" style={{ flex: 1 }}>
+            <span>그림자</span>
+            <input type="checkbox" checked={data.shadow} onChange={(event) => patch(layer, { shadow: event.target.checked })} />
+          </label>
+          <label className="switch" style={{ flex: 1 }}>
+            <span>외곽선</span>
+            <input type="checkbox" checked={data.outline} onChange={(event) => patch(layer, { outline: event.target.checked })} />
+          </label>
+          <label className="switch" style={{ flex: 1 }}>
+            <span>대문자</span>
+            <input type="checkbox" checked={data.uppercase} onChange={(event) => patch(layer, { uppercase: event.target.checked })} />
+          </label>
+        </div>
+        {data.outline && <ColorField label="외곽선 색" value={data.outlineColor} onChange={(value) => patch(layer, { outlineColor: value })} />}
+        <div className="field-row">
+          <label className="switch" style={{ flex: 1 }}>
+            <span>배경 박스</span>
+            <input type="checkbox" checked={data.box} onChange={(event) => patch(layer, { box: event.target.checked })} />
+          </label>
+        </div>
+        {data.box && (
+          <div className="field-grid">
+            <ColorField label="박스 색" value={data.boxColor} onChange={(value) => patch(layer, { boxColor: value })} />
+            <label className="mini-field">
+              박스 투명
+              <input type="number" min={0} max={1} step={0.05} value={data.boxOpacity} onChange={(event) => patch(layer, { boxOpacity: Number(event.target.value) })} />
+            </label>
+            <label className="mini-field">
+              패딩 (px)
+              <input type="number" min={0} max={80} value={data.boxPadding} onChange={(event) => patch(layer, { boxPadding: Number(event.target.value) })} />
+            </label>
+            <label className="mini-field">
+              모서리 (px)
+              <input type="number" min={0} max={80} value={data.boxRadius} onChange={(event) => patch(layer, { boxRadius: Number(event.target.value) })} />
+            </label>
+          </div>
+        )}
+        <label className="mini-field wide">
+          가사 없을 때 표시
+          <input value={data.fallback} onChange={(event) => patch(layer, { fallback: event.target.value })} />
+        </label>
         <div className="tiny-note">LRC 타임스탬프는 곡 안의 위치를 기준으로 재생됩니다. 트림해도 어긋나지 않습니다.</div>
       </div>
     </div>
@@ -654,6 +780,71 @@ function BackgroundProps({
             <Icons.close size={12} /> 이미지 제거
           </button>
         )}
+      </div>
+    </div>
+  );
+}
+
+function BackgroundVideoProps({
+  layer,
+  controller,
+  patch,
+}: {
+  layer: Extract<Layer, { type: 'background-video' }>;
+  controller: StudioController;
+  patch: Patch;
+}) {
+  const data = layer.data;
+  return (
+    <div className="section">
+      <div className="section-head">Background Video</div>
+      <div className="section-body">
+        {data.videoUrl ? (
+          <div className="tiny-note">
+            파일: <b>{data.fileName ?? '연결됨'}</b>
+          </div>
+        ) : (
+          <div className="tiny-note">Media 패널의 ‘영상’ 버튼으로 배경 영상을 선택하세요.</div>
+        )}
+        <div className="field-grid">
+          <label className="mini-field">
+            맞춤
+            <select value={data.fit} onChange={(event) => patch(layer, { fit: event.target.value })}>
+              <option value="cover">cover</option>
+              <option value="contain">contain</option>
+              <option value="stretch">stretch</option>
+            </select>
+          </label>
+          <label className="mini-field">
+            동기 오프셋 (s)
+            <input
+              type="number"
+              step={0.1}
+              value={data.syncOffset}
+              onChange={(event) => patch(layer, { syncOffset: Number(event.target.value) })}
+            />
+          </label>
+        </div>
+        <label className="switch">
+          <span>반복 (loop)</span>
+          <input type="checkbox" checked={data.loop} onChange={(event) => patch(layer, { loop: event.target.checked })} />
+        </label>
+        <label className="switch">
+          <span>음소거 (영상 트랙 무시)</span>
+          <input type="checkbox" checked={data.muted} onChange={(event) => patch(layer, { muted: event.target.checked })} />
+        </label>
+        <Slider label="Dim" value={data.dim} min={0} max={1} step={0.02} onChange={(value) => patch(layer, { dim: value })} />
+        <Slider label="Blur (px)" value={data.blur} min={0} max={40} step={1} onChange={(value) => patch(layer, { blur: value })} />
+        <div className="tiny-note">
+          영상은 오디오 마스터 클럭에 맞춰 재생·시크됩니다. 현재 프레임:{' '}
+          {controller.activeClipAt(controller.currentTime()) ? '동기화 중' : '음원 없음'}.
+        </div>
+        <button
+          className="btn ghost tiny"
+          onClick={() => controller.updateLayer(layer.id, { data: { ...data, videoUrl: null, fileName: null } } as Partial<Layer>)}
+        >
+          <Icons.close size={12} /> 영상 제거
+        </button>
       </div>
     </div>
   );

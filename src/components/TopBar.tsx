@@ -76,6 +76,11 @@ export function TopBar({ controller, state, busy, onOpen, onSave }: Props) {
               <span><b>Delete</b> 선택 레이어 삭제</span>
               <span><b>←↑→↓</b> 1px 이동 (Shift 10px)</span>
               <span><b>Home / End</b> 처음 / 끝으로</span>
+              <span><b>S</b> 타임라인 스냅 토글</span>
+              <span><b>K</b> 선택 레이어 전체 키프레임</span>
+              <span><b>L</b> 선택 레이어 잠금/해제</span>
+              <span><b>[ / ]</b> 레이어 순서 아래/위</span>
+              <span><b>F</b> 프리뷰 전체 화면</span>
             </div>
           </div>
         )}

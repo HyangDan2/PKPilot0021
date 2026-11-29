@@ -3,18 +3,22 @@ import type { StudioController } from '../app/controller';
 import { formatTime, formatTimecode } from '../core/audio/timeline';
 import { compOf } from '../core/scene/defaults';
 import {
+  angleTo,
   handleAt,
   handlePoints,
   layerAt,
   layerCorners,
   moveTransform,
   resizeTransform,
+  rotateTransform,
+  rotationHandleAt,
+  rotationHandlePoint,
   type HandleId,
   type Point,
 } from '../core/scene/geometry';
+import { evaluateTransform } from '../core/scene/animation';
 import { ASPECTS, ASPECT_IDS, FRAME_RATES, type Layer, type LayerTransform } from '../core/scene/types';
 import type { StudioState } from '../core/project/store';
-import { renderScene } from '../core/render/scene';
 import { Icons } from './Icons';
 import { useEngineTime } from '../hooks/useStudio';
 
@@ -23,15 +27,18 @@ interface Props {
   state: StudioState;
 }
 
-type DragMode = { kind: 'move' } | { kind: 'resize'; handle: HandleId } | { kind: 'none' };
+type DragMode = { kind: 'move' } | { kind: 'resize'; handle: HandleId } | { kind: 'rotate' } | { kind: 'none' };
 
 interface DragState {
   mode: DragMode;
   layerId: string;
   origin: LayerTransform;
   start: Point;
+  startAngle: number;
   current: LayerTransform;
 }
+
+const ROTATE_GRIP_PX = 34;
 
 export function PreviewStage({ controller, state }: Props) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -89,7 +96,7 @@ export function PreviewStage({ controller, state }: Props) {
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
       const at = controller.currentTime();
-      renderScene(ctx, controller.sceneInput(at));
+      controller.renderAt(ctx, at);
       drawOverlay(overlayRef.current, controller, selectionRef.current, safeArea);
     };
     raf = requestAnimationFrame(draw);
@@ -111,23 +118,37 @@ export function PreviewStage({ controller, state }: Props) {
 
   const selectedLayer: Layer | null =
     state.project.layers.find((layer) => layer.id === state.selection[0]) ?? null;
+  const selectedTransform = selectedLayer ? evaluateTransform(selectedLayer, controller.currentTime()) : null;
 
   const onPointerDown = (event: React.PointerEvent<HTMLCanvasElement>) => {
     if (event.button !== 0) return;
     const point = toComp(event);
     const tolerance = 11 / scale;
 
-    if (selectedLayer && !selectedLayer.locked) {
-      const handle = handleAt(selectedLayer, comp, point, tolerance);
+    if (selectedLayer && !selectedLayer.locked && selectedTransform) {
+      if (rotationHandleAt({ transform: selectedTransform }, comp, point, tolerance + 3 / scale, ROTATE_GRIP_PX / scale)) {
+        startDrag(
+          event,
+          { kind: 'rotate' },
+          selectedLayer,
+          point,
+          angleTo(selectedTransform, comp, point),
+          selectedTransform,
+        );
+        return;
+      }
+      const handle = handleAt({ transform: selectedTransform }, comp, point, tolerance);
       if (handle) {
-        startDrag(event, { kind: 'resize', handle }, selectedLayer, point);
+        startDrag(event, { kind: 'resize', handle }, selectedLayer, point, 0, selectedTransform);
         return;
       }
     }
     const hit = layerAt(state.project.layers, comp, point);
     if (hit) {
       controller.selectLayer(hit.id);
-      if (!hit.locked) startDrag(event, { kind: 'move' }, hit, point);
+      if (!hit.locked) {
+        startDrag(event, { kind: 'move' }, hit, point, 0, evaluateTransform(hit, controller.currentTime()));
+      }
     } else {
       controller.selectLayer(null);
     }
@@ -138,8 +159,10 @@ export function PreviewStage({ controller, state }: Props) {
     mode: DragMode,
     layer: Layer,
     point: Point,
+    startAngle = 0,
+    origin = layer.transform,
   ) => {
-    dragRef.current = { mode, layerId: layer.id, origin: layer.transform, start: point, current: layer.transform };
+    dragRef.current = { mode, layerId: layer.id, origin, start: point, startAngle, current: origin };
     (event.target as HTMLCanvasElement).setPointerCapture(event.pointerId);
   };
 
@@ -147,9 +170,15 @@ export function PreviewStage({ controller, state }: Props) {
     const point = toComp(event);
     const drag = dragRef.current;
     if (!drag) {
-      if (selectedLayer && !selectedLayer.locked) {
-        const handle = handleAt(selectedLayer, comp, point, 11 / scale);
-        setCursor(handle ? cursorForHandle(handle) : 'default');
+      if (selectedLayer && !selectedLayer.locked && selectedTransform) {
+        if (rotationHandleAt({ transform: selectedTransform }, comp, point, 11 / scale + 3 / scale, ROTATE_GRIP_PX / scale)) {
+          setCursor('grab');
+        } else {
+          const handle = handleAt({ transform: selectedTransform }, comp, point, 11 / scale);
+          setCursor(handle ? cursorForHandle(handle) : 'default');
+        }
+      } else if (selectedLayer?.locked) {
+        setCursor('not-allowed');
       } else {
         setCursor('default');
       }
@@ -162,6 +191,11 @@ export function PreviewStage({ controller, state }: Props) {
       next = moveTransform(drag.origin, dx, dy, comp);
     } else if (drag.mode.kind === 'resize') {
       next = resizeTransform(drag.origin, drag.mode.handle, dx, dy, comp, { keepAspect: event.shiftKey });
+    } else if (drag.mode.kind === 'rotate') {
+      let delta = angleTo(drag.origin, comp, point) - drag.startAngle;
+      while (delta > 180) delta -= 360;
+      while (delta < -180) delta += 360;
+      next = rotateTransform(drag.origin, drag.origin.rotation + delta, event.shiftKey);
     } else {
       return;
     }
@@ -184,6 +218,10 @@ export function PreviewStage({ controller, state }: Props) {
     }
     await wrapRef.current?.parentElement?.requestFullscreen?.();
   };
+
+  useEffect(() => {
+    (window as unknown as { __ljomaToggleFullscreen?: () => void }).__ljomaToggleFullscreen = () => void toggleFullscreen();
+  });
 
   return (
     <section className="stage" aria-label="비디오 프리뷰">
@@ -233,7 +271,7 @@ export function PreviewStage({ controller, state }: Props) {
         >
           <Icons.grid size={14} />
         </button>
-        <button className={`btn icon ${fullscreen ? 'active' : ''}`} title="전체 화면" onClick={() => void toggleFullscreen()}>
+        <button className={`btn icon ${fullscreen ? 'active' : ''}`} title="전체 화면 (F)" onClick={() => void toggleFullscreen()}>
           <Icons.fullscreen size={14} />
         </button>
       </div>
@@ -281,8 +319,10 @@ export function PreviewStage({ controller, state }: Props) {
           {formatTimecode(time)} <b>/ {formatTime(total)}</b>
         </span>
         <span className="now">{active ? `${active.index + 1}/${controller.timeline().clips.length} · ${active.title}` : '—'}</span>
+        <span className="badge template">{state.project.templateId ?? 'custom'}</span>
         <span style={{ marginLeft: 'auto' }}>
-          레이어 <b>{state.project.layers.length}</b> · 마커 <b>{controller.timeline().markers.length}</b>
+          레이어 <b>{state.project.layers.length}</b> · 마커 <b>{controller.timeline().markers.length}</b> · 키프레임{' '}
+          <b>{state.project.layers.reduce((sum, layer) => sum + Object.values(layer.animation ?? {}).reduce((n, frames) => n + (frames?.length ?? 0), 0), 0)}</b>
         </span>
       </div>
     </section>
@@ -294,7 +334,9 @@ function sameTransform(a: LayerTransform, b: LayerTransform): boolean {
     Math.abs(a.x - b.x) < 1e-5 &&
     Math.abs(a.y - b.y) < 1e-5 &&
     Math.abs(a.w - b.w) < 1e-5 &&
-    Math.abs(a.h - b.h) < 1e-5
+    Math.abs(a.h - b.h) < 1e-5 &&
+    Math.abs(a.rotation - b.rotation) < 1e-4 &&
+    Math.abs(a.opacity - b.opacity) < 1e-5
   );
 }
 
@@ -355,10 +397,11 @@ function drawOverlay(
 
   const layer = controller.project.layers.find((item) => item.id === selection[0]);
   if (!layer || !layer.visible) return;
-  const corners = layerCorners(layer, comp);
+  const transform = evaluateTransform(layer, controller.currentTime());
+  const corners = layerCorners({ transform }, comp);
 
   ctx.save();
-  ctx.strokeStyle = '#b9adff';
+  ctx.strokeStyle = layer.locked ? '#ffcf6b' : '#b9adff';
   ctx.lineWidth = 1.6 / scale;
   ctx.beginPath();
   corners.forEach((corner, index) => {
@@ -369,7 +412,7 @@ function drawOverlay(
   ctx.stroke();
 
   if (!layer.locked) {
-    const handles = handlePoints(layer.transform, comp);
+    const handles = handlePoints(transform, comp);
     const size = 8 / scale;
     ctx.fillStyle = '#f4f2ff';
     ctx.strokeStyle = '#6a57ff';
@@ -381,11 +424,26 @@ function drawOverlay(
       ctx.fill();
       ctx.stroke();
     }
+    // Rotation grip: a stem from the top edge to a round handle.
+    const top = handlePoints(transform, comp).n;
+    const grip = rotationHandlePoint(transform, comp, ROTATE_GRIP_PX / scale);
+    ctx.beginPath();
+    ctx.moveTo(top.x, top.y);
+    ctx.lineTo(grip.x, grip.y);
+    ctx.strokeStyle = 'rgba(185,173,255,0.75)';
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(grip.x, grip.y, 6 / scale, 0, Math.PI * 2);
+    ctx.fillStyle = '#f4f2ff';
+    ctx.fill();
+    ctx.strokeStyle = '#6a57ff';
+    ctx.stroke();
   }
 
   ctx.font = `${13 / scale}px system-ui, sans-serif`;
   ctx.fillStyle = 'rgba(220,215,255,0.92)';
-  ctx.fillText(`${layer.name} · ${Math.round(layer.transform.w * comp.width)}×${Math.round(layer.transform.h * comp.height)}`, corners[0].x, corners[0].y - 8 / scale);
+  const label = `${layer.name}${layer.locked ? ' 🔒' : ''} · ${Math.round(transform.w * comp.width)}×${Math.round(transform.h * comp.height)}`;
+  ctx.fillText(label, corners[0].x, corners[0].y - 8 / scale);
   ctx.restore();
 }
 
