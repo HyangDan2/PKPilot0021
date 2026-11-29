@@ -210,6 +210,12 @@ Layer { id, name, type, visible, locked, z, start, end, blend,
 - WO-07 타이포그래피 애니메이션, 트랙 리스트/재생 시간/진행 표시/워터마크 전용 레이어, 다국어 폰트 라이선스 점검.
 - WO-08 클립 이동·길이 조절·스냅·트랙 잠금·키프레임·트랙 전환(현재 타임라인은 시크·줌·선택·곡 전환 마커까지).
 - WO-09 8종 템플릿(NÓTT·REGN·DRAUMR·AURORA·NEON·KYRR·MÓÐA·STJARNA) 및 JSON Import/Export. 현재 Template 탭은 3종 **배치 프리셋**만 제공한다.
+
+### Visualizer Engine V2 (`feat/visualizer-engine-v2`)
+
+WO-01~07로 추가된 V2 엔진은 Geometry(7) × Render Style(6) × Motion Style(6) + 동적 색상(팔레트 6 · 모드 3)을 조합한다.
+레이어 데이터에 `geometry`가 있을 때만 켜지고, 없으면 기존 Phase A/B 렌더러가 그대로 동작한다.
+구현·검증 기록은 [VISUALIZER-V2.md](./VISUALIZER-V2.md)에 있다.
 - WO-10 FFmpeg 렌더, WO-11 YouTube Export 패키지, WO-12 최근 프로젝트·포터블 내보내기·스키마 마이그레이션.
 
 ---
