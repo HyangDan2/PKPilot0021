@@ -6,7 +6,7 @@
 - 버전: **v1.0.0-rc2**
 - 저장소: `HyangDan2/PKPilot0021`
 - 브랜치: **`fix/rc2-release-closure`** (기준선 `7d8ba06` = `feat/phase-d-release-qualification`)
-- 이 문서가 포함된 커밋: **`{{FINAL_SHA}}`** — 저장소를 그대로 받으면 RC2 상태입니다.
+- RC2 구현·문서 커밋: **`0d2d9ac5a5cbb8497e0f2e7216c4f47aa4bbdab5`** — 이 브랜치를 받으면 RC2 상태입니다(이 줄을 확정한 커밋은 그 바로 다음 커밋입니다).
 
 ---
 
@@ -16,7 +16,7 @@
 | --- | --- |
 | 브랜치 | `fix/rc2-release-closure` |
 | 기준선(fork point) | `7d8ba06c0726a57440026081c4ca3c3167af85db` |
-| RC2 구현·문서 커밋 | `{{FINAL_SHA}}` (이 문서를 포함) |
+| RC2 구현·문서 커밋 | `0d2d9ac5a5cbb8497e0f2e7216c4f47aa4bbdab5` |
 | 커밋 작성자 | `HD2 <chunxiang2022@gmail.com>` |
 | 이전 릴리스 후보 | `v1.0.0-rc1` = 같은 기준선 `7d8ba06`의 Phase D 결과물 |
 
