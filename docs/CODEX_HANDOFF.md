@@ -258,7 +258,7 @@ G10~G13은 코드 문제가 아니라 환경 제약입니다. 실기에서 채�
 
 ## 10. 테스트 프로젝트·자산 번들
 
-`/workspace/downloads/ljoma-rc2-qa/test-project/` — 13파일 49.7 MB, `SHA256SUMS` 포함.
+`/workspace/downloads/ljoma-rc2-qa/test-project/` — 14파일 50.8 MB, `SHA256SUMS` 포함.
 
 | 파일 | 내용 |
 | --- | --- |
@@ -271,6 +271,7 @@ G10~G13은 코드 문제가 아니라 환경 제약입니다. 실기에서 채�
 | `media/lujiazui-night-720p.mp4` | 1280×720 30fps H.264 8초 — 기본 배경 영상 |
 | `media/aurora-timelapse.webm` | 1920×1440 10fps VP9 1.5초 — WebM·짧은 클립 루프 |
 | `media/motion-720p30.mp4` | 1280×720 30fps 12초 합성 모션 — 프레임 타이밍 기준 |
+| `media/motion-360p30.webm` | 640×360 30fps 4초 VP9 — WebM 디코드 확인용 |
 | `media/browser-1080p30.webm` | 1920×1080 30fps 3초 VP9 — Studio 프리뷰 대조용 |
 | `media/portrait-360x640.mp4` | 세로 8초 — fit cover/contain/crop/stretch |
 | `media/tone-clip.mp4` | 1280×720 8초 + 1 kHz 톤 — 영상 오디오 미포함 증명 |

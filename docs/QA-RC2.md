@@ -9,7 +9,7 @@
 | 배경 영상 MP4/WebM 내보내기 | **PASS** (17/17) | `downloads/ljoma-rc2-qa/qa-rc2-video-render.json` |
 | 프리뷰 = 렌더 (배경 영상) | **PASS** (5/5) | `downloads/ljoma-rc2-qa/qa-rc2-video-preview.json` |
 | 보안·취소·재시도·프로세스 정리 | **PASS** (10/10) | `downloads/ljoma-rc2-qa/qa-rc2-video-security.json` |
-| 테스트 프로젝트 번들 | **PASS** (13파일 · 49.7 MB) | `downloads/ljoma-rc2-qa/test-project/` |
+| 테스트 프로젝트 번들 | **PASS** (14파일 · 50.8 MB) | `downloads/ljoma-rc2-qa/test-project/` |
 | 단위 테스트 | **162/162 통과** | `npm test` |
 | 타입 검사 | 통과 (`tsc --noEmit`, `tsc -p tsconfig.companion.json`) | — |
 | Studio 빌드 | 통과 (`vite build`) | `dist/` |
@@ -51,7 +51,7 @@ RC1은 배경 영상이 있는 프로젝트의 내보내기를 **명확한 오�
 - 버전 `1.0.0-rc2` 일괄 반영: `package.json`, `src/core/appInfo.ts`(About), `release/launchers/*` 4종, 패키저가 `package.json`에서 버전을 읽도록 변경.
 - 인수인계 문서: `docs/CODEX_HANDOFF.md` (요구 10항목).
 - 실행 스크립트: `tools/rc2/render-60min.mjs`, `tools/rc2/measure.mjs`, `tools/rc2/verify-encoders.mjs`, `tools/rc2/package-rc2.mjs`, 공용 `tools/rc2/sampler.mjs`.
-- 테스트 자산 번들: `downloads/ljoma-rc2-qa/test-project/` (실제 CC0/PD 음원 4곡 + LRC + 그림 + 배경 영상 3종 + 합성 클립 4종, 13파일 49.7 MB, `SHA256SUMS`).
+- 테스트 자산 번들: `downloads/ljoma-rc2-qa/test-project/` (실제 CC0/PD 음원 4곡 + LRC + 그림 + 배경 영상 3종 + 합성 클립 4종, 14파일 50.8 MB, `SHA256SUMS`).
 
 ## 2. 배경 영상 검증 상세 (17/17)
 
