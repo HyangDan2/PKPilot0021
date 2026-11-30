@@ -1,4 +1,4 @@
-# KNOWN LIMITATIONS — LJÓMA v1.0.0-rc2
+# KNOWN LIMITATIONS — LJÓMA v1.0.0
 
 정직하게 남기는 목록입니다. 각 항목에는 **무엇이 확인되지 않았는지**와 **어떻게 확인할 수 있는지**를 적었습니다.
 
@@ -9,6 +9,8 @@
 | **Linux x64** | 검증됨 | 이 QA 호스트(2 vCPU, GPU 없음)에서 인코딩·검증·샘플 렌더까지 수행 |
 | **macOS (Apple Silicon / Intel)** | **미검증 (UNVERIFIED)** | VideoToolbox 인코더와 `.command` 실행 파일은 코드·스크립트만 준비됨. 실기에서 `node companion/dist/companion.mjs capabilities`로 인코더 실검증 결과를 확인해야 함 |
 | **Windows 10/11** | **미검증 (UNVERIFIED)** | NVENC/QSV/AMF 후보와 `.bat`/`.ps1`만 준비됨. 같은 명령으로 확인 필요 |
+| **iOS Safari (실기)** | **미검증 (UNVERIFIED)** | 휴대폰 셸은 Chromium 에뮬레이션(320–430 px, 세로·가로)으로만 측정됨. 주소창 접힘·가상 키보드·실기 핀치 줌·`100dvh` 동작은 iPhone 실기에서 확인해야 함(`docs/QA-UIUX-FINAL.md` 의 「Not verified here」) |
+| **Android Chrome (실기)** | **미검증 (UNVERIFIED)** | 같은 Chromium 엔진이므로 에뮬레이션 결과가 가장 가깝지만, 실기 확인은 아님 |
 
 auto-detection(FFmpeg 탐지, 인코더 목록)은 플랫폼별로 다르게 동작하지만, **실제 인코딩 성공**은 Linux libx264만 확인했습니다. macOS/Windows를 "공식 지원"으로 표기하지 않습니다.
 

@@ -1,7 +1,7 @@
 {
   "name": "ljoma",
   "private": true,
-  "version": "1.0.0-rc2",
+  "version": "1.0.0",
   "type": "module",
   "description": "LJÓMA — Music Visualization Studio (HD2Lab). Turn a music playlist into a YouTube-ready visualization video on your own machine.",
   "scripts": {

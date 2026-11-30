@@ -49,6 +49,19 @@ No font files are bundled. The renderer registers fonts found on the machine
 and falls back to the system sans-serif. Templates reference family names only
 (`Inter`, system UI). Installing a font is the user's own licence decision.
 
+## Bundled sample media (part of the product)
+
+Shipped under `public/samples/` so the Studio can open a working scene without
+the user owning any music. All of it was produced for LJÓMA; nothing comes from
+a third party, a sample pack or a stock library. See
+[docs/SAMPLE_ASSETS.md](./docs/SAMPLE_ASSETS.md) for how each file was made.
+
+| File | What it is | Author | Licence |
+| --- | --- | --- | --- |
+| `samples/audio/calm.mp3` · `pop.mp3` · `dynamic.mp3` | 52 s / 48 s / 50 s music, MP3 160 kbps 44.1 kHz stereo | HD2Lab, additive synthesis by `tools/make-sample-audio.py` | original work, dedicated CC0-equivalent |
+| `samples/backgrounds/*.jpg` (6) | 1920×1080 JPEG artwork | HD2Lab, generated as original artwork for this project | original work, dedicated CC0-equivalent |
+| `samples/backgrounds/thumbs/*.jpg` (6) | 480×270 thumbnails of the above | HD2Lab | same as above |
+
 ## QA media (test material, not part of the product)
 
 The Phase D QA used real, freely licensed material to prove the workflow. These

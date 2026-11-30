@@ -1,5 +1,49 @@
 # RELEASE NOTES — LJÓMA
 
+## v1.0.0 — 정식 릴리스 후보 (Final Closure, 2026-11-30)
+
+Phase A–D · RC2 · Visualizer V2 · UI/UX 최종 교정을 하나로 합친 **v1.0.0 통합 후보**입니다. rc2 이후 바뀐 것은 새 기능이 아니라 **첫 화면 경험과 표기**입니다.
+
+### 새로 되는 것 (rc2 → v1.0.0)
+
+- **Light/Dark 테마 토글**: 상단 바와 휴대폰 헤더에 해/달 슬라이드 스위치. 메뉴 속에 숨기지 않고 항상 보이며, 즉시 적용·`localStorage`(`ljoma.theme`) 저장·새로고침 시 깜빡임 없음(`index.html` 사전 스크립트). 영상 출력 색에는 영향이 없습니다.
+- **휴대폰 셸**: 320 / 375 / 390 / 430 px 세로·가로에서 페이지 스크롤 0. `100dvh` 그리드(헤더 · 프리뷰 · 한 줄 재생 바 · 컨텍스트 패널 · 하단 내비), Safe Area, 패널만 세로 스크롤·타임라인만 가로 스크롤. 16:9 프리뷰가 가용 폭의 96–99 %를 씁니다.
+- **샘플 라이브러리**: 자체 합성 음원 3종(`Calm` · `Pop` · `Dynamic`, 저역/중역/고역 스펙트럼이 뚜렷이 다름)과 1920×1080 배경 6종. 누를 때만 내려받고, 프로젝트에는 상대 경로로 들어가 JSON이 커지지 않습니다(`docs/SAMPLE_ASSETS.md`).
+- **`Try Sample Project`**: 빈 화면·Media 패널·프로젝트 메뉴에서 한 번에 샘플 음원 + Aurora Sky + Visualizer V2 + 16:9/30fps 구성. 작업 중인 프로젝트는 확인 없이 덮어쓰지 않습니다.
+- **UI 정리**: 중복 상태 줄 제거(해상도 · 구간 · 개수 한 줄), 트랜스포트 잘림 해소, 타임라인 눈금 정렬, 한 개의 스낵바 스택.
+
+### 버전·표기 통일
+
+- `package.json` · `package-lock.json` · `src/core/appInfo.ts`(About · 상단 버전 pill · 컴패니언 배너) · `index.html` 메타가 모두 **`1.0.0`** 입니다. 이전에는 `package-lock`이 `0.1.0`, `index.html` 메타가 `1.0.0-rc1`로 갈라져 있었습니다.
+- 공식 지원 표기는 **Linux x86_64 컴패니언 + 데스크톱 Chromium 계열(Chrome · Edge · Chromium)** 과 **컴패니언 없는 정적 웹 프리뷰**로 한정합니다. macOS·Windows 네이티브와 iOS Safari 실기는 `UNVERIFIED`입니다.
+
+### 검증 요약 (Linux x64 · 2 vCPU · GPU 없음)
+
+기존 PASS 증거는 그대로 재사용하고(Lean Engineering), 통합 후보에서 회귀만 다시 돌렸습니다 — 상세는 `docs/QA-V1.0.0-FINAL.md`.
+
+| 게이트 | 결과 |
+| --- | --- |
+| `tsc --noEmit` (앱) · `tsc -p tsconfig.companion.json` | 통과 |
+| `vitest run` | **24파일 · 225테스트 통과** |
+| `vite build` · `companion:build` | 통과 |
+| `npm run upstream:verify` | SONA 벤더 9파일 SHA-256 일치 (`fe9d58a`) |
+| UI/UX 최종 교정 (`docs/QA-UIUX-FINAL.md`) | **227/227** — 뷰포트 8종 × 두 테마, 콘솔 오류 0 |
+| 배경 합성 감사 · 시나리오 · V2 매트릭스 (`docs/QA-FINAL-CLOSURE.md`) | **14/14 · 4/4 · 31/31** (31조합 렌더, 빠진 칸 0) |
+| Phase C 성능 · Phase D UAT/템플릿/보안 · RC2 배경 영상 (`docs/QA-PHASE-C.md` · `QA-PHASE-D.md` · `QA-RC2.md`) | 재사용 PASS (60분 구간 합산 39.1 fps · 321 MB RSS / UAT 43/43 / 템플릿 56/56 / 보안 36/36 / 배경 영상 17/17) |
+| 패키지 | `ljoma-1.0.0.zip` + `SHA256SUMS` 전 파일 일치, 실행 스모크 통과 |
+
+### 남은 제한 (변동 없음)
+
+- **UNVERIFIED**: macOS / Windows 네이티브 인코더와 런처 실기, iOS Safari 실기(Chromium 모바일 에뮬레이션만), 하드웨어 인코더.
+- **BLOCKED**: 단일 프로세스 60분 연속 렌더(QA 컨테이너의 5분 프로세스 제한), GitHub Actions CI(GitHub App `workflows` 권한 403).
+
+### 이 릴리스에서 하지 않은 것
+
+- `main` 병합과 정식 GitHub Release 발행 — **PO 승인 대상**입니다. 이 후보는 `release/v1.0.0-final` 브랜치에 있습니다.
+- `gh-pages` 재배포 — Pages는 별도 작업에서 관리되며, 승인 후 최종 SHA로 다시 빌드해야 버전 표기가 `1.0.0`으로 바뀝니다.
+
+---
+
 ## v1.0.0-rc2 — 최종 마감 (Final Closure, 2026-11-30)
 
 RC2 위에서 **배경 합성 12항목을 실제 UI·프리뷰·MP4로 감사**하고, 없던 것만 채운 마감 빌드입니다(`docs/QA-FINAL-CLOSURE.md`). Visualizer V2(`feat/visualizer-engine-v2`)가 함께 들어갑니다.

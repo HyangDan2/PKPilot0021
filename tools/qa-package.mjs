@@ -69,8 +69,15 @@ await cp(path.join(root, 'companion', 'dist'), path.join(stage, 'companion', 'di
 await cp(path.join(root, 'release', 'serve-studio.mjs'), path.join(stage, 'release', 'serve-studio.mjs'));
 await cp(path.join(root, 'release', 'launchers'), path.join(stage, 'release', 'launchers'), { recursive: true });
 await chmodLaunchers(path.join(stage, 'release', 'launchers'));
+// Root documents: the ones a reader opens first. They carry relative links
+// (`./release/…`, `./docs/…`), so they have to sit at the package root.
+const rootDocs = ['README.md', 'QUICKSTART.md', 'USER_GUIDE.md', 'RELEASE_NOTES.md', 'THIRD_PARTY_NOTICES.md', 'KNOWN_LIMITATIONS.md'];
+for (const doc of rootDocs) {
+  const from = path.join(root, doc);
+  if (existsSync(from)) await cp(from, path.join(stage, path.basename(doc)));
+}
 await mkdir(path.join(stage, 'docs'), { recursive: true });
-const docs = ['README.md', 'QUICKSTART.md', 'USER_GUIDE.md', 'RELEASE_NOTES.md', 'THIRD_PARTY_NOTICES.md', 'KNOWN_LIMITATIONS.md', 'docs/FFMPEG.md', 'docs/ARCHITECTURE.md', 'docs/UPSTREAM.md', 'docs/QA-PHASE-D.md', 'docs/QA-RC2.md', 'docs/QA-FINAL-CLOSURE.md', 'docs/VISUALIZER-V2.md', 'docs/CODEX_HANDOFF.md', 'docs/BACKLOG.md'];
+const docs = ['docs/FFMPEG.md', 'docs/ARCHITECTURE.md', 'docs/UPSTREAM.md', 'docs/QA-PHASE-D.md', 'docs/QA-RC2.md', 'docs/QA-FINAL-CLOSURE.md', 'docs/QA-UIUX-FINAL.md', 'docs/QA-V1.0.0-FINAL.md', 'docs/SAMPLE_ASSETS.md', 'docs/VISUALIZER-V2.md', 'docs/CODEX_HANDOFF.md', 'docs/BACKLOG.md'];
 for (const doc of docs) {
   const from = path.join(root, doc);
   if (existsSync(from)) await cp(from, path.join(stage, 'docs', path.basename(doc)));
