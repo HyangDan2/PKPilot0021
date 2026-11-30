@@ -10,3 +10,6 @@ coverage/
 # Phase C — built companion bundle and render scratch space
 companion/dist/
 .ljoma-tmp/
+
+# Sample audio intermediates (WAV before MP3 encoding)
+build/

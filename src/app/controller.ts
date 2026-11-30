@@ -7,6 +7,15 @@ import { ProjectStore, type StudioState } from '../core/project/store';
 import { createProject, parseProject, serializeProject, type ProjectState } from '../core/project/types';
 import { createLayer, compOf, createBackgroundVideoLayer } from '../core/scene/defaults';
 import { SCENE_PRESETS } from '../core/scene/presets';
+import {
+  SAMPLE_PROJECT,
+  fetchSampleAsFile,
+  sampleAudioById,
+  sampleBackgroundById,
+  sampleUrl,
+  type SampleAudio,
+  type SampleBackground,
+} from '../core/samples';
 import type { AspectId, EffectGroupId, EffectsConfig, FrameRate, Layer, LayerAnimation, TransformKey, VisualizerConfig } from '../core/scene/types';
 import { evaluateTransform, moveKeyframe, removeKeyframe, updateKeyframe, upsertKeyframe } from '../core/scene/animation';
 import {
@@ -443,17 +452,118 @@ export class StudioController {
       this.message('error', `${file.name} 이미지를 읽지 못했습니다.`);
       return;
     }
+    await this.applyBackgroundUrl(url);
+  }
+
+  /**
+   * WO-08 — applies a bundled picture without reading it into the project.
+   *
+   * The layer keeps the relative URL (`samples/backgrounds/….jpg`) instead of a
+   * data URL, so the project JSON stays small, autosave keeps working and the
+   * file is only downloaded when the picture is actually used.
+   */
+  async applySampleBackground(sample: SampleBackground, options: { quiet?: boolean } = {}): Promise<boolean> {
+    const url = sampleUrl(sample.file);
+    const ok = await this.applyBackgroundUrl(url);
+    if (ok && !options.quiet) this.message('info', `${sample.name} 배경을 적용했습니다.`);
+    return ok;
+  }
+
+  /** Shared body of the two background entry points (local file / sample). */
+  private async applyBackgroundUrl(url: string): Promise<boolean> {
     ensureImage(url);
     await this.whenImage(url);
     this.store.commit((project) => {
       const layers = project.layers.map((layer) =>
         layer.type === 'background-image'
-          ? { ...layer, data: { ...layer.data, kind: 'image' as const, imageUrl: url } }
+          ? {
+              ...layer,
+              visible: true,
+              data: { ...layer.data, kind: 'image' as const, imageUrl: url, fit: 'cover' as const, zoom: 1, offsetX: 0, offsetY: 0 },
+            }
           : layer,
       );
       return { ...project, layers };
     });
-    this.message('info', `${file.name} 배경을 적용했습니다.`);
+    return true;
+  }
+
+  /** WO-07 — downloads a bundled track and runs it through the normal import. */
+  async importSampleAudio(sample: SampleAudio): Promise<boolean> {
+    this.message('info', `${sample.name} 샘플을 불러오는 중…`);
+    try {
+      const file = await fetchSampleAsFile(sample);
+      const report = await this.importFiles([file]);
+      if (!report.added.length) {
+        this.message('error', `${sample.name} 샘플을 재생할 수 없습니다.`);
+        return false;
+      }
+      this.message('info', `${sample.name} 샘플을 플레이리스트에 추가했습니다.`);
+      return true;
+    } catch (error) {
+      this.message('error', `${sample.name} 샘플을 내려받지 못했습니다: ${(error as Error)?.message ?? error}`);
+      return false;
+    }
+  }
+
+  /** True when the open project holds anything worth keeping. */
+  hasWork(): boolean {
+    const project = this.store.project;
+    if (project.tracks.length) return true;
+    if (project.templateId) return true;
+    if (project.name.trim() && project.name.trim() !== 'Untitled Playlist') return true;
+    return project.layers.some(
+      (layer) =>
+        layer.type === 'background-image' && Boolean(layer.data.imageUrl) ||
+        (layer.type === 'background-video' && Boolean(layer.data.videoUrl)),
+    );
+  }
+
+  /**
+   * WO-09 — one click to a complete, playable scene: sample audio + sample
+   * background + Visualizer V2 + playlist + timeline in 16:9, with lyrics and
+   * album art off. The caller decides whether the current project may be
+   * replaced (`hasWork()`).
+   */
+  async createSampleProject(): Promise<boolean> {
+    const audio = sampleAudioById(SAMPLE_PROJECT.audioId);
+    const background = sampleBackgroundById(SAMPLE_PROJECT.backgroundId);
+    if (!audio || !background) return false;
+    this.newProject();
+    this.store.commit((project) => ({ ...project, name: SAMPLE_PROJECT.name, templateId: null }));
+    await this.applySampleBackground(background, { quiet: true });
+    this.store.commit((project) => ({
+      ...project,
+      layers: project.layers.map((layer) => {
+        if (layer.type === 'lyrics' || layer.type === 'album-artwork') return { ...layer, visible: false };
+        if (layer.type === 'visualizer') {
+          return {
+            ...layer,
+            data: {
+              ...layer.data,
+              geometry: 'linear' as const,
+              renderStyle: 'rounded-bar' as const,
+              motionStyle: 'groovy' as const,
+              palette: 'aurora' as const,
+              colorMode: 'gradient' as const,
+              intensity: 1.15,
+              barCount: 72,
+              glow: 0.6,
+            },
+          };
+        }
+        if (layer.type === 'text') {
+          return { ...layer, data: { ...layer.data, content: '{{title}}', opacity: 1 } };
+        }
+        const data = layer.type === 'background-image' ? { ...layer.data, dim: 0.32 } : null;
+        return data ? ({ ...layer, data } as typeof layer) : layer;
+      }),
+    }));
+    const ok = await this.importSampleAudio(audio);
+    const visualizer = this.store.project.layers.find((layer) => layer.type === 'visualizer');
+    this.selectLayer(visualizer?.id ?? null);
+    if (ok) this.message('info', 'Try Sample Project — 샘플 프로젝트를 열었습니다. 재생을 눌러 스펙트럼을 확인하세요.');
+    return ok;
   }
 
   // ── playlist edits ───────────────────────────────────────────────────────

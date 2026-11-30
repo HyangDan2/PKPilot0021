@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ko" data-theme="midnight">
+<html lang="ko" data-theme="dark">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
@@ -24,6 +24,23 @@
     <meta property="og:locale" content="ko_KR" />
     <meta name="twitter:card" content="summary" />
     <link rel="icon" type="image/svg+xml" href="/PKPilot0021/favicon.svg" />
+    <!-- WO-02: apply the saved theme before the first paint, so a reload never
+         flashes the other theme. The Studio keeps it in localStorage. -->
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem('ljoma.theme');
+          var theme = saved === 'light' || saved === 'dark' ? saved : null;
+          if (!theme) {
+            theme = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+          }
+          document.documentElement.dataset.theme = theme;
+          document.documentElement.style.colorScheme = theme;
+        } catch (error) {
+          document.documentElement.dataset.theme = 'dark';
+        }
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

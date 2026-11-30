@@ -7,6 +7,9 @@ import { Transport } from '../Transport';
 import { LeftPanel } from '../LeftPanel';
 import { Inspector } from '../Inspector';
 import { Icons } from '../Icons';
+import { ThemeToggle } from '../ThemeToggle';
+import { SampleProjectButton } from '../QuickStart';
+import { useTheme } from '../../hooks/useTheme';
 import { Sheet } from './Sheet';
 
 interface Props {
@@ -19,19 +22,37 @@ interface Props {
   onAbout: () => void;
 }
 
-type MobileSheet = 'media' | 'scene' | 'style' | 'menu' | null;
+type MobilePanel = 'media' | 'scene' | 'style' | 'timeline';
+
+const PANEL_LABEL: Record<MobilePanel, string> = {
+  media: 'Media',
+  scene: 'Scene',
+  style: 'Style',
+  timeline: 'Timeline',
+};
 
 /**
- * Phone shell — WO-02/WO-03.
+ * Phone shell — WO-03 / WO-04 / WO-05 / WO-06.
  *
- * Top: logo, hamburger, Export. Middle: the 16:9 preview with the transport and
- * a collapsible timeline under it. Bottom: four tabs that open the editor panels
- * as bottom sheets, so the preview never leaves the screen.
+ * A single 100dvh app shell that never scrolls at page level:
+ *
+ *   compact header → preview viewport → one-row playback → context panel → nav
+ *
+ * The preview keeps the height the other rows leave over; the four bottom tabs
+ * swap the *content* of one context panel (never stacked panels), and only that
+ * panel scrolls inside itself. The project menu is the one modal left, because
+ * it is a list of actions rather than an editor.
  */
 export function MobileStudio({ controller, state, busy, onOpen, onSave, onExport, onAbout }: Props) {
-  const [sheet, setSheet] = useState<MobileSheet>(null);
-  const [collapsed, setCollapsed] = useState(true);
+  const [panel, setPanel] = useState<MobilePanel>('media');
+  // WO-03: on a short phone the preview and the nav bar come first; the context
+  // panel opens when its tab is pressed. Tall phones keep it open.
+  const [panelOpen, setPanelOpen] = useState(() => typeof window === 'undefined' || window.innerHeight >= 700);
+  const [panelTall, setPanelTall] = useState(false);
+  const [timelineCollapsed, setTimelineCollapsed] = useState(true);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [name, setName] = useState(state.project.name);
+  const { theme, toggleTheme } = useTheme();
 
   useEffect(() => setName(state.project.name), [state.project.name, state.project.id]);
 
@@ -40,37 +61,38 @@ export function MobileStudio({ controller, state, busy, onOpen, onSave, onExport
     else setName(state.project.name);
   };
 
-  const openSheet = useCallback(
-    (next: Exclude<MobileSheet, null>) => {
+  const selectPanel = useCallback(
+    (next: MobilePanel) => {
       if (next === 'style') {
-        // Style tab edits the visualizer; pick one so the sheet is not empty.
+        // Style edits the visualizer; pick one so the panel is never empty.
         const selected = state.project.layers.find((layer) => layer.id === state.selection[0]);
         if (!selected || selected.type !== 'visualizer') {
           const visualizer = [...state.project.layers].sort((a, b) => b.z - a.z).find((layer) => layer.type === 'visualizer');
           if (visualizer) controller.selectLayer(visualizer.id);
         }
       }
-      setSheet(next);
+      setPanel((current) => {
+        if (panelOpen && current === next) {
+          return current;
+        }
+        return next;
+      });
+      setPanelOpen((open) => !(open && panel === next));
     },
-    [controller, state.project.layers, state.selection],
+    [controller, panelOpen, state.project.layers, state.selection],
   );
 
-  const closeSheet = useCallback(() => setSheet(null), []);
-
-  const showTimeline = () => {
-    setSheet(null);
-    setCollapsed(false);
-  };
-
   const visualizerCount = state.project.layers.filter((layer) => layer.type === 'visualizer').length;
+  const timelineOpen = panelOpen && panel === 'timeline';
+  const panelHeight = !panelOpen ? '0px' : timelineOpen && timelineCollapsed ? 'auto' : panelTall ? '60dvh' : '38dvh';
 
   return (
-    <div className="app m-app" data-layout="mobile">
+    <div className={`app m-app ${panelOpen ? 'has-panel' : 'no-panel'}`} data-layout="mobile">
       <header className="m-topbar">
         <button
           className="btn icon m-hamburger"
-          onClick={() => openSheet('menu')}
-          aria-label="메뉴"
+          onClick={() => setMenuOpen(true)}
+          aria-label="프로젝트 메뉴"
           aria-haspopup="dialog"
           data-testid="mobile-menu-button"
         >
@@ -78,51 +100,96 @@ export function MobileStudio({ controller, state, busy, onOpen, onSave, onExport
         </button>
         <div className="brand m-brand">
           <span className="brand-mark">
-            <Icons.sparkle size={16} />
+            <Icons.sparkle size={15} />
           </span>
           <div className="brand-name">LJÓMA</div>
         </div>
         <div className="topbar-spacer" />
         {busy && <span className="spinner" aria-label="불러오는 중" />}
-        <button className="btn primary m-export" onClick={onExport} data-testid="export-button" title="영상 내보내기 설정">
-          <Icons.export size={15} /> Export
+        <ThemeToggle theme={theme} onToggle={toggleTheme} size="compact" />
+        <button className="btn primary m-export" onClick={onExport} data-testid="export-button" title="영상 내보내기 설정" aria-label="영상 내보내기">
+          <Icons.export size={16} />
+          <span className="m-export-label">Export</span>
         </button>
       </header>
 
       <div className="m-main">
-        <PreviewStage controller={controller} state={state} />
-        <Transport controller={controller} state={state} />
-        <div className={`m-timeline ${collapsed ? 'collapsed' : ''}`}>
-          <Timeline
-            controller={controller}
-            state={state}
-            collapsed={collapsed}
-            onToggleCollapse={() => setCollapsed((value) => !value)}
-            showZoomButtons
-          />
-        </div>
+        <PreviewStage controller={controller} state={state} mode="mobile" />
+        <Transport controller={controller} state={state} compact />
       </div>
 
+      <section
+        className={`m-context ${panelOpen ? 'open' : ''} ${panelTall ? 'tall' : ''}`}
+        style={{ ['--m-panel-h' as string]: panelHeight }}
+        aria-label="컨텍스트 패널"
+        data-testid="m-context"
+        data-panel={panelOpen ? panel : 'closed'}
+      >
+        {panelOpen && (
+          <>
+            <header className="m-context-head">
+              <button
+                className="m-context-grip"
+                onClick={() => setPanelTall((value) => !value)}
+                aria-label={panelTall ? '패널 높이 줄이기' : '패널 높이 늘리기'}
+                aria-expanded={panelTall}
+                data-testid="m-context-resize"
+              >
+                <span />
+              </button>
+              <span className="m-context-title">
+                {PANEL_LABEL[panel]}
+                {panel === 'scene' && <em>{state.project.layers.length} layers</em>}
+                {panel === 'style' && <em>{visualizerCount} visualizer</em>}
+                {panel === 'media' && <em>{state.project.tracks.length}곡</em>}
+              </span>
+              <button className="btn icon tiny m-context-close" onClick={() => setPanelOpen(false)} aria-label="패널 접기" data-testid="m-context-collapse">
+                <Icons.chevronDown size={16} />
+              </button>
+            </header>
+            <div className="m-context-body" data-panel={panel}>
+              {panel === 'media' && <LeftPanel controller={controller} state={state} />}
+              {panel === 'scene' && <Inspector controller={controller} state={state} />}
+              {panel === 'style' && <Inspector controller={controller} state={state} mode="style" />}
+              {panel === 'timeline' && (
+                <Timeline
+                  controller={controller}
+                  state={state}
+                  collapsed={timelineCollapsed}
+                  onToggleCollapse={() => {
+                    setTimelineCollapsed((value) => {
+                      const next = !value;
+                      setPanelTall(next);
+                      return next;
+                    });
+                  }}
+                  showZoomButtons
+                />
+              )}
+            </div>
+          </>
+        )}
+      </section>
+
       <nav className="m-nav" aria-label="모바일 패널">
-        <button className={`m-nav-btn ${sheet === 'media' ? 'active' : ''}`} onClick={() => openSheet('media')} data-testid="mnav-media">
-          <Icons.music size={18} />
-          <span>Media</span>
-        </button>
-        <button className={`m-nav-btn ${sheet === 'scene' ? 'active' : ''}`} onClick={() => openSheet('scene')} data-testid="mnav-scene">
-          <Icons.layers size={18} />
-          <span>Scene</span>
-        </button>
-        <button className={`m-nav-btn ${sheet === 'style' ? 'active' : ''}`} onClick={() => openSheet('style')} data-testid="mnav-style">
-          <Icons.wand size={18} />
-          <span>Style</span>
-        </button>
-        <button className={`m-nav-btn ${!collapsed ? 'active' : ''}`} onClick={showTimeline} data-testid="mnav-timeline">
-          <Icons.film size={18} />
-          <span>Timeline</span>
-        </button>
+        {(['media', 'scene', 'style', 'timeline'] as MobilePanel[]).map((id) => (
+          <button
+            key={id}
+            className={`m-nav-btn ${panelOpen && panel === id ? 'active' : ''}`}
+            onClick={() => selectPanel(id)}
+            aria-pressed={panelOpen && panel === id}
+            data-testid={`mnav-${id}`}
+          >
+            {id === 'media' && <Icons.music size={20} />}
+            {id === 'scene' && <Icons.layers size={20} />}
+            {id === 'style' && <Icons.wand size={20} />}
+            {id === 'timeline' && <Icons.film size={20} />}
+            <span>{PANEL_LABEL[id]}</span>
+          </button>
+        ))}
       </nav>
 
-      <Sheet open={sheet === 'menu'} title="프로젝트" onClose={closeSheet} size="half" testId="mobile-menu">
+      <Sheet open={menuOpen} title="프로젝트" onClose={() => setMenuOpen(false)} size="half" testId="mobile-menu">
         <div className="sheet-form">
           <label className="mini-field wide">
             프로젝트 이름
@@ -137,61 +204,69 @@ export function MobileStudio({ controller, state, busy, onOpen, onSave, onExport
             />
           </label>
           <div className="sheet-menu">
-            <button className="menu-item" onClick={() => { closeSheet(); controller.newProject(); }} data-testid="mobile-new-project">
+            <button
+              className="menu-item"
+              onClick={() => {
+                setMenuOpen(false);
+                controller.newProject();
+              }}
+              data-testid="mobile-new-project"
+            >
               <Icons.plus size={16} /> 새 프로젝트
             </button>
-            <button className="menu-item" onClick={() => { closeSheet(); onOpen(); }} data-testid="mobile-open-project">
+            <SampleProjectButton
+              controller={controller}
+              state={state}
+              variant="compact"
+              className="sheet-sample"
+            />
+            <button
+              className="menu-item"
+              onClick={() => {
+                setMenuOpen(false);
+                onOpen();
+              }}
+              data-testid="mobile-open-project"
+            >
               <Icons.folder size={16} /> 프로젝트 열기…
             </button>
-            <button className="menu-item" onClick={() => { closeSheet(); onSave(); }} data-testid="mobile-save-project">
+            <button
+              className="menu-item"
+              onClick={() => {
+                setMenuOpen(false);
+                onSave();
+              }}
+              data-testid="mobile-save-project"
+            >
               <Icons.save size={16} /> 프로젝트 저장 (JSON)
             </button>
-            <button className="menu-item" onClick={() => { closeSheet(); onExport(); }} data-testid="mobile-menu-export">
+            <button
+              className="menu-item"
+              onClick={() => {
+                setMenuOpen(false);
+                onExport();
+              }}
+              data-testid="mobile-menu-export"
+            >
               <Icons.export size={16} /> 영상 내보내기
             </button>
             <div className="menu-sep" />
-            <button className="menu-item" onClick={() => { closeSheet(); onAbout(); }} data-testid="mobile-about">
+            <button
+              className="menu-item"
+              onClick={() => {
+                setMenuOpen(false);
+                onAbout();
+              }}
+              data-testid="mobile-about"
+            >
               <Icons.sparkle size={16} /> 정보 (About LJÓMA)
             </button>
           </div>
           <p className="tiny-note">
-            모바일에서는 편집과 프로젝트 저장을 그대로 할 수 있고, MP4 내보내기는 로컬 Rendering Companion(FFmpeg)이 연결된
-            데스크톱에서 실행합니다.
+            모바일에서는 편집과 프로젝트 저장을 그대로 할 수 있고, MP4 내보내기는 로컬 Rendering Companion(FFmpeg)이 연결된 데스크톱에서
+            실행합니다.
           </p>
         </div>
-      </Sheet>
-
-      <Sheet
-        open={sheet === 'media'}
-        title="Media"
-        meta={`${state.project.tracks.length}곡`}
-        onClose={closeSheet}
-        size="tall"
-        testId="sheet-media"
-      >
-        <LeftPanel controller={controller} state={state} />
-      </Sheet>
-
-      <Sheet
-        open={sheet === 'scene'}
-        title="Scene"
-        meta={state.project.layers.length ? `${state.project.layers.length} layers` : 'Scene'}
-        onClose={closeSheet}
-        size="tall"
-        testId="sheet-scene"
-      >
-        <Inspector controller={controller} state={state} />
-      </Sheet>
-
-      <Sheet
-        open={sheet === 'style'}
-        title="Style"
-        meta={visualizerCount ? `${visualizerCount} visualizer` : 'Visualizer'}
-        onClose={closeSheet}
-        size="tall"
-        testId="sheet-style"
-      >
-        <Inspector controller={controller} state={state} mode="style" />
       </Sheet>
     </div>
   );

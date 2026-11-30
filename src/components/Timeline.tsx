@@ -312,7 +312,7 @@ export function Timeline({ controller, state, collapsed, onToggleCollapse, showZ
               ))}
             </div>
 
-            <div className="rows">
+            <div className="rows" style={{ ['--tick-w' as string]: `${Math.max(8, tickStep * pps)}px` }}>
               {timeline.markers.map((marker) => (
                 <div
                   className="marker-line"
@@ -494,7 +494,7 @@ function LayerBlock({
           width,
           borderColor: `${color}88`,
           background: `${color}22`,
-          color: layer.visible ? '#e6e9ff' : '#6b7496',
+          color: layer.visible ? 'var(--text)' : 'var(--muted)',
         }}
         onClick={(event) => {
           event.stopPropagation();

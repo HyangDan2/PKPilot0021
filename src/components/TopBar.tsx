@@ -2,6 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import type { StudioController } from '../app/controller';
 import type { StudioState } from '../core/project/store';
 import { Icons } from './Icons';
+import { ThemeToggle } from './ThemeToggle';
+import { SampleProjectButton } from './QuickStart';
+import { useTheme } from '../hooks/useTheme';
 import { APP_INFO } from '../core/appInfo';
 
 interface Props {
@@ -25,6 +28,7 @@ export function TopBar({ controller, state, busy, onOpen, onSave, onExport, onAb
   const [name, setName] = useState(state.project.name);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
+  const { theme, toggleTheme } = useTheme();
   useEffect(() => setName(state.project.name), [state.project.name, state.project.id]);
 
   useEffect(() => {
@@ -62,6 +66,7 @@ export function TopBar({ controller, state, busy, onOpen, onSave, onExport, onAb
             <button className="menu-item" onClick={() => { setMenuOpen(false); controller.newProject(); }} data-testid="menu-new-project">
               <Icons.plus size={13} /> 새 프로젝트
             </button>
+            <SampleProjectButton controller={controller} state={state} variant="compact" className="menu-sample" />
             <button className="menu-item" onClick={() => { setMenuOpen(false); onOpen(); }} data-testid="menu-open-project">
               <Icons.folder size={13} /> 프로젝트 열기…
             </button>
@@ -177,6 +182,7 @@ export function TopBar({ controller, state, busy, onOpen, onSave, onExport, onAb
         </span>
       )}
 
+      <ThemeToggle theme={theme} onToggle={toggleTheme} />
       <span className="pill" title={`LJÓMA ${APP_INFO.version}`}>{APP_INFO.version}</span>
       <span className="pill">SONA {APP_INFO.upstream.short}</span>
       <button className="btn primary" onClick={onExport} title="영상 내보내기 (MP4 + YouTube 패키지)" data-testid="export-button">

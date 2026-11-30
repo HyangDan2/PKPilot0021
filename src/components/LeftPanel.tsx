@@ -12,6 +12,8 @@ import {
   type CustomTemplate,
 } from '../core/scene/templates';
 import type { StudioState } from '../core/project/store';
+import { SAMPLE_AUDIO, SAMPLE_BACKGROUNDS, sampleUrl } from '../core/samples';
+import { SampleProjectButton } from './QuickStart';
 import { Icons } from './Icons';
 
 interface Props {
@@ -34,6 +36,8 @@ export function LeftPanel({ controller, state }: Props) {
   const templateImportInput = useRef<HTMLInputElement>(null);
   const [customTemplates, setCustomTemplates] = useState<CustomTemplate[]>(() => loadCustomTemplates());
   const [templateName, setTemplateName] = useState('');
+  const [loadingSample, setLoadingSample] = useState<string | null>(null);
+  const [pickedBackground, setPickedBackground] = useState<string | null>(null);
 
   const timeline = controller.timeline();
   const missing = state.project.tracks.filter((track) => track.missing).length;
@@ -73,6 +77,31 @@ export function LeftPanel({ controller, state }: Props) {
     setCustomTemplates(list);
     saveCustomTemplates(list);
   };
+
+  const addSampleAudio = async (id: string) => {
+    const sample = SAMPLE_AUDIO.find((track) => track.id === id);
+    if (!sample || loadingSample) return;
+    setLoadingSample(id);
+    try {
+      await controller.importSampleAudio(sample);
+    } finally {
+      setLoadingSample(null);
+    }
+  };
+
+  const pickBackground = async (id: string) => {
+    const sample = SAMPLE_BACKGROUNDS.find((picture) => picture.id === id);
+    if (!sample) return;
+    setPickedBackground(id);
+    await controller.applySampleBackground(sample);
+  };
+
+  const backgroundInUse = (() => {
+    const layer = state.project.layers.find((item) => item.type === 'background-image');
+    const url = layer && layer.type === 'background-image' ? layer.data.imageUrl : null;
+    if (!url) return null;
+    return SAMPLE_BACKGROUNDS.find((picture) => url.endsWith(picture.file))?.id ?? null;
+  })();
 
   const saveTemplate = () => {
     const template = controller.saveCustomTemplate(templateName);
@@ -218,12 +247,78 @@ export function LeftPanel({ controller, state }: Props) {
             }}
           />
 
+          <div className="media-scroll">
+          <div className="panel-head" style={{ paddingTop: 4 }}>
+            <span className="panel-title">Sample Audio</span>
+            <span className="pill sample">WO-07</span>
+          </div>
+
+          <div className="sample-audio-list">
+            {SAMPLE_AUDIO.map((sample) => (
+              <button
+                key={sample.id}
+                className="sample-audio-row"
+                onClick={() => void addSampleAudio(sample.id)}
+                disabled={Boolean(loadingSample)}
+                title={`${sample.note} (지연 로드 — 클릭할 때 내려받습니다)`}
+                data-testid={`sample-audio-${sample.id}`}
+                data-loading={loadingSample === sample.id ? 'true' : undefined}
+              >
+                <span
+                  className="sample-audio-art"
+                  style={{ background: `linear-gradient(140deg, ${sample.accent[0]}, ${sample.accent[1]})` }}
+                  aria-hidden="true"
+                >
+                  {loadingSample === sample.id ? <span className="spinner" /> : <Icons.play size={12} />}
+                </span>
+                <span className="row-main">
+                  <span className="row-title">{sample.name}</span>
+                  <span className="row-sub">{sample.fft}</span>
+                </span>
+                <span className="sample-audio-meta">
+                  {sample.bpm} BPM
+                  <br />
+                  {Math.floor(sample.duration / 60)}:{String(sample.duration % 60).padStart(2, '0')}
+                </span>
+              </button>
+            ))}
+          </div>
+
+          <div className="panel-head" style={{ paddingTop: 4 }}>
+            <span className="panel-title">Sample Background</span>
+            <span className="pill sample">WO-08</span>
+          </div>
+
+          <div className="sample-bg-grid">
+            {SAMPLE_BACKGROUNDS.map((sample) => (
+              <button
+                key={sample.id}
+                className={`sample-bg ${backgroundInUse === sample.id ? 'active' : ''} ${pickedBackground === sample.id ? 'picked' : ''}`}
+                onClick={() => void pickBackground(sample.id)}
+                title={`${sample.name} — ${sample.note}`}
+                aria-pressed={backgroundInUse === sample.id}
+                data-testid={`sample-bg-${sample.id}`}
+              >
+                <img src={sampleUrl(sample.thumb)} alt="" loading="lazy" decoding="async" />
+                <span className="sample-bg-name">{sample.name}</span>
+                {backgroundInUse === sample.id && (
+                  <span className="sample-bg-check">
+                    <Icons.check size={11} />
+                  </span>
+                )}
+              </button>
+            ))}
+          </div>
+
           <div className="panel-head" style={{ paddingTop: 4 }}>
             <span className="panel-title">Library</span>
             <span className="pill">{state.project.tracks.length}곡</span>
           </div>
 
-          <div className="panel-body">
+          <div className="library-body">
+            {state.project.tracks.length === 0 && (
+              <SampleProjectButton controller={controller} state={state} className="in-panel" />
+            )}
             <div className="media-list">
               {state.project.tracks.length === 0 && (
                 <div className="empty-note">
@@ -263,6 +358,7 @@ export function LeftPanel({ controller, state }: Props) {
               })}
             </div>
           </div>
+          </div>
 
           <div className="left-footer">
             <span>
@@ -272,7 +368,7 @@ export function LeftPanel({ controller, state }: Props) {
               마커 <b>{timeline.markers.length}</b>
             </span>
             <span>
-              해상도 <b>{compOf(state.project.aspect).width}×{compOf(state.project.aspect).height}</b>
+              템플릿 <b>{state.project.templateId ?? 'custom'}</b>
             </span>
           </div>
         </div>

@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { StudioController } from '../app/controller';
-import { formatTime, formatTimecode } from '../core/audio/timeline';
 import { compOf } from '../core/scene/defaults';
 import {
   angleTo,
@@ -20,11 +19,18 @@ import { evaluateTransform } from '../core/scene/animation';
 import { ASPECTS, ASPECT_IDS, FRAME_RATES, type Layer, type LayerTransform } from '../core/scene/types';
 import type { StudioState } from '../core/project/store';
 import { Icons } from './Icons';
+import { SampleProjectButton } from './QuickStart';
 import { useEngineTime } from '../hooks/useStudio';
 
 interface Props {
   controller: StudioController;
   state: StudioState;
+  /**
+   * WO-04 — the phone shell fits the preview to the width of its viewport so the
+   * 16:9 frame uses (almost) the whole screen; the desktop keeps the roomy
+   * letterbox it always had.
+   */
+  mode?: 'desktop' | 'mobile';
 }
 
 type DragMode = { kind: 'move' } | { kind: 'resize'; handle: HandleId } | { kind: 'rotate' } | { kind: 'none' };
@@ -40,7 +46,7 @@ interface DragState {
 
 const ROTATE_GRIP_PX = 34;
 
-export function PreviewStage({ controller, state }: Props) {
+export function PreviewStage({ controller, state, mode = 'desktop' }: Props) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const overlayRef = useRef<HTMLCanvasElement | null>(null);
   const bodyRef = useRef<HTMLDivElement | null>(null);
@@ -56,22 +62,35 @@ export function PreviewStage({ controller, state }: Props) {
   const [cursor, setCursor] = useState('default');
 
   const comp = compOf(state.project.aspect);
+  const keyframeCount = state.project.layers.reduce(
+    (sum, layer) => sum + Object.values(layer.animation ?? {}).reduce((n, frames) => n + (frames?.length ?? 0), 0),
+    0,
+  );
   const time = useEngineTime(controller, 12);
-  const total = controller.timeline().total;
   const active = controller.activeClipAt(time);
 
   useEffect(() => {
     const element = bodyRef.current;
-    if (!element || typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(() => {
+    const measure = () => {
+      if (!element) return;
       setBox({ w: element.clientWidth, h: element.clientHeight });
-    });
-    observer.observe(element);
-    setBox({ w: element.clientWidth, h: element.clientHeight });
-    return () => observer.disconnect();
+    };
+    measure();
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null;
+    if (element && observer) observer.observe(element);
+    // Rotation and the iOS URL bar both change the usable height without
+    // resizing the element in every browser, so listen to the window too.
+    window.addEventListener('resize', measure);
+    window.addEventListener('orientationchange', measure);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', measure);
+      window.removeEventListener('orientationchange', measure);
+    };
   }, []);
 
-  const fit = Math.min((box.w - 32) / comp.width, (box.h - 32) / comp.height);
+  const pad = mode === 'mobile' ? 2 : 16;
+  const fit = Math.min((box.w - pad * 2) / comp.width, (box.h - pad * 2) / comp.height);
   const scale = Math.max(0.05, fit * zoom);
   const displayW = Math.floor(comp.width * scale);
   const displayH = Math.floor(comp.height * scale);
@@ -216,7 +235,8 @@ export function PreviewStage({ controller, state }: Props) {
       await document.exitFullscreen();
       return;
     }
-    await wrapRef.current?.parentElement?.requestFullscreen?.();
+    const stage = wrapRef.current?.closest('.stage') as HTMLElement | null;
+    await (stage ?? wrapRef.current)?.requestFullscreen?.();
   };
 
   useEffect(() => {
@@ -224,8 +244,30 @@ export function PreviewStage({ controller, state }: Props) {
   });
 
   return (
-    <section className="stage" aria-label="비디오 프리뷰">
-      <div className="stage-toolbar">
+    <section
+      className="stage"
+      aria-label="비디오 프리뷰"
+      data-mode={mode}
+      style={{ ['--comp-aspect' as string]: `${comp.width} / ${comp.height}` }}
+    >
+      <div className={`stage-toolbar ${mode === 'mobile' ? 'mobile' : ''}`}>
+        {mode === 'mobile' ? (
+          <label className="aspect-select">
+            <span className="sr-only">화면 비율</span>
+            <select
+              value={state.project.aspect}
+              onChange={(event) => controller.setAspect(event.target.value as typeof state.project.aspect)}
+              aria-label="화면 비율"
+              data-testid="aspect-select"
+            >
+              {ASPECT_IDS.map((id) => (
+                <option key={id} value={id}>
+                  {id}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : (
         <div className="seg" role="group" aria-label="화면 비율">
           {ASPECT_IDS.map((id) => (
             <button
@@ -239,6 +281,7 @@ export function PreviewStage({ controller, state }: Props) {
             </button>
           ))}
         </div>
+        )}
         <div className="seg hide-mobile" role="group" aria-label="프레임 레이트">
           {FRAME_RATES.map((fps) => (
             <button
@@ -253,14 +296,26 @@ export function PreviewStage({ controller, state }: Props) {
         </div>
         <span className="hide-mobile" style={{ fontSize: 10, color: 'var(--muted)', letterSpacing: '0.08em' }}>FPS</span>
         <div className="topbar-spacer" style={{ flex: 1 }} />
-        <button className="btn icon" title="축소" onClick={() => setZoom((value) => Math.max(0.4, Number((value - 0.25).toFixed(2))))}>
-          <Icons.zoomOut size={14} />
+        <button
+          className="btn icon"
+          title="축소"
+          aria-label="축소"
+          onClick={() => setZoom((value) => Math.max(0.4, Number((value - 0.25).toFixed(2))))}
+          data-testid="zoom-out"
+        >
+          <Icons.zoomOut size={mode === 'mobile' ? 18 : 14} />
         </button>
-        <span className="zoom-readout">{Math.round(zoom * 100)}%</span>
-        <button className="btn icon" title="확대" onClick={() => setZoom((value) => Math.min(4, Number((value + 0.25).toFixed(2))))}>
-          <Icons.zoomIn size={14} />
+        <span className="zoom-readout" data-testid="zoom-readout">{Math.round(zoom * 100)}%</span>
+        <button
+          className="btn icon"
+          title="확대"
+          aria-label="확대"
+          onClick={() => setZoom((value) => Math.min(4, Number((value + 0.25).toFixed(2))))}
+          data-testid="zoom-in"
+        >
+          <Icons.zoomIn size={mode === 'mobile' ? 18 : 14} />
         </button>
-        <button className="btn tiny" onClick={() => setZoom(1)} title="화면에 맞춤">
+        <button className="btn tiny" onClick={() => setZoom(1)} title="화면에 맞춤" data-testid="zoom-fit">
           Fit
         </button>
         <button
@@ -271,8 +326,14 @@ export function PreviewStage({ controller, state }: Props) {
         >
           <Icons.grid size={14} />
         </button>
-        <button className={`btn icon ${fullscreen ? 'active' : ''}`} title="전체 화면 (F)" onClick={() => void toggleFullscreen()}>
-          <Icons.fullscreen size={14} />
+        <button
+          className={`btn icon ${fullscreen ? 'active' : ''}`}
+          title="전체 화면 (F)"
+          aria-label="전체 화면"
+          onClick={() => void toggleFullscreen()}
+          data-testid="preview-fullscreen"
+        >
+          <Icons.fullscreen size={mode === 'mobile' ? 18 : 14} />
         </button>
       </div>
 
@@ -299,30 +360,30 @@ export function PreviewStage({ controller, state }: Props) {
             <div className="stage-empty">
               <div>
                 <strong>음악이 빛이 되는 순간</strong>
-                왼쪽 Media 패널에 음원을 놓으면
-                <br />
-                실제 피크·스펙트럼으로 장면이 살아납니다.
+                {mode === 'mobile' ? 'Media에서 음원을 넣거나 샘플로 바로 시작하세요.' : '왼쪽 Media 패널에 음원을 놓거나 샘플 프로젝트로 시작하세요.'}
+                <SampleProjectButton controller={controller} state={state} variant="cta" className="stage-cta" />
               </div>
             </div>
           )}
         </div>
       </div>
 
+      {/* One status line. Resolution/fps, the current clip and the scene counts
+          each appear here once — the transport owns the timecode and the
+          inspector owns the layer list, so nothing is repeated (WO-01). */}
       <div className="stage-info">
         <span>
           <b>
             {comp.width}×{comp.height}
-          </b>{' '}
-          · {state.project.fps}fps
+          </b>
+          <span className="dim"> · {state.project.fps}fps</span>
         </span>
-        <span>
-          {formatTimecode(time)} <b>/ {formatTime(total)}</b>
-        </span>
-        <span className="now">{active ? `${active.index + 1}/${controller.timeline().clips.length} · ${active.title}` : '—'}</span>
+        <span className="now">{active ? `${active.index + 1}/${controller.timeline().clips.length} · ${active.title}` : '음원 없음'}</span>
         <span className="badge template">{state.project.templateId ?? 'custom'}</span>
-        <span style={{ marginLeft: 'auto' }}>
-          레이어 <b>{state.project.layers.length}</b> · 마커 <b>{controller.timeline().markers.length}</b> · 키프레임{' '}
-          <b>{state.project.layers.reduce((sum, layer) => sum + Object.values(layer.animation ?? {}).reduce((n, frames) => n + (frames?.length ?? 0), 0), 0)}</b>
+        <span className="stage-info-counts">
+          레이어 <b>{state.project.layers.length}</b>
+          <span className="dim"> · </span>마커 <b>{controller.timeline().markers.length}</b>
+          <span className="dim"> · </span>키프레임 <b>{keyframeCount}</b>
         </span>
       </div>
     </section>

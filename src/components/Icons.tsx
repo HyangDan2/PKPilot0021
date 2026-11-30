@@ -58,6 +58,11 @@ export const Icons = {
   menu: ({ size, className }: IconProps) => svg(<><path d="M4 7h16M4 12h16M4 17h16" /></>, size, className),
   lock: ({ size, className }: IconProps) => svg(<><rect x="5" y="11" width="14" height="9" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></>, size, className),
   volume: ({ size, className }: IconProps) => svg(<><path d="M4 10v4h3l4 3.5v-11L7 10z" /><path d="M15 9a4 4 0 0 1 0 6" /></>, size, className),
+  sun: ({ size, className }: IconProps) => svg(<><circle cx="12" cy="12" r="4.1" /><path d="M12 2.6v2.2M12 19.2v2.2M2.6 12h2.2M19.2 12h2.2M5.4 5.4l1.6 1.6M17 17l1.6 1.6M18.6 5.4 17 7M7 17l-1.6 1.6" /></>, size, className),
+  moon: ({ size, className }: IconProps) => svg(<path d="M20 14.4A8.2 8.2 0 0 1 9.6 4a8.4 8.4 0 1 0 10.4 10.4z" />, size, className),
+  chevronDown: ({ size, className }: IconProps) => svg(<path d="m6 9.5 6 6 6-6" />, size, className),
+  chevronUp: ({ size, className }: IconProps) => svg(<path d="m6 14.5 6-6 6 6" />, size, className),
+  spark: ({ size, className }: IconProps) => svg(<><path d="M12 3.5 13.9 9 19.5 11 13.9 13 12 18.5 10.1 13 4.5 11 10.1 9z" fill="currentColor" stroke="none" /></>, size, className),
 };
 
 export type IconName = keyof typeof Icons;
