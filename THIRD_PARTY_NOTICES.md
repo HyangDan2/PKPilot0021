@@ -1,4 +1,4 @@
-# THIRD-PARTY NOTICES — LJÓMA v1.0.0-rc2
+# THIRD-PARTY NOTICES — LJÓMA v1.0.0
 
 LJÓMA bundles or depends on the software below. This file records what is used,
 under which licence, and what the distribution does **not** include.
