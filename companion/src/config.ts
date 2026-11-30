@@ -30,6 +30,23 @@ function envList(name: string, fallback: string[]): string[] {
   return raw.split(delimiter).map((entry) => entry.trim()).filter(Boolean);
 }
 
+/**
+ * A list of origins, split on commas or whitespace.
+ *
+ * `:` is the path separator here, so it cannot also separate entries: an origin
+ * is `http://host:port`, and splitting on `:` would cut every one of them in
+ * half. A trailing slash is dropped so `http://127.0.0.1:4177/` still matches
+ * the browser's `Origin` header, which never has one.
+ */
+function envOrigins(name: string, fallback: string[]): string[] {
+  const raw = process.env[name];
+  if (!raw) return fallback;
+  return raw
+    .split(/[\s,]+/)
+    .map((entry) => entry.trim().replace(/\/+$/, ''))
+    .filter(Boolean);
+}
+
 export function defaultTempDir(): string {
   return process.env.LJOMA_TEMP_DIR ?? join(process.cwd(), '.ljoma-tmp');
 }
@@ -47,7 +64,7 @@ export function defaultConfig(overrides: Partial<CompanionConfig> = {}): Compani
     host: process.env.LJOMA_HOST ?? '127.0.0.1',
     port: Number(process.env.LJOMA_PORT ?? 8765),
     token: process.env.LJOMA_TOKEN ?? '',
-    allowedOrigins: envList('LJOMA_ORIGINS', [
+    allowedOrigins: envOrigins('LJOMA_ORIGINS', [
       'http://127.0.0.1:5177',
       'http://localhost:5177',
       'http://127.0.0.1:4177',
