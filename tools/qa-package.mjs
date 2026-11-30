@@ -70,7 +70,7 @@ await cp(path.join(root, 'release', 'serve-studio.mjs'), path.join(stage, 'relea
 await cp(path.join(root, 'release', 'launchers'), path.join(stage, 'release', 'launchers'), { recursive: true });
 await chmodLaunchers(path.join(stage, 'release', 'launchers'));
 await mkdir(path.join(stage, 'docs'), { recursive: true });
-const docs = ['README.md', 'QUICKSTART.md', 'USER_GUIDE.md', 'RELEASE_NOTES.md', 'THIRD_PARTY_NOTICES.md', 'KNOWN_LIMITATIONS.md', 'docs/FFMPEG.md', 'docs/ARCHITECTURE.md', 'docs/UPSTREAM.md', 'docs/QA-PHASE-D.md', 'docs/QA-RC2.md', 'docs/CODEX_HANDOFF.md', 'docs/BACKLOG.md'];
+const docs = ['README.md', 'QUICKSTART.md', 'USER_GUIDE.md', 'RELEASE_NOTES.md', 'THIRD_PARTY_NOTICES.md', 'KNOWN_LIMITATIONS.md', 'docs/FFMPEG.md', 'docs/ARCHITECTURE.md', 'docs/UPSTREAM.md', 'docs/QA-PHASE-D.md', 'docs/QA-RC2.md', 'docs/QA-FINAL-CLOSURE.md', 'docs/VISUALIZER-V2.md', 'docs/CODEX_HANDOFF.md', 'docs/BACKLOG.md'];
 for (const doc of docs) {
   const from = path.join(root, doc);
   if (existsSync(from)) await cp(from, path.join(stage, 'docs', path.basename(doc)));

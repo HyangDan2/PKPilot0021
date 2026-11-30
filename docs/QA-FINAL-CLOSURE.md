@@ -97,8 +97,8 @@
 
 `tools/rc2/package-rc2.mjs --out /workspace/downloads/ljoma-final-closure-qa` 산출물:
 
-- `release/ljoma-1.0.0-rc2/` (Studio `dist/` + 컴패니언 + 문서 + 런처)
-- `release/ljoma-1.0.0-rc2.zip`
-- `release/ljoma-1.0.0-rc2/SHA256SUMS` — 전 파일 검증 완료(아래 최종 로그의 `verified` 수치)
+- `release/ljoma-1.0.0-rc2/` (Studio `dist/` + 컴패니언 + 문서 + 런처) — 126파일, `SHA256SUMS` **전 파일 검증 완료**
+- `release/ljoma-1.0.0-rc2.zip` — 15,706,019 B · SHA-256 `ba961c27ccca83bb76571a90c92bf488805953c905388d5bb660f4d30fe73f0d`
+- `release/ljoma-1.0.0-rc2.zip.sha256` — 같은 해시의 파일
 
-실행 방법은 패키지 안 `QUICKSTART.md` 를 따릅니다(압축 해제 → `companion/dist/companion.mjs serve` → `studio/index.html` 열기 또는 런처).
+실행 방법(패키지 안 `docs/QUICKSTART.md`): Node.js 20.10+ 와 FFmpeg 7.x 준비 → 압축 해제 → `node companion/dist/companion.mjs serve` → Studio `studio/index.html`을 로컬 서버로 열고(또는 `release/launchers/`의 `.command`/`.bat`) Export에서 컴패니언 연결.
