@@ -12,9 +12,16 @@ interface Props {
   onSave: () => void;
   onExport: () => void;
   onAbout: () => void;
+  /** Tablet only: the side panels live in drawers, these toggle them. */
+  panels?: {
+    leftOpen: boolean;
+    rightOpen: boolean;
+    onToggleLeft: () => void;
+    onToggleRight: () => void;
+  };
 }
 
-export function TopBar({ controller, state, busy, onOpen, onSave, onExport, onAbout }: Props) {
+export function TopBar({ controller, state, busy, onOpen, onSave, onExport, onAbout, panels }: Props) {
   const [name, setName] = useState(state.project.name);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
@@ -52,13 +59,13 @@ export function TopBar({ controller, state, busy, onOpen, onSave, onExport, onAb
         </button>
         {menuOpen && (
           <div className="menu-pop" role="menu">
-            <button className="menu-item" onClick={() => { setMenuOpen(false); controller.newProject(); }}>
+            <button className="menu-item" onClick={() => { setMenuOpen(false); controller.newProject(); }} data-testid="menu-new-project">
               <Icons.plus size={13} /> 새 프로젝트
             </button>
-            <button className="menu-item" onClick={() => { setMenuOpen(false); onOpen(); }}>
+            <button className="menu-item" onClick={() => { setMenuOpen(false); onOpen(); }} data-testid="menu-open-project">
               <Icons.folder size={13} /> 프로젝트 열기…
             </button>
-            <button className="menu-item" onClick={() => { setMenuOpen(false); onSave(); }}>
+            <button className="menu-item" onClick={() => { setMenuOpen(false); onSave(); }} data-testid="menu-save-project">
               <Icons.save size={13} /> 프로젝트 저장 (JSON)
             </button>
             <button
@@ -92,6 +99,31 @@ export function TopBar({ controller, state, busy, onOpen, onSave, onExport, onAb
           </div>
         )}
       </div>
+
+      {panels && (
+        <div className="tb-group tablet-panels">
+          <button
+            className={`btn ghost ${panels.leftOpen ? 'active' : ''}`}
+            onClick={panels.onToggleLeft}
+            aria-pressed={panels.leftOpen}
+            aria-controls="tablet-left-drawer"
+            title="Media · Playlist · Template 패널"
+            data-testid="tablet-toggle-left"
+          >
+            <Icons.music size={14} /> Media
+          </button>
+          <button
+            className={`btn ghost ${panels.rightOpen ? 'active' : ''}`}
+            onClick={panels.onToggleRight}
+            aria-pressed={panels.rightOpen}
+            aria-controls="tablet-right-drawer"
+            title="Inspector 패널"
+            data-testid="tablet-toggle-right"
+          >
+            <Icons.layers size={14} /> Inspector
+          </button>
+        </div>
+      )}
 
       <input
         className="project-name"

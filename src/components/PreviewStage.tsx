@@ -239,7 +239,7 @@ export function PreviewStage({ controller, state }: Props) {
             </button>
           ))}
         </div>
-        <div className="seg" role="group" aria-label="프레임 레이트">
+        <div className="seg hide-mobile" role="group" aria-label="프레임 레이트">
           {FRAME_RATES.map((fps) => (
             <button
               key={fps}
@@ -251,7 +251,7 @@ export function PreviewStage({ controller, state }: Props) {
             </button>
           ))}
         </div>
-        <span style={{ fontSize: 10, color: 'var(--muted)', letterSpacing: '0.08em' }}>FPS</span>
+        <span className="hide-mobile" style={{ fontSize: 10, color: 'var(--muted)', letterSpacing: '0.08em' }}>FPS</span>
         <div className="topbar-spacer" style={{ flex: 1 }} />
         <button className="btn icon" title="축소" onClick={() => setZoom((value) => Math.max(0.4, Number((value - 0.25).toFixed(2))))}>
           <Icons.zoomOut size={14} />
@@ -264,7 +264,7 @@ export function PreviewStage({ controller, state }: Props) {
           Fit
         </button>
         <button
-          className={`btn icon ${safeArea ? 'active' : ''}`}
+          className={`btn icon hide-mobile ${safeArea ? 'active' : ''}`}
           title="안전 영역 가이드"
           aria-pressed={safeArea}
           onClick={() => setSafeArea((value) => !value)}

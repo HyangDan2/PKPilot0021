@@ -318,6 +318,34 @@ export function LeftPanel({ controller, state }: Props) {
                     </span>
                   </span>
                   <span style={{ display: 'flex', gap: 2, alignItems: 'center' }}>
+                    <span className="clip-move touch-only">
+                      <button
+                        className="btn icon tiny"
+                        title="위로 이동"
+                        aria-label={`${track.title} 위로 이동`}
+                        disabled={index === 0}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          controller.moveTrack(track.id, index - 1);
+                        }}
+                        data-testid={`clip-move-up-${index}`}
+                      >
+                        <Icons.up size={13} />
+                      </button>
+                      <button
+                        className="btn icon tiny"
+                        title="아래로 이동"
+                        aria-label={`${track.title} 아래로 이동`}
+                        disabled={index === state.project.tracks.length - 1}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          controller.moveTrack(track.id, index + 1);
+                        }}
+                        data-testid={`clip-move-down-${index}`}
+                      >
+                        <Icons.down size={13} />
+                      </button>
+                    </span>
                     <span className="clip-index">{String(index + 1).padStart(2, '0')}</span>
                     <button
                       className="btn icon tiny"

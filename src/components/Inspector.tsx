@@ -46,11 +46,71 @@ import { Icons } from './Icons';
 interface Props {
   controller: StudioController;
   state: StudioState;
+  /**
+   * `style` is the mobile Style tab: only the visualizer settings of the chosen
+   * visualizer layer, with its own layer picker so the sheet is useful on a phone.
+   */
+  mode?: 'full' | 'style';
 }
 
 const FFT_SIZES = [512, 1024, 2048, 4096, 8192];
 
-export function Inspector({ controller, state }: Props) {
+export function Inspector({ controller, state, mode = 'full' }: Props) {
+  if (mode === 'style') return <StyleInspector controller={controller} state={state} />;
+  return <FullInspector controller={controller} state={state} />;
+}
+
+function StyleInspector({ controller, state }: { controller: StudioController; state: StudioState }) {
+  const visualizers = [...state.project.layers].sort((a, b) => b.z - a.z).filter((layer) => layer.type === 'visualizer');
+  const selected = visualizers.find((layer) => layer.id === state.selection[0]) ?? visualizers[0] ?? null;
+  const patch = (layer: Layer, next: Record<string, unknown>) => {
+    controller.updateLayer(layer.id, { data: { ...(layer.data as object), ...next } } as unknown as Partial<Layer>);
+  };
+
+  return (
+    <aside className="panel style-panel" aria-label="Visualizer 스타일">
+      <div className="panel-head">
+        <span className="panel-title">Visualizer Style</span>
+        <span className="pill">{selected ? (selected.data as VisualizerConfig).geometry ? 'V2' : 'Legacy' : '없음'}</span>
+      </div>
+      <div className="inspector-body">
+        <div className="section">
+          <div className="section-body">
+            {visualizers.length === 0 && (
+              <>
+                <div className="empty-note">비주얼라이저 레이어가 없습니다. 추가하면 음원 분석에 반응하는 스타일을 여기서 바꿀 수 있습니다.</div>
+                <button className="btn accent" onClick={() => controller.addLayer('visualizer')} data-testid="style-add-visualizer">
+                  <Icons.wand size={14} /> 비주얼라이저 레이어 추가
+                </button>
+              </>
+            )}
+            {visualizers.length > 0 && (
+              <label className="mini-field wide">
+                레이어
+                <select
+                  value={selected?.id ?? ''}
+                  data-testid="style-layer-select"
+                  onChange={(event) => controller.selectLayer(event.target.value)}
+                >
+                  {visualizers.map((layer) => (
+                    <option key={layer.id} value={layer.id}>
+                      {layer.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+          </div>
+        </div>
+        {selected ? (
+          <VisualizerProps layer={selected as Extract<Layer, { type: 'visualizer' }>} controller={controller} patch={patch} />
+        ) : null}
+      </div>
+    </aside>
+  );
+}
+
+function FullInspector({ controller, state }: { controller: StudioController; state: StudioState }) {
   const selected = state.project.layers.find((layer) => layer.id === state.selection[0]) ?? null;
   const timeline = controller.timeline();
   const comp = compOf(state.project.aspect);

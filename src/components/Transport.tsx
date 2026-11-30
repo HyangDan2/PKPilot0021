@@ -29,7 +29,7 @@ export function Transport({ controller, state }: Props) {
         {state.playing ? <Icons.pause size={15} /> : <Icons.play size={15} />}
       </button>
       <button
-        className="tp-btn"
+        className="tp-btn hide-mobile"
         onClick={() => {
           controller.pause();
           controller.seek(0);
@@ -51,12 +51,11 @@ export function Transport({ controller, state }: Props) {
         <span className="total">{formatTime(timeline.total)}</span>
       </span>
 
-      <span className="pill">{active ? `${active.index + 1}/${timeline.clips.length}` : `0/${timeline.clips.length}`}</span>
+      <span className="pill hide-mobile">{active ? `${active.index + 1}/${timeline.clips.length}` : `0/${timeline.clips.length}`}</span>
 
       <div className="vol">
         <button
-          className="tp-btn"
-          style={{ width: 24, height: 24 }}
+          className="tp-btn vol-btn"
           onClick={() => {
             const next = !muted;
             setMuted(next);
@@ -87,7 +86,7 @@ export function Transport({ controller, state }: Props) {
 
       <div className="spacer" />
 
-      <span style={{ fontSize: 11, color: 'var(--muted)' }}>
+      <span className="hide-mobile" style={{ fontSize: 11, color: 'var(--muted)' }}>
         {timeline.clips.length ? `${formatTime(timeline.total)}짜리 영상 · 곡 전환 ${Math.max(0, timeline.clips.length - 1)}회` : '음원 없음'}
       </span>
     </div>

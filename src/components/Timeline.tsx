@@ -6,16 +6,22 @@ import { keyframeTimes } from '../core/scene/animation';
 import { TRANSFORM_KEYS, TRANSFORM_LABEL, type Layer, type TransformKey } from '../core/scene/types';
 import type { StudioState } from '../core/project/store';
 import { useAudioTick, useEngineTime, usePersistentNumber } from '../hooks/useStudio';
+import { Icons } from './Icons';
 
 interface Props {
   controller: StudioController;
   state: StudioState;
+  /** Mobile/tablet: the dock can fold down to its header row. */
+  collapsed?: boolean;
+  onToggleCollapse?: () => void;
+  /** Touch layouts show explicit −/+ zoom buttons beside the zoom slider. */
+  showZoomButtons?: boolean;
 }
 
 const ROW_H = 32;
 const SNAP_KEY = 'ljoma.timeline.snap';
 
-export function Timeline({ controller, state }: Props) {
+export function Timeline({ controller, state, collapsed, onToggleCollapse, showZoomButtons }: Props) {
   const [pps, setPps] = usePersistentNumber('ljoma.timeline.pps', 22);
   const [snap, setSnap] = useState(() => {
     try {
@@ -191,8 +197,20 @@ export function Timeline({ controller, state }: Props) {
   };
 
   return (
-    <div className="timeline-shell" aria-label="타임라인">
+    <div className={`timeline-shell ${collapsed ? 'collapsed' : ''}`} aria-label="타임라인" data-testid="timeline-shell">
       <div className="timeline-head">
+        {onToggleCollapse && (
+          <button
+            className="btn icon tiny timeline-collapse"
+            onClick={onToggleCollapse}
+            aria-expanded={!collapsed}
+            aria-label={collapsed ? '타임라인 펼치기' : '타임라인 접기'}
+            title={collapsed ? '타임라인 펼치기' : '타임라인 접기'}
+            data-testid="timeline-collapse"
+          >
+            {collapsed ? <Icons.up size={15} /> : <Icons.down size={15} />}
+          </button>
+        )}
         <span className="panel-title">Timeline</span>
         <span className="pill">{formatTime(total)}</span>
         <span className="pill">{timeline.clips.length} clips</span>
@@ -206,24 +224,48 @@ export function Timeline({ controller, state }: Props) {
           ⌖ Snap {snap ? 'ON' : 'OFF'}
         </button>
         <div style={{ flex: 1 }} />
-        <span style={{ fontSize: 9.5, letterSpacing: '0.1em', color: 'var(--muted)' }}>ZOOM</span>
-        <input
-          type="range"
-          min={4}
-          max={120}
-          step={1}
-          value={pps}
-          onChange={(event) => setPps(Number(event.target.value))}
-          style={{ width: 128 }}
-          aria-label="타임라인 줌"
-        />
-        <span className="zoom-readout" style={{ minWidth: 52 }}>{Math.round(pps)}px/s</span>
-        <button className="btn tiny" onClick={fit}>
-          Fit
-        </button>
+        {/* display:contents on desktop keeps this cluster exactly where it was;
+            the tablet/mobile shells turn it into its own full-width row. */}
+        <div className="timeline-head-zoom">
+          <span className="zoom-label" style={{ fontSize: 9.5, letterSpacing: '0.1em', color: 'var(--muted)' }}>ZOOM</span>
+          {showZoomButtons && (
+            <button
+              className="btn icon tiny timeline-zoom"
+              onClick={() => setPps(Math.max(4, Math.round(pps / 1.5)))}
+              aria-label="타임라인 축소"
+              data-testid="timeline-zoom-out"
+            >
+              <Icons.zoomOut size={15} />
+            </button>
+          )}
+          <input
+            type="range"
+            min={4}
+            max={120}
+            step={1}
+            value={pps}
+            onChange={(event) => setPps(Number(event.target.value))}
+            aria-label="타임라인 줌"
+            data-testid="timeline-zoom"
+          />
+          {showZoomButtons && (
+            <button
+              className="btn icon tiny timeline-zoom"
+              onClick={() => setPps(Math.min(120, Math.round(pps * 1.5)))}
+              aria-label="타임라인 확대"
+              data-testid="timeline-zoom-in"
+            >
+              <Icons.zoomIn size={15} />
+            </button>
+          )}
+          <span className="zoom-readout" style={{ minWidth: 52 }}>{Math.round(pps)}px/s</span>
+          <button className="btn tiny" onClick={fit} data-testid="timeline-fit">
+            Fit
+          </button>
+        </div>
       </div>
 
-      <div className="timeline-scroll" ref={scrollRef}>
+      <div className="timeline-scroll" ref={scrollRef} data-testid="timeline-scroll">
         <div className="tl-inner" style={{ width: 108 + width }}>
           <div className="tl-gutter">
             <div className="gutter-ruler">TIME</div>

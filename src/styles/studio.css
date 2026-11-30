@@ -1434,6 +1434,11 @@ input[type='color'] {
   font-size: 11px;
 }
 
+.vol-btn {
+  width: 24px;
+  height: 24px;
+}
+
 .transport .spacer {
   flex: 1;
 }
@@ -2209,5 +2214,799 @@ input[type='color'] {
 @media (max-width: 620px) {
   .about-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+/* ══════════════════════════════════════════════════════════════════════════
+   WO-01..WO-04 — Responsive layout, tablet drawers and the mobile shell.
+
+   Everything here is scoped to the tablet/mobile shells (or to utility classes
+   the desktop DOM never uses), so the shipped >=1200px editor keeps its exact
+   three-panel geometry.
+   ══════════════════════════════════════════════════════════════════════════ */
+
+html,
+body {
+  max-width: 100%;
+  overflow-x: hidden;
+  -webkit-text-size-adjust: 100%;
+}
+
+.app-shell {
+  height: 100%;
+  min-width: 0;
+  max-width: 100vw;
+  overflow: hidden;
+}
+
+/* Touch-only affordances (e.g. playlist reorder buttons) stay out of the
+   desktop layout; they appear wherever the pointer is coarse or the window is
+   tablet-sized and below. */
+.touch-only {
+  display: none;
+}
+
+@media (hover: none), (max-width: 1199px) {
+  .touch-only {
+    display: inline-flex;
+    gap: 2px;
+  }
+}
+
+/* Folded timeline (mobile + tablet) */
+.timeline-shell.collapsed {
+  height: 44px !important;
+  min-height: 44px !important;
+}
+
+.timeline-shell.collapsed .timeline-scroll {
+  display: none;
+}
+
+.timeline-collapse {
+  border: 1px solid var(--line);
+}
+
+.timeline-head-zoom {
+  display: contents;
+}
+
+.timeline-head-zoom input[type='range'] {
+  width: 128px;
+}
+
+.tablet-app .timeline-head-zoom input[type='range'] {
+  width: 96px;
+}
+
+.m-app .timeline-head-zoom input[type='range'] {
+  width: auto;
+  flex: 1 1 80px;
+  min-width: 64px;
+}
+
+.m-app .timeline-head-zoom,
+.tablet-app .timeline-head-zoom {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  justify-content: flex-end;
+}
+
+.tablet-app .timeline-head-zoom {
+  width: auto;
+  margin-left: 0;
+}
+
+.timeline-shell.collapsed .timeline-head-zoom {
+  display: none;
+}
+
+/* ── Tablet: collapsible side panels ──────────────────────────────────── */
+
+.tablet-app {
+  grid-template-rows: 52px minmax(0, 1fr) auto;
+}
+
+.tablet-workspace {
+  position: relative;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.tablet-panels {
+  border-left: none;
+}
+
+.tablet-drawer {
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  width: min(340px, 86vw);
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transition: transform 0.18s ease, opacity 0.18s ease;
+}
+
+.tablet-drawer.left {
+  left: 8px;
+  transform: translateX(-104%);
+}
+
+.tablet-drawer.right {
+  right: 8px;
+  transform: translateX(104%);
+}
+
+.tablet-drawer.open {
+  visibility: visible;
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateX(0);
+}
+
+.drawer-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 8px 8px 12px;
+  border-bottom: 1px solid var(--line-soft);
+  flex-shrink: 0;
+}
+
+.drawer-head .btn {
+  margin-left: auto;
+}
+
+.drawer-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.drawer-body .panel {
+  flex: 1;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+}
+
+.drawer-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 25;
+  border: none;
+  border-radius: 0;
+  background: rgba(4, 6, 14, 0.55);
+  backdrop-filter: blur(2px);
+}
+
+.tablet-app .timeline-shell {
+  height: min(var(--timeline-h, 260px), 42vh);
+}
+
+/* ── Mobile shell ─────────────────────────────────────────────────────── */
+
+.m-app {
+  display: grid;
+  width: 100%;
+  max-width: 100vw;
+  min-width: 0;
+  overflow: hidden;
+  height: 100vh;
+  height: 100dvh;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  padding-top: env(safe-area-inset-top);
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+  background:
+    radial-gradient(720px 420px at 12% -10%, rgba(143, 123, 255, 0.12), transparent 62%),
+    radial-gradient(560px 320px at 96% 0%, rgba(63, 230, 208, 0.07), transparent 60%),
+    var(--bg);
+}
+
+.m-topbar {
+  position: relative;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--line);
+  background: rgba(10, 13, 24, 0.9);
+  backdrop-filter: blur(8px);
+}
+
+.m-topbar .m-brand {
+  border-right: none;
+  padding-right: 0;
+  min-width: 0;
+}
+
+.m-topbar .brand-name {
+  font-size: 15px;
+  letter-spacing: 0.12em;
+}
+
+.m-hamburger {
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--line);
+  background: var(--panel-2);
+  flex-shrink: 0;
+}
+
+.m-export {
+  height: 40px;
+  padding: 0 14px;
+  flex-shrink: 0;
+}
+
+.m-main {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  padding: 6px 6px 0;
+  gap: 6px;
+}
+
+.m-main .stage {
+  flex: 1 1 auto;
+  min-height: 96px;
+}
+
+.m-main .stage-toolbar {
+  padding: 4px 6px;
+  gap: 6px;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.m-main .stage-toolbar::-webkit-scrollbar {
+  display: none;
+}
+
+.m-main .stage-toolbar .topbar-spacer {
+  flex: 0 0 4px;
+}
+
+.m-main .stage-body {
+  padding: 6px;
+}
+
+.m-main .stage-info {
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.m-main .stage-info::-webkit-scrollbar {
+  display: none;
+}
+
+.m-main .transport {
+  padding: 6px;
+  gap: 6px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: rgba(9, 12, 22, 0.92);
+  flex-wrap: wrap;
+  row-gap: 6px;
+}
+
+.m-main .transport .timecode {
+  min-width: 0;
+  font-size: 11px;
+}
+
+.m-main .transport .vol {
+  width: auto;
+  flex: 1 1 120px;
+  min-width: 96px;
+}
+
+.m-timeline {
+  flex-shrink: 0;
+  min-width: 0;
+}
+
+.m-timeline .timeline-shell {
+  height: min(46dvh, 340px);
+  min-height: 0;
+  max-height: none;
+  border: 1px solid var(--line);
+  border-top: 1px solid var(--line);
+  border-radius: 9px;
+  overflow: hidden;
+}
+
+.m-timeline.collapsed .timeline-shell {
+  height: 44px;
+  min-height: 44px;
+}
+
+.m-app .timeline-head {
+  flex-wrap: wrap;
+  row-gap: 4px;
+  gap: 6px;
+  padding: 4px 8px;
+}
+
+.m-app .timeline-head .pill {
+  display: none;
+}
+
+.m-app .timeline-head .zoom-label {
+  display: none;
+}
+
+.m-app .tl-gutter {
+  flex-basis: 86px;
+  width: 86px;
+}
+
+/* Bottom navigation */
+.m-nav {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  padding: 5px 8px calc(5px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line);
+  background: rgba(9, 12, 22, 0.97);
+}
+
+.m-nav-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-height: 52px;
+  border-radius: 10px;
+  color: var(--muted);
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  touch-action: manipulation;
+}
+
+.m-nav-btn:active {
+  background: var(--panel-2);
+}
+
+.m-nav-btn.active {
+  color: #d5cfff;
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px rgba(143, 123, 255, 0.3);
+}
+
+/* ── Bottom sheets ────────────────────────────────────────────────────── */
+
+.sheet-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 110;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.sheet-backdrop {
+  position: absolute;
+  inset: 0;
+  border: none;
+  border-radius: 0;
+  background: rgba(4, 6, 14, 0.62);
+  backdrop-filter: blur(3px);
+}
+
+.sheet {
+  position: relative;
+  width: 100%;
+  max-width: 720px;
+  max-height: 92dvh;
+  display: flex;
+  flex-direction: column;
+  background: linear-gradient(180deg, #101527, #0a0e1b);
+  border: 1px solid var(--line);
+  border-bottom: none;
+  border-radius: 16px 16px 0 0;
+  box-shadow: 0 -24px 60px rgba(0, 0, 0, 0.6);
+  padding-bottom: env(safe-area-inset-bottom);
+  transition: transform 0.16s ease;
+  min-width: 0;
+}
+
+.sheet.dragging {
+  transition: none;
+}
+
+.sheet-half {
+  height: 56dvh;
+}
+
+.sheet-tall {
+  height: 86dvh;
+}
+
+.sheet-full {
+  height: 94dvh;
+}
+
+.sheet-head {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 16px 10px 8px 14px;
+  border-bottom: 1px solid var(--line-soft);
+  flex-shrink: 0;
+  touch-action: none;
+  cursor: grab;
+}
+
+.sheet-grip {
+  position: absolute;
+  top: 6px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 42px;
+  height: 4px;
+  border-radius: 99px;
+  background: #2c3555;
+}
+
+.sheet-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.sheet-title b {
+  font-size: 13px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text);
+}
+
+.sheet-actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sheet-body {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.sheet-body > .panel {
+  flex: 1;
+  min-height: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+}
+
+.sheet-form {
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow-y: auto;
+}
+
+.sheet-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sheet-menu .menu-item {
+  min-height: 46px;
+  font-size: 13px;
+  width: 100%;
+}
+
+/* The layer row has seven cells (dot, name, keyframe badge, eye, lock, up,
+   down); the desktop grid declares five and lets two wrap. Inside the tablet
+   drawer and the phone sheets that wrapped row doubles every row's height, so
+   they get the seven-column form and finger-sized buttons instead. */
+@media (max-width: 1199px) {
+  .sheet-body .layer-row,
+  .tablet-drawer .layer-row {
+    grid-template-columns: 8px minmax(0, 1fr) auto auto auto auto auto;
+    gap: 4px;
+    min-height: 48px;
+  }
+
+  .sheet-body .layer-row .eye,
+  .tablet-drawer .layer-row .eye {
+    width: 42px;
+    height: 42px;
+  }
+}
+
+/* ── Touch sizing and safe areas ──────────────────────────────────────── */
+
+@media (max-width: 767px) {
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+    min-height: 38px;
+  }
+
+  .btn {
+    min-height: 40px;
+  }
+
+  .btn.icon {
+    width: 44px;
+    height: 44px;
+  }
+
+  .btn.tiny {
+    min-height: 34px;
+  }
+
+  .seg button {
+    height: 34px;
+    padding: 0 10px;
+  }
+
+  .tab {
+    min-height: 44px;
+  }
+
+  .eye {
+    width: 34px;
+    height: 34px;
+  }
+
+  .layer-row {
+    min-height: 44px;
+    gap: 4px;
+  }
+
+  .media-row {
+    min-height: 56px;
+  }
+
+  .clip-row {
+    min-height: 48px;
+  }
+
+  .tp-btn {
+    width: 44px;
+    height: 44px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    flex: 0 0 auto;
+  }
+
+  .tp-btn.play {
+    width: 52px;
+    height: 44px;
+  }
+
+  .vol-btn {
+    width: 44px;
+    height: 44px;
+  }
+
+  input[type='range'] {
+    height: 30px;
+  }
+
+  .switch input {
+    width: 42px;
+    height: 24px;
+  }
+
+  .m-main .hide-mobile,
+  .hide-mobile {
+    display: none !important;
+  }
+
+  /* The canvas is the drag surface: a finger moving on it must move the layer,
+     not scroll the page. */
+  .canvas-wrap canvas.overlay {
+    touch-action: none;
+  }
+
+  .clip-block,
+  .clip-trim,
+  .kf-diamond,
+  .ruler {
+    touch-action: none;
+  }
+
+  .modal-backdrop {
+    padding: 0;
+    align-items: flex-end;
+  }
+
+  .export-dialog {
+    width: 100vw;
+    max-width: 100vw;
+    height: 100dvh;
+    max-height: 100dvh;
+    border-radius: 0;
+    border: none;
+  }
+
+  .export-head {
+    padding: calc(12px + env(safe-area-inset-top)) 14px 10px;
+  }
+
+  .export-body {
+    grid-template-columns: minmax(0, 1fr);
+    display: block;
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+  }
+
+  .export-pane,
+  .export-side {
+    max-height: none;
+    overflow: visible;
+  }
+
+  .export-side {
+    border-left: none;
+    border-top: 1px solid var(--line-soft);
+  }
+
+  .toasts {
+    left: 12px;
+    right: 12px;
+    bottom: calc(env(safe-area-inset-bottom) + 132px);
+    max-width: none;
+  }
+
+  .about-dialog {
+    width: 100vw;
+    max-width: 100vw;
+    max-height: 100dvh;
+    border-radius: 16px 16px 0 0;
+    overflow-y: auto;
+  }
+}
+
+/* Tablet/mobile: the snackbar sits in the stage's letterbox band under the
+   toolbar, so it never covers the transport, the dock or the tab bar. */
+@media (max-width: 1199px) {
+  .toasts {
+    top: calc(env(safe-area-inset-top) + 112px);
+    bottom: auto;
+    left: auto;
+    right: 10px;
+    max-width: min(340px, calc(100vw - 20px));
+  }
+}
+
+@media (max-width: 767px) {
+  .toasts {
+    top: calc(env(safe-area-inset-top) + 108px);
+    left: 10px;
+    right: 10px;
+    max-width: none;
+  }
+
+  .toast {
+    padding: 6px 10px;
+    font-size: 11px;
+  }
+}
+
+/* 320px phones: drop the track-skip pair so playback and the timecode stay on
+   one row and the preview keeps its height. */
+@media (max-width: 359px) {
+  .m-main .transport .tp-btn[data-testid='track-prev'],
+  .m-main .transport .tp-btn[data-testid='track-next'] {
+    display: none;
+  }
+}
+
+/* Mobile export guidance */
+.mobile-export-notice {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  margin-bottom: 16px;
+  border: 1px solid rgba(255, 207, 107, 0.4);
+  border-left: 3px solid var(--warn);
+  border-radius: 10px;
+  background: rgba(255, 207, 107, 0.07);
+}
+
+.mobile-export-notice b {
+  color: var(--warn);
+  font-size: 12.5px;
+}
+
+.mobile-export-notice p {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--text-dim);
+}
+
+.mobile-export-notice .field-row {
+  flex-wrap: wrap;
+}
+
+/* Short/landscape phones: keep the preview visible instead of letting the
+   toolbar, transport and dock eat the whole column. */
+@media (max-width: 767px) and (orientation: landscape) {
+  .m-topbar {
+    padding: 2px 8px;
+  }
+
+  /* A phone on its side has no vertical room for the stage toolbar: the
+     preview, playback and timeline stay, the ratio/zoom strip folds away. */
+  .m-main .stage-toolbar {
+    display: none;
+  }
+
+  .m-main .vol-btn {
+    width: 40px;
+    height: 36px;
+  }
+
+  .m-hamburger,
+  .m-export {
+    height: 36px;
+  }
+
+  .m-main {
+    padding: 4px 6px 0;
+    gap: 4px;
+  }
+
+  .m-main .stage-info {
+    display: none;
+  }
+
+  .m-main .transport .vol {
+    display: none;
+  }
+
+  .m-nav {
+    padding: 2px 6px calc(2px + env(safe-area-inset-bottom));
+  }
+
+  .m-nav-btn {
+    min-height: 40px;
+    flex-direction: row;
+    gap: 6px;
+  }
+
+  .m-timeline .timeline-shell {
+    height: 34dvh;
   }
 }

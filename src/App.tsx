@@ -8,7 +8,10 @@ import { Timeline } from './components/Timeline';
 import { Transport } from './components/Transport';
 import { ExportDialog } from './components/ExportDialog';
 import { AboutDialog } from './components/AboutDialog';
+import { MobileStudio } from './components/mobile/MobileStudio';
+import { TabletStudio } from './components/mobile/TabletStudio';
 import { useBusy, useMessages, usePersistentNumber, useStudio } from './hooks/useStudio';
+import { useLayoutMode } from './hooks/useLayoutMode';
 import { buildTimeline } from './core/audio/timeline';
 import { moveTransform } from './core/scene/geometry';
 import { compOf } from './core/scene/defaults';
@@ -18,6 +21,7 @@ export function App() {
   const state = useStudio(controller);
   const busy = useBusy(controller);
   const messages = useMessages(controller);
+  const layout = useLayoutMode();
   const [leftW, setLeftW] = usePersistentNumber('ljoma.layout.left', 288);
   const [rightW, setRightW] = usePersistentNumber('ljoma.layout.right', 318);
   const [timelineH, setTimelineH] = usePersistentNumber('ljoma.layout.timeline', 286);
@@ -207,39 +211,68 @@ export function App() {
   }, [controller, save, state.project.layers, state.selection]);
 
   const timeline = buildTimeline(state.project.tracks);
+  const layoutProps = {
+    controller,
+    state,
+    busy,
+    onOpen: () => openInput.current?.click(),
+    onSave: save,
+    onExport: () => setExportOpen(true),
+    onAbout: () => setAboutOpen(true),
+  };
 
   return (
-    <div className="app" style={{ ['--left-w' as string]: `${leftW}px`, ['--right-w' as string]: `${rightW}px`, ['--timeline-h' as string]: `${timelineH}px` }}>
-      <TopBar controller={controller} state={state} busy={busy} onOpen={() => openInput.current?.click()} onSave={save} onExport={() => setExportOpen(true)} onAbout={() => setAboutOpen(true)} />
+    <div className="app-shell" style={{ ['--timeline-h' as string]: `${timelineH}px` }}>
+      {layout === 'desktop' ? (
+        <div
+          className="app"
+          data-layout="desktop"
+          style={{ ['--left-w' as string]: `${leftW}px`, ['--right-w' as string]: `${rightW}px`, ['--timeline-h' as string]: `${timelineH}px` }}
+        >
+          <TopBar
+            controller={controller}
+            state={state}
+            busy={busy}
+            onOpen={() => openInput.current?.click()}
+            onSave={save}
+            onExport={() => setExportOpen(true)}
+            onAbout={() => setAboutOpen(true)}
+          />
 
-      <div className="workspace">
-        <LeftPanel controller={controller} state={state} />
-        <Splitter
-          value={leftW}
-          min={220}
-          max={460}
-          onChange={setLeftW}
-          onReset={() => setLeftW(288)}
-          label="왼쪽 패널 크기 조절"
-        />
-        <PreviewStage controller={controller} state={state} />
-        <Splitter
-          value={rightW}
-          min={260}
-          max={460}
-          invert
-          onChange={setRightW}
-          onReset={() => setRightW(318)}
-          label="오른쪽 패널 크기 조절"
-        />
-        <Inspector controller={controller} state={state} />
-      </div>
+          <div className="workspace">
+            <LeftPanel controller={controller} state={state} />
+            <Splitter
+              value={leftW}
+              min={220}
+              max={460}
+              onChange={setLeftW}
+              onReset={() => setLeftW(288)}
+              label="왼쪽 패널 크기 조절"
+            />
+            <PreviewStage controller={controller} state={state} />
+            <Splitter
+              value={rightW}
+              min={260}
+              max={460}
+              invert
+              onChange={setRightW}
+              onReset={() => setRightW(318)}
+              label="오른쪽 패널 크기 조절"
+            />
+            <Inspector controller={controller} state={state} />
+          </div>
 
-      <div className="bottom-dock">
-        <TimelineSplitter value={timelineH} onChange={setTimelineH} />
-        <Timeline controller={controller} state={state} />
-        <Transport controller={controller} state={state} />
-      </div>
+          <div className="bottom-dock">
+            <TimelineSplitter value={timelineH} onChange={setTimelineH} />
+            <Timeline controller={controller} state={state} />
+            <Transport controller={controller} state={state} />
+          </div>
+        </div>
+      ) : layout === 'tablet' ? (
+        <TabletStudio {...layoutProps} />
+      ) : (
+        <MobileStudio {...layoutProps} />
+      )}
 
       <div className="toasts">
         {messages
@@ -281,6 +314,8 @@ export function App() {
         <ExportDialog
           project={state.project}
           duration={timeline.total}
+          mobile={layout !== 'desktop'}
+          onSaveProject={save}
           onClose={() => setExportOpen(false)}
           onRendered={(job) => {
             if (job.state === 'completed') controller.message('info', `렌더 완료: ${job.outputPath ?? job.fileName}`);

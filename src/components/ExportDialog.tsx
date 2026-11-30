@@ -16,6 +16,10 @@ interface Props {
   onClose: () => void;
   /** Called when a render finishes, so the Studio can offer the file. */
   onRendered?: (job: CompanionJob) => void;
+  /** Phone/tablet shell: MP4 needs a local Companion, so say so plainly. */
+  mobile?: boolean;
+  /** Saves the project JSON from inside the dialog (mobile alternative to MP4). */
+  onSaveProject?: () => void;
 }
 
 interface PresetSpec {
@@ -95,7 +99,7 @@ function formatClock(seconds: number): string {
  * companion's own listing; the companion answers with what it can actually see
  * (missing files, allowed roots) before anything renders.
  */
-export function ExportDialog({ project, duration, onClose, onRendered }: Props) {
+export function ExportDialog({ project, duration, onClose, onRendered, mobile, onSaveProject }: Props) {
   const [client] = useState(() => new CompanionClient(defaultCompanionUrl()));
   const [url, setUrl] = useState(defaultCompanionUrl());
   const [capabilities, setCapabilities] = useState<CompanionCapabilities | null>(null);
@@ -337,6 +341,25 @@ export function ExportDialog({ project, duration, onClose, onRendered }: Props) 
 
         <div className="export-body">
           <section className="export-pane">
+            {mobile && connection !== 'connected' && (
+              <div className="mobile-export-notice" role="note" data-testid="mobile-export-notice">
+                <b>이 기기에서는 MP4를 바로 만들 수 없습니다</b>
+                <p>
+                  실제 MP4 렌더링은 이 컴퓨터에서 도는 <strong>Rendering Companion + FFmpeg</strong>가 담당합니다. 모바일 브라우저만으로는
+                  MP4를 만들 수 없습니다. 지금 작업은 <strong>프로젝트 저장(JSON)</strong>으로 보관해 두고, Companion이 연결된
+                  데스크톱에서 이어서 내보내세요.
+                </p>
+                <div className="field-row">
+                  {onSaveProject && (
+                    <button className="btn accent" onClick={onSaveProject} data-testid="mobile-export-save-project">
+                      <Icons.save size={14} /> 프로젝트 저장 (JSON)
+                    </button>
+                  )}
+                  <span className="muted">데스크톱에서 <code>npm run companion</code> 실행 → 이 화면에서 연결</span>
+                </div>
+              </div>
+            )}
+
             <div className="export-section">
               <h3>렌더링 컴패니언</h3>
               <div className="field-row">
