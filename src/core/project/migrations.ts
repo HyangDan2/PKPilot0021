@@ -20,6 +20,7 @@ import {
 } from '../scene/defaults';
 import type { BackgroundData, EffectsConfig, Layer, MediaFit, VisualizerConfig } from '../scene/types';
 import { MEDIA_FITS } from '../scene/types';
+import { isSpectrumMap } from '../visualizer/v2/mapping';
 import {
   clampDirection,
   clampGeometry,
@@ -85,7 +86,12 @@ export function repairVisualizer(raw: unknown): VisualizerConfig {
   const data = { ...DEFAULT_VISUALIZER, ...(isDict(raw) ? raw : {}) } as VisualizerConfig;
   const geometry = clampGeometry(data.geometry);
   if (!geometry) {
-    const { geometry: _geometry, renderStyle: _renderStyle, ...rest } = data;
+    const {
+      geometry: _geometry,
+      renderStyle: _renderStyle,
+      spectrumMap: _spectrumMap,
+      ...rest
+    } = data;
     return rest as VisualizerConfig;
   }
   const hex = (value: unknown, fallback: string) => (typeof value === 'string' && /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(value) ? value : fallback);
@@ -110,6 +116,8 @@ export function repairVisualizer(raw: unknown): VisualizerConfig {
     lineThickness: clampNumber(data.lineThickness, 0.02, 1, 0.35),
     layerCount: Math.round(clampNumber(data.layerCount, 1, 4, 2)),
     smoothness: clampNumber(data.smoothness, 0, 1, 0.45),
+    // Absent stays absent: the layout then follows the geometry (WO-06).
+    spectrumMap: isSpectrumMap(data.spectrumMap) ? data.spectrumMap : undefined,
     gradientStops: stops.length >= 2 ? stops : undefined,
   };
 }

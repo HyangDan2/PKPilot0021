@@ -17,6 +17,8 @@ import type { VisualizerFrame } from '../frame';
 import { appendSmoothLoop, roundedRect, smoothClosedPath, smoothPath } from '../path';
 import { colorMode2, haloColorFor, paintForV2, solidColor, type Paint } from './color';
 import { modulateBars, motionProfile, shapeShift } from './motion';
+import { mapSpectrum, resolveSpectrumMap, type VisualizerSpectrumMapId } from './mapping';
+import { unitReach } from './reach';
 import {
   clampDirection,
   clampGeometry,
@@ -56,7 +58,16 @@ const clamp01 = (value: number) => clamp(value, 0, 1);
 const TAU = Math.PI * 2;
 
 /** Ring styles that belong to the V2.1 reference designs (true-circle rings). */
-const PREMIUM_RING_STYLES: VisualizerRenderStyleId[] = ['fine-bar', 'spike', 'thin-wave'];
+export const PREMIUM_RING_STYLES: VisualizerRenderStyleId[] = ['fine-bar', 'spike', 'thin-wave'];
+
+/**
+ * True when this geometry + style pair draws a true circle instead of a ring
+ * that follows the layer box. Circular keeps the premium ring styles on a
+ * circle whatever the box, which is why PURE / NOVA stay round on a wide layer.
+ */
+export function isTrueCircleRing(geometry: VisualizerGeometryId, style: VisualizerRenderStyleId): boolean {
+  return geometry === 'circular' && PREMIUM_RING_STYLES.includes(style);
+}
 
 export function v2Settings(config: VisualizerConfig): V2Settings {
   const geometry = clampGeometry(config.geometry) ?? 'linear';
@@ -218,7 +229,7 @@ function drawRow(
     const top: Array<[number, number]> = [];
     const bottomEdge: Array<[number, number]> = [];
     for (let i = 0; i < count; i += 1) {
-      const value = Math.min(1, clamp(values[i], 0, 1.3));
+      const value = unitReach(clamp(values[i], 0, 1.3));
       const x = rect.x + i * step;
       const height = value * (mirrored ? span / 2 : span);
       if (mirrored) {
@@ -247,7 +258,7 @@ function drawRow(
     ctx.lineCap = 'round';
     ctx.lineWidth = Math.max(1, slot * s.lineThickness);
     for (let i = 0; i < count; i += 1) {
-      const value = Math.min(1, clamp(values[i], 0, 1.3));
+      const value = unitReach(clamp(values[i], 0, 1.3));
       const x = xAt(i) + unitW / 2;
       const length = value * (mirrored ? span / 2 : span);
       ctx.beginPath();
@@ -271,10 +282,11 @@ function drawRow(
 
   if (s.style === 'dot') {
     for (let i = 0; i < count; i += 1) {
-      const value = Math.min(1, clamp(values[i], 0, 1.3));
+      const energy = clamp(values[i], 0, 1.3);
+      const value = unitReach(energy);
       const x = xAt(i) + unitW / 2;
       const length = value * (mirrored ? span / 2 : span);
-      const radius = Math.max(1, unitW * (0.34 + value * 0.55));
+      const radius = Math.max(1, unitW * (0.34 + energy * 0.55));
       ctx.beginPath();
       if (mirrored) {
         ctx.arc(x, center - length, radius, 0, TAU);
@@ -298,7 +310,7 @@ function drawRow(
     const cellH = (mirrored ? span / 2 : span) / cells - cellGap;
     const alpha = ctx.globalAlpha;
     for (let i = 0; i < count; i += 1) {
-      const value = Math.min(1, clamp(values[i], 0, 1.3));
+      const value = unitReach(clamp(values[i], 0, 1.3));
       const x = xAt(i);
       const lit = Math.round(clamp01(value) * cells);
       for (let cell = 0; cell < cells; cell += 1) {
@@ -335,7 +347,7 @@ function drawRow(
       ctx.fill();
     };
     for (let i = 0; i < count; i += 1) {
-      const value = Math.min(1, clamp(values[i], 0, 1.3));
+      const value = unitReach(clamp(values[i], 0, 1.3));
       const x = xAt(i) + unitW / 2;
       // A small always-on base keeps the row legible in quiet passages, which
       // is the restrained look the reference asks for (PURE).
@@ -356,8 +368,10 @@ function drawRow(
 
   // bar / rounded-bar
   for (let i = 0; i < count; i += 1) {
-    // The box is the limit: an overshoot may look springier, never spill out.
-    const value = Math.min(1, clamp(values[i], 0, 1.3));
+    // WO-07 — the box is not a lid: a peak may stand a little past it (reach.ts)
+    // so the loudest hit is drawn instead of being flattened at the edge. The
+    // selection bounds cover that protrusion.
+    const value = unitReach(clamp(values[i], 0, 1.3));
     const x = xAt(i);
     const length = value * (mirrored ? span / 2 : span);
     const radius = s.cornerRadius * unitW * 0.5;
@@ -413,7 +427,7 @@ function drawRing(
     const inner: Array<[number, number]> = [];
     for (let i = 0; i < count; i += 1) {
       const unit = units[i];
-      const value = clamp(values[i], 0, 1.3);
+      const value = unitReach(clamp(values[i], 0, 1.3));
       const outAmount = direction === 'inward' ? 0 : value * unit.outLen * (direction === 'both' ? 0.62 : 1);
       const inAmount = direction === 'outward' ? 0 : value * unit.inLen * (direction === 'both' ? 0.62 : 1);
       outer.push([unit.x + unit.nx * outAmount, unit.y + unit.ny * outAmount]);
@@ -433,7 +447,7 @@ function drawRing(
     ctx.lineWidth = Math.max(1, halfWidth * 2 * Math.max(0.25, s.lineThickness * 2));
     for (let i = 0; i < count; i += 1) {
       const unit = units[i];
-      const value = Math.min(1, clamp(values[i], 0, 1.3));
+      const value = unitReach(clamp(values[i], 0, 1.3));
       const outLength = value * unit.outLen;
       const inLength = value * unit.inLen;
       ctx.beginPath();
@@ -455,7 +469,7 @@ function drawRing(
   if (s.style === 'dot') {
     for (let i = 0; i < count; i += 1) {
       const unit = units[i];
-      const value = Math.min(1, clamp(values[i], 0, 1.3));
+      const value = unitReach(clamp(values[i], 0, 1.3));
       const length = value * (direction === 'inward' ? unit.inLen : unit.outLen);
       const radius = Math.max(1, halfWidth * (0.55 + value * 0.7));
       const dx = direction === 'inward' ? -unit.nx : unit.nx;
@@ -473,8 +487,8 @@ function drawRing(
     const alpha = ctx.globalAlpha;
     for (let i = 0; i < count; i += 1) {
       const unit = units[i];
-      const value = clamp(values[i], 0, 1.3);
-      const length = value * (direction === 'inward' ? unit.inLen : unit.outLen);
+      const energy = clamp(values[i], 0, 1.3);
+      const length = unitReach(energy) * (direction === 'inward' ? unit.inLen : unit.outLen);
       const cells = clamp(Math.round(Math.max(3, length) / Math.max(4, halfWidth * 1.6)), 3, 14);
       const rotation = Math.atan2(unit.ny, unit.nx) + (direction === 'inward' ? Math.PI : 0);
       radialFrame(ctx, unit.x, unit.y, rotation, () => {
@@ -493,7 +507,7 @@ function drawRing(
     const radius = s.cornerRadius * halfWidth * 1.6;
     for (let i = 0; i < count; i += 1) {
       const unit = units[i];
-      const value = clamp(values[i], 0, 1.3);
+      const value = unitReach(clamp(values[i], 0, 1.3));
       const rotation = Math.atan2(unit.ny, unit.nx);
       radialFrame(ctx, unit.x, unit.y, rotation, () => {
         if (direction === 'outward') {
@@ -525,7 +539,7 @@ function drawRing(
     ctx.lineWidth = hair;
     for (let i = 0; i < count; i += 1) {
       const unit = units[i];
-      const value = Math.min(1, clamp(values[i], 0, 1.3));
+      const value = unitReach(clamp(values[i], 0, 1.3));
       const inward = direction === 'inward';
       const reach = inward ? unit.inLen : unit.outLen;
       const nx = inward ? -unit.nx : unit.nx;
@@ -625,7 +639,7 @@ function drawRing(
   // bar: a quad that follows the radial direction of its unit
   for (let i = 0; i < count; i += 1) {
     const unit = units[i];
-    const value = clamp(values[i], 0, 1.3);
+    const value = unitReach(clamp(values[i], 0, 1.3));
     const tipX = direction === 'inward' ? -unit.nx : unit.nx;
     const tipY = direction === 'inward' ? -unit.ny : unit.ny;
     const length = value * (direction === 'inward' ? unit.inLen : unit.outLen);
@@ -932,8 +946,12 @@ export function drawVisualizerV2(ctx: Ctx, frame: VisualizerFrame, config: Visua
   passes.push({ layer: 0, scale: 1, alpha: 1 });
   const strands = Math.round(clamp(config.layerCount ?? profile.layers, 1, 4));
 
+  // WO-06 — the analysed field is laid out on the shape by the layer's spectrum
+  // map. The map only reorders (or tiles) the same values, so every mode stays
+  // as reactive as the analysis itself, and the export reads the same table.
+  const spectrumMap: VisualizerSpectrumMapId = resolveSpectrumMap(geometry, config.spectrumMap);
   const valuesFor = (layer: number) =>
-    modulateBars(bars, frame, profile, { speed, intensity, layer, wrap });
+    mapSpectrum(modulateBars(bars, frame, profile, { speed, intensity, layer, wrap }), spectrumMap);
 
   const drawClock = (layer: number, extraRotation: number, passScale: number) => {
     const values = valuesFor(layer);

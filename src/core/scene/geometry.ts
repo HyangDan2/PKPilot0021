@@ -1,4 +1,5 @@
 import type { CompSize } from './defaults';
+import { frontToBack } from './order';
 import type { Layer, LayerTransform } from './types';
 
 export interface Point {
@@ -132,17 +133,19 @@ export function handleAt(
   return null;
 }
 
-/** Topmost layer under a point, skipping hidden/locked layers. */
+/**
+ * Topmost layer under a point, skipping hidden/locked layers.
+ *
+ * The order is the painter order reversed (see ./order), so hit-testing agrees
+ * with the picture: a background is always the last thing a click can land on.
+ */
 export function layerAt(
   layers: Layer[],
   comp: CompSize,
   point: Point,
   options: { includeLocked?: boolean } = {},
 ): Layer | null {
-  const ordered = layers
-    .map((layer, index) => ({ layer, index }))
-    .sort((a, b) => b.layer.z - a.layer.z || b.index - a.index);
-  for (const { layer } of ordered) {
+  for (const layer of frontToBack(layers)) {
     if (!layer.visible) continue;
     if (layer.locked && !options.includeLocked) continue;
     if (pointInLayer(layer, comp, point)) return layer;

@@ -15,6 +15,15 @@ import {
 } from '../core/scene/types';
 import type { StudioState } from '../core/project/store';
 import {
+  SPECTRUM_MAP_IDS,
+  SPECTRUM_MAP_LABELS,
+  SPECTRUM_MAP_NOTES,
+  defaultSpectrumMap,
+  isRingGeometry,
+  resolveSpectrumMap,
+  type VisualizerSpectrumMapId,
+} from '../core/visualizer/v2/mapping';
+import {
   BAR_DIRECTION_IDS,
   BAR_DIRECTION_LABELS,
   COLOR_MODE_IDS,
@@ -354,6 +363,8 @@ function FullInspector({ controller, state }: { controller: StudioController; st
                       <input
                         type="number"
                         step={0.5}
+                        disabled={selected.locked}
+                        title={selected.locked ? '잠금 해제하면 이동·크기를 바꿀 수 있습니다' : undefined}
                         value={Number(((selectedTransform ?? selected.transform)[key] * 100).toFixed(1))}
                         onChange={(event) => patchTransform(selected, { [key]: Number(event.target.value) / 100 })}
                       />
@@ -364,6 +375,8 @@ function FullInspector({ controller, state }: { controller: StudioController; st
                     <input
                       type="number"
                       step={1}
+                      disabled={selected.locked}
+                      title={selected.locked ? '잠금 해제하면 회전할 수 있습니다' : undefined}
                       value={Number((selectedTransform ?? selected.transform).rotation.toFixed(1))}
                       onChange={(event) => patchTransform(selected, { rotation: Number(event.target.value) })}
                     />
@@ -445,6 +458,9 @@ function VisualizerProps({
     set({ gradientStops: next });
   };
   const radial = geometry === 'circular' || geometry === 'elliptical';
+  // WO-06 — the layout the renderer will actually use: the stored value, or the
+  // geometry's default (balanced on a ring). Shown so the default is visible.
+  const spectrumMap = resolveSpectrumMap(geometry, data.spectrumMap);
   const showsUnits = style === 'bar' || style === 'rounded-bar' || style === 'block' || style === 'dot';
   const showsCorners = style === 'bar' || style === 'rounded-bar' || style === 'block';
   const showsStroke =
@@ -583,6 +599,25 @@ function VisualizerProps({
                     ))}
                   </select>
                 </label>
+                <label className="mini-field">
+                  Spectrum Map
+                  <select
+                    value={spectrumMap}
+                    data-testid="visualizer-spectrum-map"
+                    onChange={(event) => set({ spectrumMap: event.target.value as VisualizerSpectrumMapId })}
+                  >
+                    {SPECTRUM_MAP_IDS.map((id) => (
+                      <option key={id} value={id} title={SPECTRUM_MAP_NOTES[id]}>
+                        {SPECTRUM_MAP_LABELS[id]}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              <div className="tiny-note">
+                {isRingGeometry(geometry) && !data.spectrumMap
+                  ? `원형 기본값: ${SPECTRUM_MAP_LABELS[defaultSpectrumMap(geometry)]} — ${SPECTRUM_MAP_NOTES[defaultSpectrumMap(geometry)]}`
+                  : SPECTRUM_MAP_NOTES[spectrumMap]}
               </div>
               <label className="mini-field wide">
                 Color Mode
@@ -1077,6 +1112,22 @@ function BackgroundProps({
     <div className="section">
       <div className="section-head">Background</div>
       <div className="section-body">
+        {/* WO-08 — the background is fixed to the canvas by default: no selection,
+            no transform handles, Fill + Center. Unlock to move or scale it. */}
+        <label className="switch">
+          <span>캔버스 고정 (Fixed)</span>
+          <input
+            type="checkbox"
+            checked={layer.locked}
+            data-testid="bg-fixed"
+            onChange={(event) => controller.updateLayer(layer.id, { locked: event.target.checked })}
+          />
+        </label>
+        <div className="tiny-note">
+          {layer.locked
+            ? '캔버스 전체에 고정되어 선택·이동·크기 조절 핸들이 꺼져 있습니다. 잠금을 풀면 직접 옮기고 늘릴 수 있습니다.'
+            : '잠금이 풀렸습니다 — 캔버스에서 직접 옮기고 크기를 바꿀 수 있습니다.'}
+        </div>
         <div className="seg" style={{ alignSelf: 'flex-start' }}>
           <button className={data.kind === 'gradient' ? 'active' : ''} onClick={() => patch(layer, { kind: 'gradient' })}>
             Gradient
@@ -1114,15 +1165,16 @@ function BackgroundProps({
           <button
             className="btn ghost tiny"
             data-testid="bg-fill"
-            title="레이어를 캔버스 전체로 되돌리고 사진을 채우기"
+            title="캔버스 전체 채우기 · 위치를 가운데로 · 고정"
             onClick={() =>
               controller.updateLayer(layer.id, {
                 transform: { ...layer.transform, x: 0.5, y: 0.5, w: 1, h: 1, rotation: 0 },
+                locked: true,
                 data: { ...data, fit: 'cover', zoom: 1, offsetX: 0, offsetY: 0 } as BackgroundData,
               })
             }
           >
-            <Icons.fullscreen size={12} /> 캔버스 채우기
+            <Icons.fullscreen size={12} /> 캔버스 고정
           </button>
           <button
             className="btn ghost tiny"
@@ -1194,6 +1246,20 @@ function BackgroundVideoProps({
     <div className="section">
       <div className="section-head">Background Video</div>
       <div className="section-body">
+        <label className="switch">
+          <span>캔버스 고정 (Fixed)</span>
+          <input
+            type="checkbox"
+            checked={layer.locked}
+            data-testid="bgv-fixed"
+            onChange={(event) => controller.updateLayer(layer.id, { locked: event.target.checked })}
+          />
+        </label>
+        <div className="tiny-note">
+          {layer.locked
+            ? '캔버스 전체에 고정되어 있습니다. 잠금을 풀면 직접 옮기고 늘릴 수 있습니다.'
+            : '잠금이 풀렸습니다 — 캔버스에서 직접 옮기고 크기를 바꿀 수 있습니다.'}
+        </div>
         {data.videoUrl ? (
           <div className="tiny-note">
             파일: <b>{data.fileName ?? '연결됨'}</b>
@@ -1269,15 +1335,16 @@ function BackgroundVideoProps({
           <button
             className="btn ghost tiny"
             data-testid="bgv-fill"
-            title="레이어를 캔버스 전체로 되돌리고 영상을 채우기"
+            title="캔버스 전체 채우기 · 위치를 가운데로 · 고정"
             onClick={() =>
               controller.updateLayer(layer.id, {
                 transform: { ...layer.transform, x: 0.5, y: 0.5, w: 1, h: 1, rotation: 0 },
+                locked: true,
                 data: { ...data, fit: 'cover', zoom: 1, offsetX: 0, offsetY: 0 } as BackgroundVideoData,
               })
             }
           >
-            <Icons.fullscreen size={12} /> 캔버스 채우기
+            <Icons.fullscreen size={12} /> 캔버스 고정
           </button>
           <button
             className="btn ghost tiny"

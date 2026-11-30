@@ -1,20 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { StudioController } from '../app/controller';
 import { compOf } from '../core/scene/defaults';
+import { angleTo, layerAt, layerCorners, moveTransform, rotateTransform, type HandleId, type Point } from '../core/scene/geometry';
 import {
-  angleTo,
-  handleAt,
-  handlePoints,
-  layerAt,
-  layerCorners,
-  moveTransform,
-  resizeTransform,
-  rotateTransform,
-  rotationHandleAt,
-  rotationHandlePoint,
-  type HandleId,
-  type Point,
-} from '../core/scene/geometry';
+  contentCorners,
+  contentHandleAt,
+  contentHandlePoints,
+  contentPadding,
+  contentRotationHandleAt,
+  contentRotationHandlePoint,
+  layerContentBox,
+  resizeTransformFromContent,
+} from '../core/scene/bounds';
 import { evaluateTransform } from '../core/scene/animation';
 import { ASPECTS, ASPECT_IDS, FRAME_RATES, type Layer, type LayerTransform } from '../core/scene/types';
 import type { StudioState } from '../core/project/store';
@@ -40,12 +37,25 @@ interface DragState {
   mode: DragMode;
   layerId: string;
   origin: LayerTransform;
+  /** The layer being dragged (its config decides how the graphic scales). */
+  layer: Layer;
   start: Point;
   startAngle: number;
   current: LayerTransform;
+  /** A drag only starts moving the layer once the pointer has really moved. */
+  moved: boolean;
 }
 
+/** Rotation grip distance above the graphic, in screen px. */
 const ROTATE_GRIP_PX = 34;
+const TOUCH_GRIP_PX = 48;
+/** How close a pointer must be to a handle, in screen px. */
+const GRAB_PX = 12;
+const TOUCH_GRAB_PX = 26;
+/** Screen px a pointer must travel before a press becomes a move. */
+const DRAG_SLOP_PX = 3;
+
+const isTouchLike = (pointerType?: string) => pointerType === 'touch' || pointerType === 'pen';
 
 export function PreviewStage({ controller, state, mode = 'desktop' }: Props) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -147,13 +157,28 @@ export function PreviewStage({ controller, state, mode = 'desktop' }: Props) {
     state.project.layers.find((layer) => layer.id === state.selection[0]) ?? null;
   const selectedTransform = selectedLayer ? evaluateTransform(selectedLayer, controller.currentTime()) : null;
 
+  /** Handle grab radius in composition px for this pointer. */
+  const grabRadius = (pointerType?: string) => (isTouchLike(pointerType) ? TOUCH_GRAB_PX : GRAB_PX) / scale;
+  const gripOffset = (pointerType?: string) => (isTouchLike(pointerType) ? TOUCH_GRIP_PX : ROTATE_GRIP_PX) / scale;
+
   const onPointerDown = (event: React.PointerEvent<HTMLCanvasElement>) => {
     if (event.button !== 0) return;
     const point = toComp(event);
-    const tolerance = 11 / scale;
+    const tolerance = grabRadius(event.pointerType);
 
     if (selectedLayer && !selectedLayer.locked && selectedTransform) {
-      if (rotationHandleAt({ transform: selectedTransform }, comp, point, tolerance + 3 / scale, ROTATE_GRIP_PX / scale)) {
+      // WO-07 — the handles sit on the graphic, not on the layer box, so what
+      // you grab is what you see. Touch gets a much wider grab radius.
+      if (
+        contentRotationHandleAt(
+          selectedLayer,
+          comp,
+          point,
+          tolerance + 4 / scale,
+          selectedTransform,
+          gripOffset(event.pointerType),
+        )
+      ) {
         startDrag(
           event,
           { kind: 'rotate' },
@@ -164,7 +189,7 @@ export function PreviewStage({ controller, state, mode = 'desktop' }: Props) {
         );
         return;
       }
-      const handle = handleAt({ transform: selectedTransform }, comp, point, tolerance);
+      const handle = contentHandleAt(selectedLayer, comp, point, tolerance, selectedTransform);
       if (handle) {
         startDrag(event, { kind: 'resize', handle }, selectedLayer, point, 0, selectedTransform);
         return;
@@ -189,8 +214,20 @@ export function PreviewStage({ controller, state, mode = 'desktop' }: Props) {
     startAngle = 0,
     origin = layer.transform,
   ) => {
-    dragRef.current = { mode, layerId: layer.id, origin, start: point, startAngle, current: origin };
-    (event.target as HTMLCanvasElement).setPointerCapture(event.pointerId);
+    dragRef.current = {
+      mode,
+      layerId: layer.id,
+      origin,
+      layer,
+      start: point,
+      startAngle,
+      current: origin,
+      moved: false,
+    };
+    const target = event.target as HTMLCanvasElement;
+    target.setPointerCapture(event.pointerId);
+    // A finger that lands on the canvas must move the layer, not the page.
+    event.preventDefault();
   };
 
   const onPointerMove = (event: React.PointerEvent<HTMLCanvasElement>) => {
@@ -198,10 +235,19 @@ export function PreviewStage({ controller, state, mode = 'desktop' }: Props) {
     const drag = dragRef.current;
     if (!drag) {
       if (selectedLayer && !selectedLayer.locked && selectedTransform) {
-        if (rotationHandleAt({ transform: selectedTransform }, comp, point, 11 / scale + 3 / scale, ROTATE_GRIP_PX / scale)) {
+        if (
+          contentRotationHandleAt(
+            selectedLayer,
+            comp,
+            point,
+            grabRadius(event.pointerType) + 4 / scale,
+            selectedTransform,
+            gripOffset(event.pointerType),
+          )
+        ) {
           setCursor('grab');
         } else {
-          const handle = handleAt({ transform: selectedTransform }, comp, point, 11 / scale);
+          const handle = contentHandleAt(selectedLayer, comp, point, grabRadius(event.pointerType), selectedTransform);
           setCursor(handle ? cursorForHandle(handle) : 'default');
         }
       } else if (selectedLayer?.locked) {
@@ -213,11 +259,21 @@ export function PreviewStage({ controller, state, mode = 'desktop' }: Props) {
     }
     const dx = point.x - drag.start.x;
     const dy = point.y - drag.start.y;
+    if (!drag.moved) {
+      // Ignore the first pixel or two so a tap (or a shaky finger) selects and
+      // does not nudge the layer.
+      if (Math.hypot(dx, dy) < DRAG_SLOP_PX / scale) return;
+      drag.moved = true;
+    }
     let next: LayerTransform;
     if (drag.mode.kind === 'move') {
       next = moveTransform(drag.origin, dx, dy, comp);
     } else if (drag.mode.kind === 'resize') {
-      next = resizeTransform(drag.origin, drag.mode.handle, dx, dy, comp, { keepAspect: event.shiftKey });
+      // WO-07 — resize the graphic, keeping the opposite edge of the graphic in
+      // place, so the edge under the pointer follows the pointer.
+      next = resizeTransformFromContent(drag.layer, drag.origin, drag.mode.handle, dx, dy, comp, {
+        keepAspect: event.shiftKey,
+      });
     } else if (drag.mode.kind === 'rotate') {
       let delta = angleTo(drag.origin, comp, point) - drag.startAngle;
       while (delta > 180) delta -= 360;
@@ -356,12 +412,15 @@ export function PreviewStage({ controller, state, mode = 'desktop' }: Props) {
           <canvas
             ref={overlayRef}
             className="overlay"
-            style={{ cursor }}
+            // WO-07 — the canvas is the drag surface on every device: touch
+            // gestures must move a layer, never scroll or zoom the page.
+            style={{ cursor, touchAction: 'none' }}
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}
             onPointerUp={endDrag}
             onPointerCancel={endDrag}
             onLostPointerCapture={endDrag}
+            onContextMenu={(event) => event.preventDefault()}
             data-testid="preview-overlay"
           />
           {state.project.tracks.length === 0 && (
@@ -467,22 +526,41 @@ function drawOverlay(
   const layer = controller.project.layers.find((item) => item.id === selection[0]);
   if (!layer || !layer.visible) return;
   const transform = evaluateTransform(layer, controller.currentTime());
-  const corners = layerCorners({ transform }, comp);
+  // WO-07 — the selection is the graphic, not the authoring box: the ring of a
+  // circular visualizer, the band a row actually fills, the text plate. The box
+  // itself is drawn faintly only when the graphic leaves a visible margin in it.
+  const content = layerContentBox(layer, comp, transform);
+  const corners = contentCorners(layer, comp, transform);
+  const padded = contentPadding(layer, comp, transform) > 0.75;
+
+  const strokePath = (points: Point[]) => {
+    ctx.beginPath();
+    points.forEach((corner, index) => {
+      if (index === 0) ctx.moveTo(corner.x, corner.y);
+      else ctx.lineTo(corner.x, corner.y);
+    });
+    ctx.closePath();
+    ctx.stroke();
+  };
+
+  if (padded) {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(170,162,226,0.26)';
+    ctx.lineWidth = 1 / scale;
+    ctx.setLineDash([5 / scale, 5 / scale]);
+    strokePath(layerCorners({ transform }, comp));
+    ctx.restore();
+  }
 
   ctx.save();
   ctx.strokeStyle = layer.locked ? '#ffcf6b' : '#b9adff';
   ctx.lineWidth = 1.6 / scale;
-  ctx.beginPath();
-  corners.forEach((corner, index) => {
-    if (index === 0) ctx.moveTo(corner.x, corner.y);
-    else ctx.lineTo(corner.x, corner.y);
-  });
-  ctx.closePath();
-  ctx.stroke();
+  strokePath(corners);
 
   if (!layer.locked) {
-    const handles = handlePoints(transform, comp);
-    const size = 8 / scale;
+    // Handles and the rotation grip sit on the graphic's own edges.
+    const handles = contentHandlePoints(layer, comp, transform);
+    const size = 9 / scale;
     ctx.fillStyle = '#f4f2ff';
     ctx.strokeStyle = '#6a57ff';
     ctx.lineWidth = 1 / scale;
@@ -493,16 +571,16 @@ function drawOverlay(
       ctx.fill();
       ctx.stroke();
     }
-    // Rotation grip: a stem from the top edge to a round handle.
-    const top = handlePoints(transform, comp).n;
-    const grip = rotationHandlePoint(transform, comp, ROTATE_GRIP_PX / scale);
+    // Rotation grip: a stem from the top edge of the graphic to a round handle.
+    const top = handles.n;
+    const grip = contentRotationHandlePoint(layer, comp, transform, ROTATE_GRIP_PX / scale);
     ctx.beginPath();
     ctx.moveTo(top.x, top.y);
     ctx.lineTo(grip.x, grip.y);
     ctx.strokeStyle = 'rgba(185,173,255,0.75)';
     ctx.stroke();
     ctx.beginPath();
-    ctx.arc(grip.x, grip.y, 6 / scale, 0, Math.PI * 2);
+    ctx.arc(grip.x, grip.y, 7 / scale, 0, Math.PI * 2);
     ctx.fillStyle = '#f4f2ff';
     ctx.fill();
     ctx.strokeStyle = '#6a57ff';
@@ -511,7 +589,7 @@ function drawOverlay(
 
   ctx.font = `${13 / scale}px system-ui, sans-serif`;
   ctx.fillStyle = 'rgba(220,215,255,0.92)';
-  const label = `${layer.name}${layer.locked ? ' 🔒' : ''} · ${Math.round(transform.w * comp.width)}×${Math.round(transform.h * comp.height)}`;
+  const label = `${layer.name}${layer.locked ? ' 🔒' : ''} · ${Math.round(content.w)}×${Math.round(content.h)}`;
   ctx.fillText(label, corners[0].x, corners[0].y - 8 / scale);
   ctx.restore();
 }

@@ -284,6 +284,12 @@ export interface VisualizerConfig {
   layerCount?: number;
   /** Spatial smoothing of the bar field 0…1 (V2). */
   smoothness?: number;
+  /**
+   * How the analysed spectrum is laid out on the shape (V2.1 / WO-06).
+   * Absent = the geometry's default: `balanced` for the ring shapes, `raw` for
+   * every other shape, so a row or ribbon layer keeps the picture it had.
+   */
+  spectrumMap?: 'raw' | 'balanced' | 'symmetric' | 'repeated';
 }
 
 export interface TextData {

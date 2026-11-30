@@ -15,6 +15,7 @@ import {
   type VisualizerLayer,
 } from './types';
 import { evaluateTransform } from './animation';
+import { isBackgroundType, orderLayers } from './order';
 
 export interface CompSize {
   width: number;
@@ -121,13 +122,19 @@ export function defaultEffects(): EffectsConfig {
   };
 }
 
+/**
+ * WO-08 — the background is fixed to the canvas by default: Fill (`cover`), no
+ * pan (`offsetX/Y` 0), and locked, so a click on the canvas cannot select or
+ * drag it. Unlocking it in the layer list brings the move / scale / transform
+ * handles back.
+ */
 export function createBackgroundLayer(_comp: CompSize, patch: Partial<BackgroundLayer> = {}): BackgroundLayer {
   return {
     id: 'layer-background',
     name: '배경',
     type: 'background-image',
     visible: true,
-    locked: false,
+    locked: true,
     z: 0,
     start: 0,
     end: 0,
@@ -155,7 +162,10 @@ export function createBackgroundVideoLayer(_comp: CompSize, patch: Partial<Backg
     name: '배경 영상',
     type: 'background-video',
     visible: true,
-    locked: false,
+    // WO-08 — a video background is fixed like a picture one, loops by default
+    // (`loop: true` below) and sits beneath every other layer (see ./order).
+    // Its z stays above the gradient background so the clip covers the gradient.
+    locked: true,
     z: 1,
     start: 0,
     end: 0,
@@ -311,12 +321,17 @@ export function defaultTransform(): LayerTransform {
   return { x: 0.5, y: 0.5, w: 0.4, h: 0.4, rotation: 0, opacity: 1 };
 }
 
-/** Layer list sorted bottom → top (z ascending, stable). */
+/**
+ * Layer list sorted bottom → top: backgrounds first, then z ascending (stable).
+ * WO-08 — a background can never be painted over another layer.
+ */
 export function sortLayers(layers: Layer[]): Layer[] {
-  return layers
-    .map((layer, index) => ({ layer, index }))
-    .sort((a, b) => a.layer.z - b.layer.z || a.index - b.index)
-    .map((entry) => entry.layer);
+  return orderLayers(layers);
+}
+
+/** True when this layer paints a background picture (WO-08). */
+export function isBackgroundLayer(layer: Layer): boolean {
+  return isBackgroundType(layer.type);
 }
 
 export const LAYER_COLOR: Record<Layer['type'], string> = {

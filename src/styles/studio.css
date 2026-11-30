@@ -975,6 +975,11 @@ input[type='range'] {
   max-width: none;
   max-height: none;
   cursor: default;
+  /* WO-07 — the canvas is a drag surface on every device (not only the phone
+     shell), so a touch or pen stroke moves a layer instead of scrolling. */
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .stage-empty {
