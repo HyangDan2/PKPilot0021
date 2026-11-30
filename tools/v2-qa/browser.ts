@@ -15,7 +15,7 @@ import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { existsSync, readFileSync } from 'node:fs';
 import { chromium } from 'playwright-core';
 import { CHROMIUM, FFMPEG, LD_LIBRARY_PATH, compareImages, ensureDir, exists, run, serveStatic } from '../qa-lib.mjs';
-import { V2_PRESETS } from '../../src/core/visualizer/v2/types';
+import { V2_PRESETS, classicPresets } from '../../src/core/visualizer/v2/types';
 
 process.env.LD_LIBRARY_PATH = LD_LIBRARY_PATH;
 
@@ -427,9 +427,72 @@ try {
   );
   await copyFile(videoStill, path.join(shots, 'rc2-background-video-with-v2.png'));
 
+  // ── V2.1 WO-06: the eight Classic presets through the Inspector ─────────
+  // Every one is applied by clicking its own button, then drawn by the Studio's
+  // own `renderAt`; a preset that does not reach the layer shows up here.
+  const classicShots: Array<{ preset: string; note: string; file: string; applied: unknown }> = [];
+  const classicDir = path.join(shots, 'classic-8');
+  await ensureDir(classicDir);
+  const classic = classicPresets();
+  check('the Inspector lists all twelve presets (Premium 4 + Classic 8)', classic.length === 8 && V2_PRESETS.length === 12, `${classic.length} classic · ${V2_PRESETS.length} total`);
+  for (const preset of classic) {
+    const button = page.locator(`[data-testid="v2-preset-${preset.id}"]`);
+    const exists = (await button.count()) > 0;
+    if (!exists) {
+      check(`preset “${preset.name}” is in the Classic group`, false, 'no button');
+      continue;
+    }
+    await button.scrollIntoViewIfNeeded().catch(() => undefined);
+    await button.click();
+    await page.waitForTimeout(420);
+    await page.evaluate((time) => {
+      window.__ljoma.pause();
+      window.__ljoma.seek(time);
+    }, TIME);
+    await page.waitForTimeout(320);
+    const applied = await page.evaluate(() => {
+      const layer = window.__ljoma.project.layers.find((item) => item.type === 'visualizer');
+      return layer
+        ? { geometry: layer.data.geometry, renderStyle: layer.data.renderStyle, motionStyle: layer.data.motionStyle, palette: layer.data.palette }
+        : null;
+    });
+    const ok =
+      applied &&
+      applied.geometry === preset.config.geometry &&
+      applied.renderStyle === preset.config.renderStyle &&
+      applied.motionStyle === preset.config.motionStyle &&
+      applied.palette === preset.config.palette;
+    check(
+      `preset “${preset.name}” applies through the Inspector`,
+      ok,
+      applied ? `${applied.geometry}/${applied.renderStyle}/${applied.motionStyle}/${applied.palette}` : 'no layer',
+    );
+    const file = path.join(classicDir, `${preset.id}.png`);
+    await captureFrame(page, file);
+    classicShots.push({ preset: preset.name, note: preset.note, file, applied });
+  }
+  // A user's own colour still wins over a preset ramp, and the next preset
+  // clears the previous preset's stops (the merge must not carry them over).
+  await page.locator('[data-testid="v2-preset-idol-bounce"]').click();
+  await page.waitForTimeout(300);
+  const idolStops = await page.evaluate(() => {
+    const layer = window.__ljoma.project.layers.find((item) => item.type === 'visualizer');
+    return layer ? layer.data.gradientStops : null;
+  });
+  await page.locator('[data-testid="v2-preset-pure"]').click();
+  await page.waitForTimeout(300);
+  const afterPremium = await page.evaluate(() => {
+    const layer = window.__ljoma.project.layers.find((item) => item.type === 'visualizer');
+    return layer ? layer.data.gradientStops : null;
+  });
+  check(
+    'a preset keeps its own stops, and the next preset clears them',
+    Array.isArray(idolStops) && idolStops.length === 3 && !afterPremium,
+    `idol ${JSON.stringify(idolStops)} → pure ${JSON.stringify(afterPremium)}`,
+  );
   check('no Studio console errors', consoleErrors.length === 0, consoleErrors.slice(0, 2).join(' | ') || 'none');
 
-  const report = { checks, presets: presetShots, cycleFrames, parity: diff, premiumParity, videoSanity: videoDiff, consoleErrors, time: TIME };
+  const report = { checks, presets: presetShots, classic: classicShots, cycleFrames, parity: diff, premiumParity, videoSanity: videoDiff, consoleErrors, time: TIME };
   await writeFile(path.join(out, 'browser-qa.json'), JSON.stringify(report, null, 2));
   const failed = checks.filter((item) => !item.ok);
   console.log(`\n${checks.length - failed.length}/${checks.length} checks passed → ${path.join(out, 'browser-qa.json')}`);

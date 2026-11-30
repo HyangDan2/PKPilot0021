@@ -9,6 +9,7 @@
  *   node tools/qa-premium-polish.mjs --mode stills --set after
  *   node tools/qa-premium-polish.mjs --mode stills --set before
  *   node tools/qa-premium-polish.mjs --mode video  --set after
+ *   node tools/qa-premium-polish.mjs --mode classic      # the eight Classic presets, before | after
  *
  * Run `--set before` inside a checkout of the baseline (release/v1.0.0-final):
  * the harness is the same file, so the comparison uses one composition, one
@@ -32,8 +33,11 @@ const mode = readArg('mode', 'stills');
 const set = readArg('set', 'after');
 const seconds = Number(readArg('seconds', '8'));
 const start = Number(readArg('start', '24'));
-const time = Number(readArg('time', String(start + 3.2)));
-const designs = readArg('designs', 'pure,silk,prism,nova').split(',').map((item) => item.trim());
+// `time` is relative to the decoded clip, not to the track: the harness hands
+// the renderer an 8-second clip that starts at `--start`.
+const time = Number(readArg('time', '3.2'));
+const CLASSIC_IDS = 'soft-breathing,aurora-silk,idol-bounce,city-groove,bass-impact,digital-beat,stardust,cinematic-rise';
+const designs = readArg('designs', mode === 'classic' ? CLASSIC_IDS : 'pure,silk,prism,nova').split(',').map((item) => item.trim());
 const audioFile = readArg('audio', '/workspace/downloads/ljoma-rc2-qa/media/lee-rosevere-red-danube.mp3');
 const ffmpeg = readArg('ffmpeg', '/workspace/.tools/ffmpeg/ffmpeg');
 

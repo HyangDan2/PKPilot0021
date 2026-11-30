@@ -139,6 +139,124 @@ export const DESIGNS: Design[] = [
   },
 ];
 
+// ── the eight Classic presets (WO-06) ──────────────────────────────────────
+
+/**
+ * The eight presets the Inspector labels Classic, corrected to the V2.1 look.
+ *
+ * `after` reads the shipped preset, so this table can never drift from the app.
+ * `before` is the four-word look the same preset had on `7eb9941` — frozen here
+ * because the app no longer carries it, and the Before sheet has to keep showing
+ * what a user has today. Geometry never moves: only the render style, the palette
+ * and the motion values are corrected.
+ */
+export const CLASSIC_DESIGNS: Design[] = [
+  {
+    id: 'soft-breathing',
+    name: 'Soft Breathing',
+    note: 'Elliptical · Fine Bar — 저채도 라벤더 · 얇은 호흡 링',
+    box: { x: 0.5, y: 0.47, w: 0.8, h: 0.86 },
+    after: presetConfig('soft-breathing'),
+    before: {
+      preset: 'linear', geometry: 'circular', renderStyle: 'line', motionStyle: 'serene', palette: 'ocean',
+      radius: 0.55, barCount: 96, lineThickness: 0.34, intensity: 0.95, speed: 0.55,
+      glow: 0.5, trail: 0.4, layerCount: 2, barWidth: 0.5, barSpacing: 0.3,
+      direction: 'outward', colorMode: 'cycle', cycleSpeed: 0.16, gradientStops: undefined, sensitivity: 0.8,
+    },
+  },
+  {
+    id: 'aurora-silk',
+    name: 'Aurora Silk',
+    note: 'Ribbon · Thin Wave — 은은한 실버 · 한 번의 긴 곡선',
+    box: { x: 0.5, y: 0.5, w: 0.92, h: 0.62 },
+    after: presetConfig('aurora-silk'),
+    before: {
+      preset: 'linear', geometry: 'ribbon', renderStyle: 'filled-wave', motionStyle: 'dreamy', palette: 'aurora',
+      barCount: 128, intensity: 1, speed: 0.7, glow: 0.62, trail: 0.55, layerCount: 3,
+      barWidth: 0.55, barSpacing: 0.25, smoothness: 0.7, colorMode: 'gradient', gradientAngle: 12,
+      gradientStops: ['#4DFFC8', '#8F7BFF', '#FF7BD5'], sensitivity: 0.8,
+    },
+  },
+  {
+    id: 'idol-bounce',
+    name: 'Idol Bounce',
+    note: 'Elliptical · Rounded Bar — 페일 로즈 캡슐 · 탄성 있는 링',
+    box: { x: 0.5, y: 0.46, w: 0.66, h: 0.78 },
+    after: presetConfig('idol-bounce'),
+    before: {
+      preset: 'linear', geometry: 'elliptical', renderStyle: 'rounded-bar', motionStyle: 'bouncy', palette: 'sakura',
+      radius: 0.62, barCount: 64, barWidth: 0.72, barSpacing: 0.24, cornerRadius: 0.9,
+      direction: 'outward', intensity: 1.05, speed: 1.15, glow: 0.55, trail: 0.2, layerCount: 1,
+      colorMode: 'gradient', gradientAngle: 0, gradientStops: undefined, sensitivity: 0.8,
+    },
+  },
+  {
+    id: 'city-groove',
+    name: 'City Groove',
+    note: 'Mirror · Fine Bar — 웜 뉴트럴 · 좌우로 흐르는 헤어라인',
+    box: { x: 0.5, y: 0.5, w: 0.88, h: 0.4 },
+    after: presetConfig('city-groove'),
+    before: {
+      preset: 'linear', geometry: 'mirror', renderStyle: 'bar', motionStyle: 'groovy', palette: 'sunset',
+      barCount: 64, barWidth: 0.58, barSpacing: 0.34, direction: 'both', intensity: 1, speed: 1,
+      glow: 0.45, trail: 0.3, layerCount: 2, colorMode: 'cycle', cycleSpeed: 0.22,
+      gradientStops: undefined, sensitivity: 0.8,
+    },
+  },
+  {
+    id: 'bass-impact',
+    name: 'Bass Impact',
+    note: 'Elliptical · Spike — 페일 코퍼 스파이크 · 강한 타격',
+    box: { x: 0.5, y: 0.47, w: 0.8, h: 0.8 },
+    after: presetConfig('bass-impact'),
+    before: {
+      preset: 'linear', geometry: 'circular', renderStyle: 'bar', motionStyle: 'powerful', palette: 'inferno',
+      radius: 0.42, barCount: 72, barWidth: 0.7, barSpacing: 0.2, direction: 'outward',
+      intensity: 1.15, speed: 1.1, glow: 0.7, trail: 0.25, layerCount: 1, colorMode: 'gradient',
+      gradientAngle: 90, gradientStops: ['#FFD54A', '#FF3B1F', '#FF8A00'], sensitivity: 0.8,
+    },
+  },
+  {
+    id: 'digital-beat',
+    name: 'Digital Beat',
+    note: 'Linear · Dot — 페일 민트 · 한 줄의 점등',
+    box: { x: 0.5, y: 0.5, w: 0.86, h: 0.42 },
+    after: presetConfig('digital-beat'),
+    before: {
+      preset: 'linear', geometry: 'linear', renderStyle: 'block', motionStyle: 'bouncy', palette: 'cosmic',
+      barCount: 48, barWidth: 0.62, barSpacing: 0.36, direction: 'outward', intensity: 1, speed: 1.2,
+      glow: 0.4, trail: 0.15, layerCount: 1, colorMode: 'gradient', gradientAngle: 0,
+      gradientStops: undefined, sensitivity: 0.8,
+    },
+  },
+  {
+    id: 'stardust',
+    name: 'Stardust',
+    note: 'Elliptical · Dot — 페일 아이스 입자 · 느린 유영',
+    box: { x: 0.5, y: 0.46, w: 0.66, h: 0.78 },
+    after: presetConfig('stardust'),
+    before: {
+      preset: 'linear', geometry: 'elliptical', renderStyle: 'dot', motionStyle: 'dreamy', palette: 'cosmic',
+      radius: 0.58, barCount: 96, barWidth: 0.62, barSpacing: 0.2, direction: 'both', intensity: 0.95,
+      speed: 0.6, glow: 0.8, trail: 0.5, layerCount: 3, colorMode: 'cycle', cycleSpeed: 0.12,
+      gradientStops: undefined, sensitivity: 0.8,
+    },
+  },
+  {
+    id: 'cinematic-rise',
+    name: 'Cinematic Rise',
+    note: 'Tunnel · Line — 실버 원근 링 · 느린 상승',
+    box: { x: 0.5, y: 0.47, w: 0.66, h: 0.74 },
+    after: presetConfig('cinematic-rise'),
+    before: {
+      preset: 'linear', geometry: 'tunnel', renderStyle: 'line', motionStyle: 'dramatic', palette: 'aurora',
+      barCount: 64, lineThickness: 0.3, intensity: 1.1, speed: 0.65, glow: 0.7, trail: 0.55,
+      layerCount: 3, radius: 0.3, colorMode: 'gradient', gradientAngle: 90,
+      gradientStops: undefined, sensitivity: 0.8,
+    },
+  },
+];
+
 // ── scene ──────────────────────────────────────────────────────────────────
 
 /** The one dark background both sets are drawn on (WO-05: same background). */
@@ -430,7 +548,7 @@ export async function renderVideo(
 // ── entry ──────────────────────────────────────────────────────────────────
 
 export interface RunOptions {
-  mode: 'stills' | 'video' | 'frames' | 'compare' | 'export' | 'all';
+  mode: 'stills' | 'video' | 'frames' | 'compare' | 'export' | 'all' | 'classic';
   set: 'before' | 'after';
   out: string;
   audioFile: string;
@@ -470,6 +588,17 @@ export async function main(options: RunOptions): Promise<void> {
       console.log(`still  ${design.name} → ${file}`);
     }
     writeContactSheet(files, 2, join(out, options.set, 'contact-sheet.png'), 960, 540);
+  }
+
+  if (options.mode === 'classic') {
+    renderClassic({
+      out,
+      audio,
+      time: options.time,
+      seconds: options.seconds,
+      ids: options.designs,
+    });
+    return;
   }
 
   if (options.mode === 'compare') {
@@ -518,6 +647,107 @@ export async function main(options: RunOptions): Promise<void> {
       console.log(`video  ${design.name} → ${result.file} (${result.frames} frames, ${((Date.now() - started) / 1000).toFixed(1)}s)`);
     }
   }
+}
+
+/**
+ * Before | After for the eight Classic presets, and the two sheets the work
+ * order asks for:
+ *
+ *   classic-8/<id>.png            the V2.1 still of every preset
+ *   classic-8/before/<id>.png     the same preset on 7eb9941
+ *   classic-8-after-sheet.png      all eight After stills, captioned
+ *   classic-8-before-after-sheet.png   the eight pairs, before | after
+ */
+export function renderClassic(options: {
+  out: string;
+  audio: Float32Array;
+  time: number;
+  seconds: number;
+  ids: string[];
+}): void {
+  const dir = join(options.out, 'classic-8');
+  const beforeDir = join(dir, 'before');
+  mkdirSync(beforeDir, { recursive: true });
+  const designs = CLASSIC_DESIGNS.filter((design) => options.ids.includes(design.id));
+  const afterFiles: string[] = [];
+  const beforeFiles: string[] = [];
+  const captions: string[] = [];
+  for (const design of designs) {
+    const afterFile = join(dir, `${design.id}.png`);
+    renderStill(design, design.after, options.audio, options.time, options.seconds, afterFile);
+    const beforeFile = join(beforeDir, `${design.id}.png`);
+    renderStill(design, design.before, options.audio, options.time, options.seconds, beforeFile);
+    afterFiles.push(afterFile);
+    beforeFiles.push(beforeFile);
+    captions.push(`${design.name} — ${design.note}`);
+    console.log(`classic ${design.name} → ${afterFile}`);
+  }
+  writeCaptionSheet(afterFiles, captions, join(options.out, 'classic-8-after-sheet.png'), 4, 960, 540, (design) => 'V2.1');
+  writePairSheet(beforeFiles, afterFiles, designs, join(options.out, 'classic-8-before-after-sheet.png'));
+}
+
+/** A captioned contact sheet: one still per cell, its name on a dark band. */
+function writeCaptionSheet(
+  files: string[],
+  captions: string[],
+  file: string,
+  columns: number,
+  cellWidth: number,
+  cellHeight: number,
+  tag: (item: string) => string,
+): void {
+  const rows = Math.ceil(files.length / columns);
+  const band = 46;
+  const canvas = new Canvas(cellWidth * columns, (cellHeight + band) * rows);
+  const ctx = canvas.getContext('2d') as unknown as CanvasRenderingContext2D;
+  ctx.fillStyle = '#05060d';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  files.forEach((source, index) => {
+    const x = (index % columns) * cellWidth;
+    const y = Math.floor(index / columns) * (cellHeight + band);
+    const image = new Image();
+    image.src = readFileSync(source);
+    ctx.drawImage(image as unknown as CanvasImageSource, x, y, cellWidth, cellHeight);
+    ctx.fillStyle = '#05060d';
+    ctx.fillRect(x, y + cellHeight, cellWidth, band);
+    ctx.fillStyle = 'rgba(236,242,252,0.88)';
+    ctx.font = `500 19px Pretendard, "Noto Sans KR", system-ui, sans-serif`;
+    ctx.fillText(captions[index] ?? '', x + 18, y + cellHeight + 30);
+    ctx.fillStyle = 'rgba(236,242,252,0.4)';
+    ctx.font = `600 15px Pretendard, "Noto Sans KR", system-ui, sans-serif`;
+    ctx.fillText(tag(source), x + cellWidth - 78, y + cellHeight + 30);
+  });
+  writeFileSync(file, canvas.toBufferSync('png') as Buffer);
+}
+
+/** The eight presets side by side: 7eb9941 on the left, V2.1 on the right. */
+function writePairSheet(before: string[], after: string[], designs: Design[], file: string): void {
+  const cellW = 640;
+  const cellH = 360;
+  const band = 40;
+  const width = cellW * 2;
+  const height = (cellH + band) * designs.length;
+  const canvas = new Canvas(width, height);
+  const ctx = canvas.getContext('2d') as unknown as CanvasRenderingContext2D;
+  ctx.fillStyle = '#05060d';
+  ctx.fillRect(0, 0, width, height);
+  designs.forEach((design, index) => {
+    const y = index * (cellH + band);
+    [before[index], after[index]].forEach((source, column) => {
+      const image = new Image();
+      image.src = readFileSync(source);
+      ctx.drawImage(image as unknown as CanvasImageSource, column * cellW, y, cellW, cellH);
+      ctx.fillStyle = column === 0 ? 'rgba(255,255,255,0.55)' : 'rgba(255,255,255,0.92)';
+      ctx.font = `600 18px Pretendard, "Noto Sans KR", system-ui, sans-serif`;
+      ctx.fillText(column === 0 ? 'BEFORE · 7eb9941' : 'AFTER · V2.1', column * cellW + 20, y + 32);
+    });
+    ctx.fillStyle = '#05060d';
+    ctx.fillRect(0, y + cellH, width, band);
+    ctx.fillStyle = 'rgba(236,242,252,0.88)';
+    ctx.font = `500 18px Pretendard, "Noto Sans KR", system-ui, sans-serif`;
+    ctx.fillText(`${design.name} — ${design.note}`, 18, y + cellH + 27);
+  });
+  writeFileSync(file, canvas.toBufferSync('png') as Buffer);
 }
 
 /**

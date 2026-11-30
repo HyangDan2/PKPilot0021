@@ -17,6 +17,7 @@ import {
   RENDER_STYLE_IDS,
   V2_PRESETS,
   clampRenderStyle,
+  clampPalette,
   classicPresets,
   isVisualizerV2,
   premiumPresets,
@@ -361,7 +362,7 @@ describe('visualizer v2 — dynamic colour', () => {
 // ── WO-06: presets and templates ──────────────────────────────────────────
 
 describe('visualizer v2 — presets', () => {
-  it('ships the four V2.1 premium designs first, then the eight original looks', () => {
+  it('ships the four V2.1 premium designs first, then the eight corrected looks', () => {
     expect(V2_PRESETS.map((preset) => preset.name)).toEqual([
       'PURE',
       'SILK',
@@ -429,14 +430,38 @@ describe('visualizer v2 — presets', () => {
 
   it('matches the four-word specification of each preset', () => {
     const byName = Object.fromEntries(V2_PRESETS.map((preset) => [preset.name, preset.config]));
-    expect([byName['Soft Breathing'].geometry, byName['Soft Breathing'].renderStyle, byName['Soft Breathing'].motionStyle, byName['Soft Breathing'].palette]).toEqual(['circular', 'line', 'serene', 'ocean']);
-    expect([byName['Aurora Silk'].geometry, byName['Aurora Silk'].renderStyle, byName['Aurora Silk'].motionStyle, byName['Aurora Silk'].palette]).toEqual(['ribbon', 'filled-wave', 'dreamy', 'aurora']);
+    // V2.1 (WO-06): the eight Classic presets keep their shape and motion
+    // character; the render unit and the palette are the corrected parts.
+    expect([byName['Soft Breathing'].geometry, byName['Soft Breathing'].renderStyle, byName['Soft Breathing'].motionStyle, byName['Soft Breathing'].palette]).toEqual(['elliptical', 'fine-bar', 'serene', 'silk']);
+    expect([byName['Aurora Silk'].geometry, byName['Aurora Silk'].renderStyle, byName['Aurora Silk'].motionStyle, byName['Aurora Silk'].palette]).toEqual(['ribbon', 'thin-wave', 'dreamy', 'prism']);
     expect([byName['Idol Bounce'].geometry, byName['Idol Bounce'].renderStyle, byName['Idol Bounce'].motionStyle, byName['Idol Bounce'].palette]).toEqual(['elliptical', 'rounded-bar', 'bouncy', 'sakura']);
-    expect([byName['City Groove'].geometry, byName['City Groove'].renderStyle, byName['City Groove'].motionStyle, byName['City Groove'].palette]).toEqual(['mirror', 'bar', 'groovy', 'sunset']);
-    expect([byName['Bass Impact'].geometry, byName['Bass Impact'].renderStyle, byName['Bass Impact'].motionStyle, byName['Bass Impact'].palette]).toEqual(['circular', 'bar', 'powerful', 'inferno']);
-    expect([byName['Digital Beat'].geometry, byName['Digital Beat'].renderStyle, byName['Digital Beat'].motionStyle, byName['Digital Beat'].palette]).toEqual(['linear', 'block', 'bouncy', 'cosmic']);
-    expect([byName['Stardust'].geometry, byName['Stardust'].renderStyle, byName['Stardust'].motionStyle, byName['Stardust'].palette]).toEqual(['elliptical', 'dot', 'dreamy', 'cosmic']);
-    expect([byName['Cinematic Rise'].geometry, byName['Cinematic Rise'].renderStyle, byName['Cinematic Rise'].motionStyle, byName['Cinematic Rise'].palette]).toEqual(['tunnel', 'line', 'dramatic', 'aurora']);
+    expect([byName['City Groove'].geometry, byName['City Groove'].renderStyle, byName['City Groove'].motionStyle, byName['City Groove'].palette]).toEqual(['mirror', 'fine-bar', 'groovy', 'sunset']);
+    expect([byName['Bass Impact'].geometry, byName['Bass Impact'].renderStyle, byName['Bass Impact'].motionStyle, byName['Bass Impact'].palette]).toEqual(['elliptical', 'spike', 'powerful', 'inferno']);
+    expect([byName['Digital Beat'].geometry, byName['Digital Beat'].renderStyle, byName['Digital Beat'].motionStyle, byName['Digital Beat'].palette]).toEqual(['linear', 'dot', 'bouncy', 'cosmic']);
+    expect([byName['Stardust'].geometry, byName['Stardust'].renderStyle, byName['Stardust'].motionStyle, byName['Stardust'].palette]).toEqual(['elliptical', 'dot', 'dreamy', 'nova']);
+    expect([byName['Cinematic Rise'].geometry, byName['Cinematic Rise'].renderStyle, byName['Cinematic Rise'].motionStyle, byName['Cinematic Rise'].palette]).toEqual(['tunnel', 'line', 'dramatic', 'prism']);
+  });
+
+  it('draws every Classic preset with a V2.1 unit, a low-chroma ramp and almost no echo', () => {
+    const chrome = (hex: string) => {
+      const value = hex.replace('#', '');
+      const [r, g, b] = [0, 2, 4].map((index) => parseInt(value.slice(index, index + 2), 16));
+      const max = Math.max(r, g, b);
+      const min = Math.min(r, g, b);
+      return { max, min, saturation: max === 0 ? 0 : (max - min) / max };
+    };
+    const v21Units = ['fine-bar', 'spike', 'thin-wave', 'rounded-bar', 'dot', 'line'];
+    for (const preset of classicPresets()) {
+      // No fat bars, blocks or filled ribbons: the catalog is hairline or refined.
+      expect(v21Units, preset.name).toContain(preset.config.renderStyle);
+      expect(preset.config.trail ?? 0, preset.name).toBeLessThanOrEqual(0.1);
+      // Its ramp is the palette when it names one, or its own pale stops.
+      const stops = preset.config.gradientStops ?? PALETTES[clampPalette(preset.config.palette)].stops;
+      for (const stop of stops) {
+        expect(chrome(stop).max, `${preset.name} ${stop}`).toBeGreaterThanOrEqual(0xaf);
+        expect(chrome(stop).saturation, `${preset.name} ${stop}`).toBeLessThanOrEqual(0.4);
+      }
+    }
   });
 
   it('keeps a legacy preset value on every V2 preset', () => {
