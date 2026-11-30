@@ -150,7 +150,18 @@ export interface BackgroundData {
   imageUrl: string | null;
   fit: MediaFit;
   blur: number;
+  /** Darkening overlay 0…1 drawn over the picture. */
   dim: number;
+  /**
+   * Picture brightness multiplier (1 = unchanged). Optional so every project
+   * written before it keeps rendering exactly as it did.
+   */
+  brightness?: number;
+  /** Content pan within the layer box, as a fraction of the box (-1…1). */
+  offsetX?: number;
+  offsetY?: number;
+  /** Content zoom on top of `fit` (1 = the fit as-is). */
+  zoom?: number;
 }
 
 export interface BackgroundVideoData {
@@ -160,6 +171,13 @@ export interface BackgroundVideoData {
   fit: MediaFit;
   blur: number;
   dim: number;
+  /** Picture brightness multiplier (1 = unchanged); optional for old files. */
+  brightness?: number;
+  /** Content pan within the layer box, as a fraction of the box (-1…1). */
+  offsetX?: number;
+  offsetY?: number;
+  /** Content zoom on top of `fit` (1 = the fit as-is). */
+  zoom?: number;
   /** The clip's own audio track is never used; the mix is the only audio. */
   muted: boolean;
   loop: boolean;

@@ -140,6 +140,10 @@ export function createBackgroundLayer(_comp: CompSize, patch: Partial<Background
       fit: 'cover',
       blur: 0,
       dim: 0.12,
+      brightness: 1,
+      offsetX: 0,
+      offsetY: 0,
+      zoom: 1,
     },
     ...patch,
   };
@@ -170,6 +174,10 @@ export function createBackgroundVideoLayer(_comp: CompSize, patch: Partial<Backg
       trimStart: 0,
       trimEnd: 0,
       playbackRate: 1,
+      brightness: 1,
+      offsetX: 0,
+      offsetY: 0,
+      zoom: 1,
       ...(patch.data ?? {}),
     },
   };

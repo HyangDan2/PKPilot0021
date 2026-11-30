@@ -72,9 +72,17 @@ function drawGradient(
   if (data.kind === 'image' && data.imageUrl) {
     const image = imageCache.get(data.imageUrl);
     ctx.save();
-    if (data.blur > 0) ctx.filter = `blur(${Math.round(data.blur)}px)`;
+    const filter = mediaFilter(data);
+    if (filter) ctx.filter = filter;
     if (image) {
-      drawImageFit(ctx, image, { x: -rect.w / 2, y: -rect.h / 2, w: rect.w, h: rect.h }, data.fit, 0);
+      drawImageFit(
+        ctx,
+        image,
+        { x: -rect.w / 2, y: -rect.h / 2, w: rect.w, h: rect.h },
+        data.fit,
+        0,
+        mediaView(data),
+      );
     } else {
       ctx.fillStyle = data.gradient.from;
       ctx.fillRect(-rect.w / 2, -rect.h / 2, rect.w, rect.h);
@@ -111,12 +119,50 @@ export function forgetImage(url: string): void {
   imageCache.delete(url);
 }
 
+/** Content view of a background picture: pan and zoom on top of the fit. */
+export interface MediaView {
+  zoom: number;
+  offsetX: number;
+  offsetY: number;
+}
+
+const clampRange = (value: number | undefined, min: number, max: number, fallback: number): number => {
+  const number = typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+  return Math.min(max, Math.max(min, number));
+};
+
+/**
+ * Reads the pan/zoom of a background picture. Absent values mean "as fitted",
+ * so every project written before these controls existed draws unchanged.
+ */
+export function mediaView(data: { zoom?: number; offsetX?: number; offsetY?: number }): MediaView {
+  return {
+    zoom: clampRange(data.zoom, 0.1, 8, 1),
+    offsetX: clampRange(data.offsetX, -1, 1, 0),
+    offsetY: clampRange(data.offsetY, -1, 1, 0),
+  };
+}
+
+/**
+ * The canvas filter a background picture is drawn with. Both the Studio canvas
+ * and the headless Skia surface behind the Companion apply `blur()` and
+ * `brightness()` the same way, so preview and export stay identical.
+ */
+export function mediaFilter(data: { blur: number; brightness?: number }): string | null {
+  const parts: string[] = [];
+  if (data.blur > 0) parts.push(`blur(${Math.round(data.blur)}px)`);
+  const brightness = clampRange(data.brightness, 0.1, 3, 1);
+  if (Math.abs(brightness - 1) > 0.001) parts.push(`brightness(${brightness.toFixed(3)})`);
+  return parts.length ? parts.join(' ') : null;
+}
+
 function drawImageFit(
   ctx: CanvasRenderingContext2D,
   image: CanvasImageSource,
   rect: { x: number; y: number; w: number; h: number },
   fit: MediaFit,
   radius: number,
+  view: MediaView = { zoom: 1, offsetX: 0, offsetY: 0 },
 ): void {
   const source = image as unknown as { width?: number; height?: number; videoWidth?: number; videoHeight?: number };
   const iw = source.videoWidth ?? source.width ?? rect.w;
@@ -133,10 +179,12 @@ function drawImageFit(
     scaleX = scale;
     scaleY = scale;
   }
+  scaleX *= view.zoom;
+  scaleY *= view.zoom;
   const w = iw * scaleX;
   const h = ih * scaleY;
-  const x = rect.x + (rect.w - w) / 2;
-  const y = rect.y + (rect.h - h) / 2;
+  const x = rect.x + (rect.w - w) / 2 + view.offsetX * rect.w;
+  const y = rect.y + (rect.h - h) / 2 + view.offsetY * rect.h;
 
   ctx.save();
   if (radius > 0) {
@@ -164,8 +212,16 @@ function drawVideo(
   const rect = transformToPx(transform, comp);
   if (video) {
     ctx.save();
-    if (data.blur > 0) ctx.filter = `blur(${Math.round(data.blur)}px)`;
-    drawImageFit(ctx, video, { x: -rect.w / 2, y: -rect.h / 2, w: rect.w, h: rect.h }, data.fit, 0);
+    const filter = mediaFilter(data);
+    if (filter) ctx.filter = filter;
+    drawImageFit(
+      ctx,
+      video,
+      { x: -rect.w / 2, y: -rect.h / 2, w: rect.w, h: rect.h },
+      data.fit,
+      0,
+      mediaView(data),
+    );
     ctx.restore();
   } else {
     ctx.fillStyle = '#0a0d16';

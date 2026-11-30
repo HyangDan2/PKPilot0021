@@ -18,7 +18,8 @@ import {
   DEFAULT_VISUALIZER,
   defaultEffects,
 } from '../scene/defaults';
-import type { EffectsConfig, Layer, VisualizerConfig } from '../scene/types';
+import type { BackgroundData, EffectsConfig, Layer, MediaFit, VisualizerConfig } from '../scene/types';
+import { MEDIA_FITS } from '../scene/types';
 import {
   clampDirection,
   clampGeometry,
@@ -113,6 +114,35 @@ export function repairVisualizer(raw: unknown): VisualizerConfig {
   };
 }
 
+/**
+ * Background picture data with the pan/zoom/brightness controls clamped.
+ *
+ * The three controls were added after the first release, so a project written
+ * before them carries no value; the defaults (no pan, no zoom, brightness 1)
+ * leave that picture exactly where it was.
+ */
+export function repairBackgroundImage(raw: unknown): BackgroundData {
+  const data = isDict(raw) ? raw : {};
+  const gradient = isDict(data.gradient) ? data.gradient : {};
+  const hex = (value: unknown, fallback: string) => (typeof value === 'string' && value.trim() ? value : fallback);
+  return {
+    kind: data.kind === 'image' ? 'image' : 'gradient',
+    gradient: {
+      from: hex(gradient.from, '#151a3a'),
+      to: hex(gradient.to, '#05060d'),
+      angle: clampNumber(gradient.angle, -360, 360, 140),
+    },
+    imageUrl: typeof data.imageUrl === 'string' && data.imageUrl ? data.imageUrl : null,
+    fit: MEDIA_FITS.includes(data.fit as MediaFit) ? (data.fit as MediaFit) : 'cover',
+    blur: clampNumber(data.blur, 0, 40, 0),
+    dim: clampNumber(data.dim, 0, 1, 0),
+    brightness: clampNumber(data.brightness, 0.1, 3, 1),
+    offsetX: clampNumber(data.offsetX, -1, 1, 0),
+    offsetY: clampNumber(data.offsetY, -1, 1, 0),
+    zoom: clampNumber(data.zoom, 0.1, 8, 1),
+  };
+}
+
 /** Fills every layer's type-specific data with current defaults. */
 export function repairLayer(raw: unknown): Layer | null {
   if (!isDict(raw) || typeof raw.id !== 'string' || typeof raw.type !== 'string') return null;
@@ -131,22 +161,43 @@ export function repairLayer(raw: unknown): Layer | null {
   if (layer.type === 'lyrics') {
     return { ...base, data: { ...DEFAULT_LYRICS, ...(isDict(layer.data) ? layer.data : {}) } } as Layer;
   }
+  if (layer.type === 'background-image') {
+    return { ...base, data: repairBackgroundImage(layer.data) } as Layer;
+  }
   if (layer.type === 'background-video') {
+    const data: Record<string, unknown> = {
+      videoUrl: null,
+      fileName: null,
+      fit: 'cover',
+      blur: 0,
+      dim: 0.25,
+      muted: true,
+      loop: true,
+      syncOffset: 0,
+      trimStart: 0,
+      trimEnd: 0,
+      playbackRate: 1,
+      brightness: 1,
+      offsetX: 0,
+      offsetY: 0,
+      zoom: 1,
+      ...(isDict(layer.data) ? layer.data : {}),
+    };
     return {
       ...base,
       data: {
-        videoUrl: null,
-        fileName: null,
-        fit: 'cover',
-        blur: 0,
-        dim: 0.25,
-        muted: true,
-        loop: true,
-        syncOffset: 0,
-        trimStart: 0,
-        trimEnd: 0,
-        playbackRate: 1,
-        ...(isDict(layer.data) ? layer.data : {}),
+        ...data,
+        fit: MEDIA_FITS.includes(data.fit as MediaFit) ? data.fit : 'cover',
+        blur: clampNumber(data.blur, 0, 40, 0),
+        dim: clampNumber(data.dim, 0, 1, 0.25),
+        trimStart: clampNumber(data.trimStart, 0, 24 * 3600, 0),
+        trimEnd: clampNumber(data.trimEnd, 0, 24 * 3600, 0),
+        syncOffset: clampNumber(data.syncOffset, -3600, 3600, 0),
+        playbackRate: clampNumber(data.playbackRate, 0.1, 8, 1),
+        brightness: clampNumber(data.brightness, 0.1, 3, 1),
+        offsetX: clampNumber(data.offsetX, -1, 1, 0),
+        offsetY: clampNumber(data.offsetY, -1, 1, 0),
+        zoom: clampNumber(data.zoom, 0.1, 8, 1),
       },
     } as Layer;
   }

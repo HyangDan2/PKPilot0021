@@ -10,6 +10,8 @@ import {
   type VisualizerConfig,
   type VisualizerPresetId,
   type Layer,
+  type BackgroundData,
+  type BackgroundVideoData,
 } from '../core/scene/types';
 import type { StudioState } from '../core/project/store';
 import {
@@ -960,7 +962,7 @@ function ArtworkProps({
         <div className="field-grid">
           <label className="mini-field">
             맞춤
-            <select value={data.fit} onChange={(event) => patch(layer, { fit: event.target.value })}>
+            <select data-testid="bg-fit" value={data.fit} onChange={(event) => patch(layer, { fit: event.target.value })}>
               <option value="cover">cover</option>
               <option value="contain">contain</option>
             </select>
@@ -1027,16 +1029,75 @@ function BackgroundProps({
           </label>
           <label className="mini-field">
             맞춤
-            <select value={data.fit} onChange={(event) => patch(layer, { fit: event.target.value })}>
-              <option value="cover">cover</option>
-              <option value="contain">contain</option>
-              <option value="crop">crop</option>
-              <option value="stretch">stretch</option>
+            <select data-testid="bg-fit" value={data.fit} onChange={(event) => patch(layer, { fit: event.target.value })}>
+              <option value="cover">cover (채우기 · fill)</option>
+              <option value="contain">contain (맞추기 · fit)</option>
+              <option value="crop">crop (자르기 · crop)</option>
+              <option value="stretch">stretch (늘이지기)</option>
             </select>
           </label>
         </div>
-        <Slider label="Dim" value={data.dim} min={0} max={1} step={0.02} onChange={(value) => patch(layer, { dim: value })} />
-        <Slider label="Blur (px)" value={data.blur} min={0} max={40} step={1} onChange={(value) => patch(layer, { blur: value })} />
+        <Slider label="Dim" testId="bg-dim" value={data.dim} min={0} max={1} step={0.02} onChange={(value) => patch(layer, { dim: value })} />
+        <Slider label="Blur (px)" testId="bg-blur" value={data.blur} min={0} max={40} step={1} onChange={(value) => patch(layer, { blur: value })} />
+        <div className="field-row" style={{ gap: 6, marginTop: 8 }}>
+          <button
+            className="btn ghost tiny"
+            data-testid="bg-fill"
+            title="레이어를 캔버스 전체로 되돌리고 사진을 채우기"
+            onClick={() =>
+              controller.updateLayer(layer.id, {
+                transform: { ...layer.transform, x: 0.5, y: 0.5, w: 1, h: 1, rotation: 0 },
+                data: { ...data, fit: 'cover', zoom: 1, offsetX: 0, offsetY: 0 } as BackgroundData,
+              })
+            }
+          >
+            <Icons.fullscreen size={12} /> 캔버스 채우기
+          </button>
+          <button
+            className="btn ghost tiny"
+            data-testid="bg-reset-view"
+            title="사진의 확대·위치만 초기화"
+            onClick={() => patch(layer, { zoom: 1, offsetX: 0, offsetY: 0 })}
+          >
+            구도 초기화
+          </button>
+        </div>
+        <Slider
+          label="확대 (zoom)"
+          testId="bg-zoom"
+          value={data.zoom ?? 1}
+          min={0.5}
+          max={4}
+          step={0.02}
+          onChange={(value) => patch(layer, { zoom: value })}
+        />
+        <Slider
+          label="사진 위치 X"
+          testId="bg-offset-x"
+          value={data.offsetX ?? 0}
+          min={-1}
+          max={1}
+          step={0.01}
+          onChange={(value) => patch(layer, { offsetX: value })}
+        />
+        <Slider
+          label="사진 위치 Y"
+          testId="bg-offset-y"
+          value={data.offsetY ?? 0}
+          min={-1}
+          max={1}
+          step={0.01}
+          onChange={(value) => patch(layer, { offsetY: value })}
+        />
+        <Slider
+          label="밝기 (brightness)"
+          testId="bg-brightness"
+          value={data.brightness ?? 1}
+          min={0.2}
+          max={2}
+          step={0.02}
+          onChange={(value) => patch(layer, { brightness: value })}
+        />
         <div className="tiny-note">이미지는 Media 패널의 ‘배경’ 버튼이나 캔버스로 끌어다 놓으면 교체됩니다.</div>
         {data.imageUrl && (
           <button className="btn ghost tiny" onClick={() => controller.updateLayer(layer.id, { data: { ...data, imageUrl: null, kind: 'gradient' } } as Partial<Layer>)}>
@@ -1072,7 +1133,7 @@ function BackgroundVideoProps({
         <div className="field-grid">
           <label className="mini-field">
             맞춤
-            <select value={data.fit} onChange={(event) => patch(layer, { fit: event.target.value })}>
+            <select data-testid="bgv-fit" value={data.fit} onChange={(event) => patch(layer, { fit: event.target.value })}>
               <option value="cover">cover (채우기)</option>
               <option value="contain">contain (맞추기)</option>
               <option value="crop">crop (채우고 자르기)</option>
@@ -1131,8 +1192,67 @@ function BackgroundVideoProps({
         <div className="tiny-note">
           영상의 소리는 내보낸 파일에 들어가지 않습니다(믹스가 유일한 오디오입니다).
         </div>
-        <Slider label="Dim" value={data.dim} min={0} max={1} step={0.02} onChange={(value) => patch(layer, { dim: value })} />
-        <Slider label="Blur (px)" value={data.blur} min={0} max={40} step={1} onChange={(value) => patch(layer, { blur: value })} />
+        <Slider label="Dim" testId="bgv-dim" value={data.dim} min={0} max={1} step={0.02} onChange={(value) => patch(layer, { dim: value })} />
+        <Slider label="Blur (px)" testId="bgv-blur" value={data.blur} min={0} max={40} step={1} onChange={(value) => patch(layer, { blur: value })} />
+        <div className="field-row" style={{ gap: 6, marginTop: 8 }}>
+          <button
+            className="btn ghost tiny"
+            data-testid="bgv-fill"
+            title="레이어를 캔버스 전체로 되돌리고 영상을 채우기"
+            onClick={() =>
+              controller.updateLayer(layer.id, {
+                transform: { ...layer.transform, x: 0.5, y: 0.5, w: 1, h: 1, rotation: 0 },
+                data: { ...data, fit: 'cover', zoom: 1, offsetX: 0, offsetY: 0 } as BackgroundVideoData,
+              })
+            }
+          >
+            <Icons.fullscreen size={12} /> 캔버스 채우기
+          </button>
+          <button
+            className="btn ghost tiny"
+            data-testid="bgv-reset-view"
+            title="영상의 확대·위치만 초기화"
+            onClick={() => patch(layer, { zoom: 1, offsetX: 0, offsetY: 0 })}
+          >
+            구도 초기화
+          </button>
+        </div>
+        <Slider
+          label="확대 (zoom)"
+          testId="bgv-zoom"
+          value={data.zoom ?? 1}
+          min={0.5}
+          max={4}
+          step={0.02}
+          onChange={(value) => patch(layer, { zoom: value })}
+        />
+        <Slider
+          label="영상 위치 X"
+          testId="bgv-offset-x"
+          value={data.offsetX ?? 0}
+          min={-1}
+          max={1}
+          step={0.01}
+          onChange={(value) => patch(layer, { offsetX: value })}
+        />
+        <Slider
+          label="영상 위치 Y"
+          testId="bgv-offset-y"
+          value={data.offsetY ?? 0}
+          min={-1}
+          max={1}
+          step={0.01}
+          onChange={(value) => patch(layer, { offsetY: value })}
+        />
+        <Slider
+          label="밝기 (brightness)"
+          testId="bgv-brightness"
+          value={data.brightness ?? 1}
+          min={0.2}
+          max={2}
+          step={0.02}
+          onChange={(value) => patch(layer, { brightness: value })}
+        />
         <div className="tiny-note">
           영상은 오디오 마스터 클럭에 맞춰 재생·시크됩니다. 현재 프레임:{' '}
           {controller.activeClipAt(controller.currentTime()) ? '동기화 중' : '음원 없음'}.

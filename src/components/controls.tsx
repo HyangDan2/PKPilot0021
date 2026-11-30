@@ -9,6 +9,7 @@ export function Slider({
   onChange,
   disabled,
   format,
+  testId,
 }: {
   label: string;
   value: number;
@@ -18,6 +19,7 @@ export function Slider({
   onChange: (value: number) => void;
   disabled?: boolean;
   format?: (value: number) => number;
+  testId?: string;
 }) {
   const shown = format ? format(value) : Number(value.toFixed(2));
   return (
@@ -31,6 +33,7 @@ export function Slider({
           step={step}
           value={value}
           disabled={disabled}
+          data-testid={testId}
           onChange={(event) => onChange(Number(event.target.value))}
         />
         <input
