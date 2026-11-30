@@ -46,6 +46,7 @@ npm run dev              # http://127.0.0.1:5177
 | [KNOWN_LIMITATIONS.md](./KNOWN_LIMITATIONS.md) | 아직 안 되는 것과 그 이유 |
 | [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md) | 사용한 오픈소스·폰트·음원 라이선스 |
 | [docs/FFMPEG.md](./docs/FFMPEG.md) | FFmpeg 설치·탐지·인코더 확인 |
+| [docs/QA-FINAL-CLOSURE.md](./docs/QA-FINAL-CLOSURE.md) | 배경 합성 12항목 감사, 대표 시나리오 4종, V2 매트릭스·릴리스 게이트 |
 | [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) | 코드 구조와 계약 |
 | [docs/UPSTREAM.md](./docs/UPSTREAM.md) | SONA 업스트림 고정 규칙 |
 
@@ -58,6 +59,7 @@ npm run qa:phase-d:uat         # 실사용 10단계 UAT (실제 음원 필요)
 npm run qa:phase-d:templates   # 8개 템플릿 1080p 검수
 npm run qa:phase-d:security    # 컴패니언 보안 36항목
 npm run qa:phase-d:package     # 배포 트리·manifest·SHA256SUMS·zip
+node tools/qa-final-closure.mjs --mode all   # 배경 합성 감사 + 시나리오 + V2 매트릭스
 ```
 
 ## 라이선스

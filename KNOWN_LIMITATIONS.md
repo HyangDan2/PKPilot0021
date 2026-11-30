@@ -38,6 +38,8 @@ node tools/rc2/measure.mjs --out measure.json -- node companion/dist/companion.m
 
 - **앨범 표지**는 음원 파일에 박힌 태그만 씁니다. 표지가 없는 곡은 아트워크 영역이 비어 있습니다(내보낸 영상에 안내 문구는 인쇄되지 않음). 표지를 넣으려면 파일에 태그를 추가하세요.
 - **배경 이미지 + 밝은 사진**은 템플릿의 `어둡기`로만 조절됩니다. 밝은 사진 위 흰 글씨는 Inspector에서 배경 어둡기를 올려야 읽힙니다.
+- **배경 그림의 위치·확대**는 배경 레이어 박스 안에서만 움직입니다(레이어 자체 이동·회전은 Transform). `zoom`은 0.5–4배(파일에는 0.1–8까지 허용·클램프), 위치는 박스 크기 대비 −100…100%입니다. 그림이 박스보다 작아지면(Dim한 가장자리) 뒤의 단색 배경이 보입니다.
+- **밝기**는 canvas `filter`로 적용됩니다. Chromium·Skia 모두 지원하지만, 매우 큰 Blur(40px)와 밝기를 함께 걸면 프레임당 비용이 늘어납니다.
 - **가사**: LRC만 지원(TTML/SRT 없음). 가사가 없는 곡은 프리뷰에서 안내 문구를 보여 주고 렌더에는 안 나옵니다.
 - **동시 렌더 1잡**이 기본입니다(`LJOMA_MAX_JOBS` 1–4).
 - **잡 로그**는 메모리에 최대 400줄, 재시작하면 사라집니다.
@@ -46,7 +48,7 @@ node tools/rc2/measure.mjs --out measure.json -- node companion/dist/companion.m
 ## 4. 보안 모델의 경계
 
 - 컴패니언은 **루프백 전용**이며 토큰·Origin 검증을 합니다(D-04에서 36항목 확인). 그러나 토큰은 `~/.ljoma/companion.json`에 평문(0600)으로 저장됩니다.
-- 허용 Origin 중 하나(`https://hyangdan2.github.io`)는 페어링으로 토큰을 받을 수 있습니다. 이 도메인에 악성 코드가 들어가면 로컬 렌더를 요청할 수 있으므로, 배포 시 `LJOMA_ORIGINS`로 실제 사용하는 Origin만 두는 것을 권합니다.
+- 허용 Origin 중 하나(`https://hyangdan2.github.io`)는 페어링으로 토큰을 받을 수 있습니다. 이 도메인에 악성 코드가 들어가면 로컬 렌더를 요청할 수 있으므로, 배포 시 `LJOMA_ORIGINS`로 실제 사용하는 Origin만 두는 것을 권합니다(쉼표 또는 공백으로 구분: `LJOMA_ORIGINS="http://127.0.0.1:5173,https://example.com"`).
 - 브라우저가 음원을 네이티브로 디코딩하지 못하면 **ffmpeg.wasm 폴백**이 동작하며, 이때 ffmpeg core(약 30 MB)를 CDN(unpkg)에서 내려받습니다. 음원 자체가 전송되지는 않습니다. 완전 오프라인을 원하면 `src/upstream/sona/FfmpegDecoder.ts`의 CDN 옵션을 로컬 경로로 바꾸세요.
 - 출력 루트 기본값에 `process.cwd()`가 포함됩니다. 런처를 홈 폴더에서 실행하면 홈 전체가 출력 가능 영역이 됩니다. 좁히려면 `LJOMA_OUTPUT_ROOTS`를 지정하세요.
 
