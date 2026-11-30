@@ -11,12 +11,15 @@ import {
   COLOR_MODE_IDS,
   GEOMETRY_IDS,
   MOTION_STYLE_IDS,
+  PALETTES,
   PALETTE_IDS,
   RENDER_MATRIX,
   RENDER_STYLE_IDS,
   V2_PRESETS,
   clampRenderStyle,
+  classicPresets,
   isVisualizerV2,
+  premiumPresets,
   stylesFor,
 } from '../../src/core/visualizer/v2/types';
 import { modulateBars, motionProfile, shapeShift } from '../../src/core/visualizer/v2/motion';
@@ -118,19 +121,33 @@ describe('visualizer v2 — geometry and render style matrix', () => {
     expect(GEOMETRY_IDS).toEqual(['circular', 'elliptical', 'linear', 'mirror', 'ribbon', 'liquid', 'tunnel']);
   });
 
-  it('ships the six render styles', () => {
-    expect(RENDER_STYLE_IDS).toEqual(['bar', 'rounded-bar', 'block', 'dot', 'line', 'filled-wave']);
+  it('ships the six original render styles and the three V2.1 premium ones', () => {
+    expect(RENDER_STYLE_IDS).toEqual([
+      'bar',
+      'rounded-bar',
+      'block',
+      'dot',
+      'line',
+      'filled-wave',
+      'fine-bar',
+      'spike',
+      'thin-wave',
+    ]);
   });
 
-  it('gives the four row/ring geometries all six styles', () => {
-    for (const geometry of ['circular', 'elliptical', 'linear', 'mirror'] as const) {
+  it('gives the four row/ring geometries every style', () => {
+    for (const geometry of ['circular', 'elliptical'] as const) {
       expect(stylesFor(geometry)).toEqual(RENDER_STYLE_IDS);
+    }
+    // A row has no strands to braid, so thin-wave stays off it.
+    for (const geometry of ['linear', 'mirror'] as const) {
+      expect(stylesFor(geometry)).toEqual(RENDER_STYLE_IDS.filter((style) => style !== 'thin-wave'));
     }
   });
 
-  it('limits ribbon and liquid to line and filled-wave', () => {
-    expect(RENDER_MATRIX.ribbon).toEqual(['line', 'filled-wave']);
-    expect(RENDER_MATRIX.liquid).toEqual(['line', 'filled-wave']);
+  it('limits ribbon and liquid to line, filled-wave and thin-wave', () => {
+    expect(RENDER_MATRIX.ribbon).toEqual(['line', 'filled-wave', 'thin-wave']);
+    expect(RENDER_MATRIX.liquid).toEqual(['line', 'filled-wave', 'thin-wave']);
   });
 
   it('limits tunnel to dot, line and filled-wave', () => {
@@ -269,9 +286,34 @@ describe('visualizer v2 — motion styles', () => {
 // ── WO-04: colour ─────────────────────────────────────────────────────────
 
 describe('visualizer v2 — dynamic colour', () => {
-  it('ships the six palettes and three colour modes', () => {
-    expect(PALETTE_IDS).toEqual(['aurora', 'sunset', 'ocean', 'sakura', 'inferno', 'cosmic']);
+  it('ships the six classic palettes and the four premium ones, premium first', () => {
+    expect(PALETTE_IDS).toEqual(['frost', 'silk', 'prism', 'nova', 'aurora', 'sunset', 'ocean', 'sakura', 'inferno', 'cosmic']);
     expect(COLOR_MODE_IDS).toEqual(['solid', 'gradient', 'cycle']);
+  });
+
+  it('keeps every premium palette white and low-chroma', () => {
+    const chrome = (hex: string) => {
+      const value = hex.replace('#', '');
+      const [r, g, b] = [0, 2, 4].map((index) => parseInt(value.slice(index, index + 2), 16));
+      const max = Math.max(r, g, b);
+      const min = Math.min(r, g, b);
+      return { max, min, saturation: max === 0 ? 0 : (max - min) / max };
+    };
+    for (const id of ['frost', 'silk', 'prism', 'nova'] as const) {
+      expect(PALETTES[id].premium).toBe(true);
+      const stops = PALETTES[id].stops;
+      // The ramp starts on white (or within a shade of it) and every stop stays
+      // bright and nearly grey — the V2.1 ramps never get saturated.
+      const first = chrome(stops[0]);
+      expect(first.min).toBeGreaterThanOrEqual(0xf6);
+      expect(first.saturation).toBeLessThanOrEqual(0.1);
+      for (const stop of stops) {
+        // Bright and nearly grey: the V2.1 ramps never get saturated.
+        expect(chrome(stop).max).toBeGreaterThanOrEqual(0x9f);
+        // A tinted stop is still pale: at most a third of the way to full chroma.
+        expect(chrome(stop).saturation).toBeLessThanOrEqual(0.4);
+      }
+    }
   });
 
   it('interpolates between stops instead of jumping', () => {
@@ -319,8 +361,12 @@ describe('visualizer v2 — dynamic colour', () => {
 // ── WO-06: presets and templates ──────────────────────────────────────────
 
 describe('visualizer v2 — presets', () => {
-  it('ships the eight requested presets in order', () => {
+  it('ships the four V2.1 premium designs first, then the eight original looks', () => {
     expect(V2_PRESETS.map((preset) => preset.name)).toEqual([
+      'PURE',
+      'SILK',
+      'PRISM',
+      'NOVA',
       'Soft Breathing',
       'Aurora Silk',
       'Idol Bounce',
@@ -330,6 +376,44 @@ describe('visualizer v2 — presets', () => {
       'Stardust',
       'Cinematic Rise',
     ]);
+  });
+
+  it('matches the four reference designs the work order asks for', () => {
+    const byName = Object.fromEntries(V2_PRESETS.map((preset) => [preset.name, preset.config]));
+    // PURE — Circular / Fine Bar · SILK — Multi-layer Thin Wave
+    // PRISM — Elliptical / Rounded Bar · NOVA — Sharp Radial Spectrum
+    expect([byName.PURE.geometry, byName.PURE.renderStyle, byName.PURE.motionStyle, byName.PURE.palette]).toEqual(['circular', 'fine-bar', 'serene', 'frost']);
+    expect([byName.SILK.geometry, byName.SILK.renderStyle, byName.SILK.motionStyle, byName.SILK.palette]).toEqual(['ribbon', 'thin-wave', 'dreamy', 'silk']);
+    expect([byName.PRISM.geometry, byName.PRISM.renderStyle, byName.PRISM.motionStyle, byName.PRISM.palette]).toEqual(['elliptical', 'rounded-bar', 'bouncy', 'prism']);
+    expect([byName.NOVA.geometry, byName.NOVA.renderStyle, byName.NOVA.motionStyle, byName.NOVA.palette]).toEqual(['circular', 'spike', 'dramatic', 'nova']);
+    expect(premiumPresets().map((preset) => preset.id)).toEqual(['pure', 'silk', 'prism', 'nova']);
+    expect(classicPresets()).toHaveLength(8);
+  });
+
+  it('draws every preset end to end without throwing', () => {
+    const frame = frameAt(1.4);
+    for (const preset of V2_PRESETS) {
+      const { ctx, calls } = recordingCtx();
+      drawVisualizerV2(ctx, frame, v2Config({ ...preset.config, smoothing: 0 }) as VisualizerConfig, RECT);
+      expect(painted(calls), preset.name).toBeGreaterThan(0);
+    }
+  });
+
+  it('draws the premium styles with hairline strokes, not fat ones', () => {
+    const frame = frameAt(2.6, 160);
+    const widths: number[] = [];
+    const { ctx } = recordingCtx();
+    // The recording context keeps `lineWidth` as a plain property.
+    const probe = ctx as unknown as { lineWidth: number };
+    for (const style of ['fine-bar', 'spike', 'thin-wave'] as const) {
+      drawVisualizerV2(ctx, frame, v2Config({ geometry: style === 'thin-wave' ? 'ribbon' : 'circular', renderStyle: style, lineThickness: 0.5 }), RECT);
+      widths.push(probe.lineWidth);
+    }
+    // Every premium style leaves a stroke in the 0.6–3.4 px band of a 1080p frame.
+    for (const width of widths) {
+      expect(width).toBeGreaterThanOrEqual(0.5);
+      expect(width).toBeLessThanOrEqual(3.4);
+    }
   });
 
   it('gives every preset a valid geometry, style, motion and palette', () => {

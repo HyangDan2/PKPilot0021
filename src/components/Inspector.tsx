@@ -28,10 +28,12 @@ import {
   PALETTES,
   PALETTE_IDS,
   RENDER_STYLE_LABELS,
+  RENDER_STYLE_NOTES,
   V2_DEFAULTS,
-  V2_PRESETS,
   clampGeometry,
   clampRenderStyle,
+  classicPresets,
+  premiumPresets,
   stylesFor,
   type VisualizerBarDirection,
   type VisualizerMotionStyleId,
@@ -445,7 +447,8 @@ function VisualizerProps({
   const radial = geometry === 'circular' || geometry === 'elliptical';
   const showsUnits = style === 'bar' || style === 'rounded-bar' || style === 'block' || style === 'dot';
   const showsCorners = style === 'bar' || style === 'rounded-bar' || style === 'block';
-  const showsStroke = style === 'line' || style === 'filled-wave';
+  const showsStroke =
+    style === 'line' || style === 'filled-wave' || style === 'fine-bar' || style === 'spike' || style === 'thin-wave';
 
   return (
     <>
@@ -492,26 +495,34 @@ function VisualizerProps({
           {v2 && (
             <>
               <div className="tiny-note">V2 프리셋 — Geometry · Render · Motion · Palette 조합을 한 번에 적용합니다.</div>
-              <div className="preset-grid">
-                {V2_PRESETS.map((preset) => {
-                  const active =
-                    data.geometry === preset.config.geometry &&
-                    data.renderStyle === preset.config.renderStyle &&
-                    data.motionStyle === preset.config.motionStyle &&
-                    data.palette === preset.config.palette;
-                  return (
-                    <button
-                      key={preset.id}
-                      className={`btn tiny preset-btn${active ? ' active' : ''}`}
-                      title={preset.note}
-                      data-testid={`v2-preset-${preset.id}`}
-                      onClick={() => set({ ...preset.config, preset: data.preset === 'off' ? 'linear' : data.preset })}
-                    >
-                      {preset.name}
-                    </button>
-                  );
-                })}
-              </div>
+              {[
+                { key: 'premium', label: 'Premium Reference', items: premiumPresets() },
+                { key: 'classic', label: 'Classic', items: classicPresets() },
+              ].map((group) => (
+                <div key={group.key} className="preset-group" data-testid={`v2-preset-group-${group.key}`}>
+                  <div className="preset-group-head">{group.label}</div>
+                  <div className="preset-grid">
+                    {group.items.map((preset) => {
+                      const active =
+                        data.geometry === preset.config.geometry &&
+                        data.renderStyle === preset.config.renderStyle &&
+                        data.motionStyle === preset.config.motionStyle &&
+                        data.palette === preset.config.palette;
+                      return (
+                        <button
+                          key={preset.id}
+                          className={`btn tiny preset-btn${active ? ' active' : ''}`}
+                          title={preset.note}
+                          data-testid={`v2-preset-${preset.id}`}
+                          onClick={() => set({ ...preset.config, preset: data.preset === 'off' ? 'linear' : data.preset })}
+                        >
+                          {preset.name}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
               <div className="field-grid">
                 <label className="mini-field">
                   Geometry
@@ -538,7 +549,7 @@ function VisualizerProps({
                     onChange={(event) => set({ renderStyle: event.target.value as VisualizerRenderStyleId })}
                   >
                     {styles.map((id) => (
-                      <option key={id} value={id}>
+                      <option key={id} value={id} title={RENDER_STYLE_NOTES[id]}>
                         {RENDER_STYLE_LABELS[id]}
                       </option>
                     ))}

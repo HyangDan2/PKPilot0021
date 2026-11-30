@@ -15,11 +15,36 @@ import type { VisualizerConfig } from '../../scene/types';
 
 export type VisualizerGeometryId = 'circular' | 'elliptical' | 'linear' | 'mirror' | 'ribbon' | 'liquid' | 'tunnel';
 
-export type VisualizerRenderStyleId = 'bar' | 'rounded-bar' | 'block' | 'dot' | 'line' | 'filled-wave';
+export type VisualizerRenderStyleId =
+  | 'bar'
+  | 'rounded-bar'
+  | 'block'
+  | 'dot'
+  | 'line'
+  | 'filled-wave'
+  // V2.1 premium styles — the reference designs of WO-04.
+  | 'fine-bar'
+  | 'spike'
+  | 'thin-wave';
 
 export type VisualizerMotionStyleId = 'serene' | 'dreamy' | 'bouncy' | 'groovy' | 'powerful' | 'dramatic';
 
-export type VisualizerPaletteId = 'aurora' | 'sunset' | 'ocean' | 'sakura' | 'inferno' | 'cosmic';
+/**
+ * Named colour ramps. The four `premium` ramps sit at the head of the list and
+ * are the default: white and low-chroma silver / ice-blue / pale lavender, so a
+ * new V2 layer starts on the V2.1 look instead of a saturated gradient.
+ */
+export type VisualizerPaletteId =
+  | 'frost'
+  | 'silk'
+  | 'prism'
+  | 'nova'
+  | 'aurora'
+  | 'sunset'
+  | 'ocean'
+  | 'sakura'
+  | 'inferno'
+  | 'cosmic';
 
 /** V2 colour modes. `solid`/`gradient` reuse the Phase B field values. */
 export type VisualizerColorMode2 = 'solid' | 'gradient' | 'cycle';
@@ -48,7 +73,17 @@ export const GEOMETRY_NOTES: Record<VisualizerGeometryId, string> = {
   tunnel: '중심으로 이어지는 원근 링',
 };
 
-export const RENDER_STYLE_IDS: VisualizerRenderStyleId[] = ['bar', 'rounded-bar', 'block', 'dot', 'line', 'filled-wave'];
+export const RENDER_STYLE_IDS: VisualizerRenderStyleId[] = [
+  'bar',
+  'rounded-bar',
+  'block',
+  'dot',
+  'line',
+  'filled-wave',
+  'fine-bar',
+  'spike',
+  'thin-wave',
+];
 
 export const RENDER_STYLE_LABELS: Record<VisualizerRenderStyleId, string> = {
   bar: 'Bar',
@@ -57,6 +92,15 @@ export const RENDER_STYLE_LABELS: Record<VisualizerRenderStyleId, string> = {
   dot: 'Dot',
   line: 'Line',
   'filled-wave': 'Filled Wave',
+  'fine-bar': 'Fine Bar',
+  spike: 'Spike',
+  'thin-wave': 'Thin Wave',
+};
+
+export const RENDER_STYLE_NOTES: Partial<Record<VisualizerRenderStyleId, string>> = {
+  'fine-bar': '머리카락 굵기의 촘촘한 Bar — PURE',
+  spike: '끝이 뾰족한 방사 스파이크 — NOVA',
+  'thin-wave': '여러 가닥의 얇은 곡선 — SILK',
 };
 
 export const MOTION_STYLE_IDS: VisualizerMotionStyleId[] = ['serene', 'dreamy', 'bouncy', 'groovy', 'powerful', 'dramatic'];
@@ -79,16 +123,36 @@ export const MOTION_STYLE_NOTES: Record<VisualizerMotionStyleId, string> = {
   dramatic: '느린 상승 · 큰 스웰',
 };
 
-export const PALETTE_IDS: VisualizerPaletteId[] = ['aurora', 'sunset', 'ocean', 'sakura', 'inferno', 'cosmic'];
+export const PALETTE_IDS: VisualizerPaletteId[] = [
+  'frost',
+  'silk',
+  'prism',
+  'nova',
+  'aurora',
+  'sunset',
+  'ocean',
+  'sakura',
+  'inferno',
+  'cosmic',
+];
 
 export interface PaletteSpec {
   id: VisualizerPaletteId;
   label: string;
   /** Two to four hex stops, dark → light as authored. */
   stops: [string, string, string];
+  /** True for the white / low-chroma ramps of V2.1 (WO-02). */
+  premium?: boolean;
 }
 
 export const PALETTES: Record<VisualizerPaletteId, PaletteSpec> = {
+  // Premium ramps: white core, silver, ice blue and pale lavender. They never
+  // go past the low-chroma range, which is what keeps the outline crisp and the
+  // glow quiet on a dark background.
+  frost: { id: 'frost', label: 'Frost · White', premium: true, stops: ['#FFFFFF', '#F4F7FB', '#D6E0EC'] },
+  silk: { id: 'silk', label: 'Silk · Lavender', premium: true, stops: ['#FAF7FF', '#E4DCF6', '#C7D9F2'] },
+  prism: { id: 'prism', label: 'Prism · Silver', premium: true, stops: ['#FFFFFF', '#E6EDF6', '#B9CADF'] },
+  nova: { id: 'nova', label: 'Nova · Ice', premium: true, stops: ['#FFFFFF', '#E4F2FF', '#9FCBF7'] },
   aurora: { id: 'aurora', label: 'Aurora', stops: ['#4DFFC8', '#8F7BFF', '#FF7BD5'] },
   sunset: { id: 'sunset', label: 'Sunset', stops: ['#FF9A3C', '#FF5F7E', '#D62BB0'] },
   ocean: { id: 'ocean', label: 'Ocean', stops: ['#2F8BFF', '#35E0FF', '#EAF7FF'] },
@@ -119,12 +183,12 @@ export const BAR_DIRECTION_LABELS: Record<VisualizerBarDirection, string> = {
  * the flowing shapes read as line/filled-wave and the tunnel as dot/line/filled.
  */
 export const RENDER_MATRIX: Record<VisualizerGeometryId, VisualizerRenderStyleId[]> = {
-  circular: ['bar', 'rounded-bar', 'block', 'dot', 'line', 'filled-wave'],
-  elliptical: ['bar', 'rounded-bar', 'block', 'dot', 'line', 'filled-wave'],
-  linear: ['bar', 'rounded-bar', 'block', 'dot', 'line', 'filled-wave'],
-  mirror: ['bar', 'rounded-bar', 'block', 'dot', 'line', 'filled-wave'],
-  ribbon: ['line', 'filled-wave'],
-  liquid: ['line', 'filled-wave'],
+  circular: ['bar', 'rounded-bar', 'block', 'dot', 'line', 'filled-wave', 'fine-bar', 'spike', 'thin-wave'],
+  elliptical: ['bar', 'rounded-bar', 'block', 'dot', 'line', 'filled-wave', 'fine-bar', 'spike', 'thin-wave'],
+  linear: ['bar', 'rounded-bar', 'block', 'dot', 'line', 'filled-wave', 'fine-bar', 'spike'],
+  mirror: ['bar', 'rounded-bar', 'block', 'dot', 'line', 'filled-wave', 'fine-bar', 'spike'],
+  ribbon: ['line', 'filled-wave', 'thin-wave'],
+  liquid: ['line', 'filled-wave', 'thin-wave'],
   tunnel: ['dot', 'line', 'filled-wave'],
 };
 
@@ -175,6 +239,12 @@ export interface VisualizerV2Preset {
   /** The V2 look in four words: Geometry · Render · Motion · Palette. */
   note: string;
   config: Partial<VisualizerConfig>;
+  /**
+   * `premium` marks the four V2.1 reference designs (PURE / SILK / PRISM / NOVA).
+   * They are ordinary presets — selectable, editable and exportable like the
+   * rest — the flag only lets the Inspector present them as their own group.
+   */
+  group?: 'premium' | 'classic';
 }
 
 const preset = (
@@ -185,9 +255,11 @@ const preset = (
   motionStyle: VisualizerMotionStyleId,
   palette: VisualizerPaletteId,
   config: Partial<VisualizerConfig> = {},
+  group: 'premium' | 'classic' = 'classic',
 ): VisualizerV2Preset => ({
   id,
   name,
+  group,
   note: `${GEOMETRY_LABELS[geometry]} · ${RENDER_STYLE_LABELS[renderStyle]} · ${
     MOTION_STYLE_LABELS[motionStyle].charAt(0) + MOTION_STYLE_LABELS[motionStyle].slice(1).toLowerCase()
   } · ${PALETTES[palette].label}`,
@@ -211,6 +283,112 @@ const preset = (
 });
 
 export const V2_PRESETS: VisualizerV2Preset[] = [
+  // ── V2.1 premium reference designs (WO-04) ────────────────────────────
+  // PURE — a white circular ring of hairline bars. Restraint is the design:
+  // one thin unit width, almost no trail, a quiet glow, a slow breath.
+  preset(
+    'pure',
+    'PURE',
+    'circular',
+    'fine-bar',
+    'serene',
+    'frost',
+    {
+      radius: 0.78,
+      barCount: 224,
+      barWidth: 0.66,
+      barSpacing: 0.16,
+      lineThickness: 0.42,
+      direction: 'outward',
+      intensity: 0.98,
+      speed: 0.55,
+      glow: 0.14,
+      trail: 0.06,
+      layerCount: 1,
+      smoothness: 0.2,
+      colorMode: 'gradient',
+      gradientAngle: 90,
+    },
+    'premium',
+  ),
+  // SILK — many thin translucent strands flowing across the frame.
+  preset(
+    'silk',
+    'SILK',
+    'ribbon',
+    'thin-wave',
+    'dreamy',
+    'silk',
+    {
+      barCount: 176,
+      intensity: 0.95,
+      speed: 0.55,
+      glow: 0.24,
+      trail: 0.28,
+      layerCount: 4,
+      lineThickness: 0.22,
+      smoothness: 0.78,
+      direction: 'outward',
+      colorMode: 'gradient',
+      gradientAngle: 12,
+    },
+    'premium',
+  ),
+  // PRISM — a dense elliptical ring of rounded bars that springs on the beat.
+  preset(
+    'prism',
+    'PRISM',
+    'elliptical',
+    'rounded-bar',
+    'bouncy',
+    'prism',
+    {
+      radius: 0.66,
+      barCount: 150,
+      barWidth: 0.3,
+      barSpacing: 0.42,
+      cornerRadius: 1,
+      lineThickness: 0.4,
+      direction: 'outward',
+      intensity: 1.02,
+      speed: 1.05,
+      glow: 0.14,
+      trail: 0.08,
+      layerCount: 1,
+      smoothness: 0.22,
+      colorMode: 'gradient',
+      gradientAngle: 90,
+    },
+    'premium',
+  ),
+  // NOVA — sharp ice-blue spikes, sparkle particles, a soft halo.
+  preset(
+    'nova',
+    'NOVA',
+    'circular',
+    'spike',
+    'dramatic',
+    'nova',
+    {
+      radius: 0.3,
+      barCount: 192,
+      barWidth: 0.6,
+      barSpacing: 0.18,
+      lineThickness: 0.55,
+      direction: 'outward',
+      intensity: 1.05,
+      speed: 1.05,
+      glow: 0.34,
+      trail: 0.16,
+      layerCount: 2,
+      smoothness: 0.16,
+      colorMode: 'gradient',
+      gradientAngle: 90,
+    },
+    'premium',
+  ),
+
+  // ── the eight original looks (kept byte for byte) ─────────────────────
   preset('soft-breathing', 'Soft Breathing', 'circular', 'line', 'serene', 'ocean', {
     radius: 0.55,
     barCount: 96,
@@ -328,6 +506,17 @@ export function v2PresetById(id: string): VisualizerV2Preset | null {
   return V2_PRESETS.find((item) => item.id === id) ?? null;
 }
 
+/** The four V2.1 reference designs, in the order the work order lists them. */
+export const PREMIUM_PRESET_IDS = ['pure', 'silk', 'prism', 'nova'] as const;
+
+export function premiumPresets(): VisualizerV2Preset[] {
+  return PREMIUM_PRESET_IDS.map((id) => v2PresetById(id)).filter((item): item is VisualizerV2Preset => Boolean(item));
+}
+
+export function classicPresets(): VisualizerV2Preset[] {
+  return V2_PRESETS.filter((item) => item.group !== 'premium');
+}
+
 /** Fields the V2 inspector writes; used to seed a legacy layer when V2 is enabled. */
 export const V2_DEFAULTS: Required<
   Pick<
@@ -353,17 +542,17 @@ export const V2_DEFAULTS: Required<
   geometry: 'linear',
   renderStyle: 'bar',
   motionStyle: 'serene',
-  palette: 'aurora',
+  palette: 'frost',
   colorMode: 'gradient',
   intensity: 1,
   speed: 1,
-  trail: 0.35,
+  trail: 0.22,
   cycleSpeed: 0.2,
-  gradientStops: ['#4DFFC8', '#8F7BFF', '#FF7BD5'],
+  gradientStops: ['#FFFFFF', '#EAF0F8', '#C9D8E8'],
   cornerRadius: 0.5,
   direction: 'outward',
   lineThickness: 0.35,
-  layerCount: 2,
+  layerCount: 1,
   smoothness: 0.45,
   sensitivity: 0.8,
 };

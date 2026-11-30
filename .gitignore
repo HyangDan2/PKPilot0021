@@ -13,3 +13,6 @@ companion/dist/
 
 # Sample audio intermediates (WAV before MP3 encoding)
 build/
+
+# Visualizer V2.1 — UAT harness bundle
+.qa-cache/

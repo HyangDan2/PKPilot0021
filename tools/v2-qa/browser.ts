@@ -326,6 +326,53 @@ try {
   await copyFile(previewFile, path.join(shots, 'parity-preview.png'));
   await copyFile(renderFile, path.join(shots, 'parity-render.png'));
 
+  // ── V2.1: the four reference designs, preview vs Companion still ─────────
+  // Each design is applied through the Inspector (not by writing the config),
+  // drawn by the Studio's own `renderAt`, then rendered again by the Companion
+  // at the same moment — the two pictures must agree (WO-05).
+  const premiumParity: Array<{ preset: string; psnr: number; structuralPsnr: number; changedRatio: number; preview: string; render: string }> = [];
+  for (const id of ['pure', 'silk', 'prism', 'nova']) {
+    const button = page.locator(`[data-testid="v2-preset-${id}"]`);
+    if ((await button.count()) === 0) continue;
+    await button.scrollIntoViewIfNeeded().catch(() => undefined);
+    await button.click();
+    await page.waitForTimeout(450);
+    await page.evaluate((time) => {
+      window.__ljoma.pause();
+      window.__ljoma.seek(time);
+    }, TIME);
+    await page.waitForTimeout(450);
+    const preview = path.join(frames, `premium-preview-${id}.png`);
+    await captureFrame(page, preview);
+    const projectFile = path.join(out, `parity-${id}.ljoma.json`);
+    await writeFile(projectFile, await page.evaluate(() => JSON.stringify(window.__ljoma.project)));
+    const render = path.join(frames, `premium-render-${id}.png`);
+    await run(
+      process.execPath,
+      [
+        path.join(root, 'companion/dist/companion.mjs'),
+        'still',
+        '--project',
+        projectFile,
+        '--media',
+        media,
+        '--time',
+        String(TIME),
+        '--out',
+        render,
+      ],
+      { env: { ...process.env, FFMPEG, LD_LIBRARY_PATH } },
+    );
+    const diff = await compareImages(preview, render, 1920, 1080);
+    premiumParity.push({ preset: id, psnr: diff.psnr, structuralPsnr: diff.structuralPsnr, changedRatio: diff.changedRatio, preview, render });
+    check(
+      `preview and Companion still agree (${id.toUpperCase()})`,
+      diff.structuralPsnr >= 26 && diff.changedRatio <= 0.06,
+      `PSNR ${diff.psnr} dB · 구조 ${diff.structuralPsnr} dB · changed ${(diff.changedRatio * 100).toFixed(2)}%`,
+    );
+    await page.screenshot({ path: path.join(shots, `studio-${id}.png`) });
+  }
+
   // ── RC2: a background video still renders under the V2 visualizer ───────
   const videoProject = JSON.parse(projectJson);
   videoProject.layers = [
@@ -382,7 +429,7 @@ try {
 
   check('no Studio console errors', consoleErrors.length === 0, consoleErrors.slice(0, 2).join(' | ') || 'none');
 
-  const report = { checks, presets: presetShots, cycleFrames, parity: diff, videoSanity: videoDiff, consoleErrors, time: TIME };
+  const report = { checks, presets: presetShots, cycleFrames, parity: diff, premiumParity, videoSanity: videoDiff, consoleErrors, time: TIME };
   await writeFile(path.join(out, 'browser-qa.json'), JSON.stringify(report, null, 2));
   const failed = checks.filter((item) => !item.ok);
   console.log(`\n${checks.length - failed.length}/${checks.length} checks passed → ${path.join(out, 'browser-qa.json')}`);

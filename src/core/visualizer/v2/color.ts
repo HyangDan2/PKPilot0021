@@ -84,6 +84,33 @@ export function glowColorFor(config: VisualizerConfig, time: number): string {
   return solidColor(config, time);
 }
 
+/**
+ * The halo colour of the V2.1 glow (WO-02): the glow tint lifted towards white,
+ * so the soft edge never reads as a coloured smear over the background.
+ */
+export function haloColorFor(config: VisualizerConfig, time: number): string {
+  return mixHex(glowColorFor(config, time), '#FFFFFF', 0.3);
+}
+
+/** True when the config carries its own gradient stops (they win over a palette). */
+export function hasCustomStops(config: Pick<VisualizerConfig, 'gradientStops'>): boolean {
+  return Array.isArray(config.gradientStops) && config.gradientStops.filter(isHexColor).length >= 2;
+}
+
+/**
+ * The stops of the crisp core stroke. A premium palette is drawn a little
+ * lighter than its glow, which is what separates a sharp centre from the soft
+ * ring around it; a custom gradient keeps its author's colours untouched.
+ */
+export function coreStops(
+  config: Pick<VisualizerConfig, 'gradientStops' | 'palette' | 'color1' | 'color2'>,
+): string[] {
+  const stops = rampStops(config);
+  if (hasCustomStops(config)) return stops;
+  if (!PALETTES[clampPalette(config.palette)].premium) return stops;
+  return stops.map((stop) => mixHex(stop, '#FFFFFF', 0.24));
+}
+
 const RING_GEOMETRIES: VisualizerGeometryId[] = ['circular', 'elliptical', 'liquid', 'tunnel'];
 
 export interface PaintRect {
@@ -101,7 +128,7 @@ export interface PaintRect {
 export function paintForV2(ctx: Ctx, config: VisualizerConfig, rect: PaintRect, time: number, geometry: VisualizerGeometryId): Paint {
   const mode = colorMode2(config);
   if (mode === 'solid') return solidColor(config, time);
-  const stops = rampStops(config);
+  const stops = coreStops(config);
   const offset = rampOffset(config, time);
   const cx = rect.x + rect.w / 2;
   const cy = rect.y + rect.h / 2;

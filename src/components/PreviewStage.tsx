@@ -21,6 +21,7 @@ import type { StudioState } from '../core/project/store';
 import { Icons } from './Icons';
 import { SampleProjectButton } from './QuickStart';
 import { useEngineTime } from '../hooks/useStudio';
+import { previewRenderScale } from '../core/render/displayScale';
 
 interface Props {
   controller: StudioController;
@@ -108,19 +109,26 @@ export function PreviewStage({ controller, state, mode = 'desktop' }: Props) {
       raf = requestAnimationFrame(draw);
       const canvas = canvasRef.current;
       if (!canvas) return;
-      if (canvas.width !== comp.width || canvas.height !== comp.height) {
-        canvas.width = comp.width;
-        canvas.height = comp.height;
+      // WO-01 — the backing store follows the display's device pixels (never
+      // below composition resolution), so a HiDPI screen shows the frame at 1:1
+      // instead of magnifying a smaller bitmap.
+      const renderScale = previewRenderScale(displayW, window.devicePixelRatio || 1, comp.width, comp.height);
+      const targetW = Math.round(comp.width * renderScale);
+      const targetH = Math.round(comp.height * renderScale);
+      if (canvas.width !== targetW || canvas.height !== targetH) {
+        canvas.width = targetW;
+        canvas.height = targetH;
       }
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
+      ctx.setTransform(renderScale, 0, 0, renderScale, 0, 0);
       const at = controller.currentTime();
       controller.renderAt(ctx, at);
       drawOverlay(overlayRef.current, controller, selectionRef.current, safeArea);
     };
     raf = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(raf);
-  }, [controller, comp.width, comp.height, safeArea]);
+  }, [controller, comp.width, comp.height, safeArea, displayW, displayH]);
 
   const toComp = useCallback(
     (event: React.PointerEvent<HTMLCanvasElement>): Point => {

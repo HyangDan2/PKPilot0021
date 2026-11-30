@@ -261,10 +261,10 @@ export interface VisualizerConfig {
   // Phase B templates keep their look until their owner opts in.
   /** Set → this layer is drawn by `drawVisualizerV2`. */
   geometry?: 'circular' | 'elliptical' | 'linear' | 'mirror' | 'ribbon' | 'liquid' | 'tunnel';
-  renderStyle?: 'bar' | 'rounded-bar' | 'block' | 'dot' | 'line' | 'filled-wave';
+  renderStyle?: 'bar' | 'rounded-bar' | 'block' | 'dot' | 'line' | 'filled-wave' | 'fine-bar' | 'spike' | 'thin-wave';
   motionStyle?: 'serene' | 'dreamy' | 'bouncy' | 'groovy' | 'powerful' | 'dramatic';
   /** Named palette for the colour system. */
-  palette?: 'aurora' | 'sunset' | 'ocean' | 'sakura' | 'inferno' | 'cosmic';
+  palette?: 'frost' | 'silk' | 'prism' | 'nova' | 'aurora' | 'sunset' | 'ocean' | 'sakura' | 'inferno' | 'cosmic';
   /** Overall energy multiplier (V2). */
   intensity?: number;
   /** Motion speed multiplier (V2). */

@@ -344,12 +344,25 @@ input[type='range'] {
   border-color: rgba(143, 123, 255, 0.35);
 }
 
-/* Visualizer V2 — the eight built-in looks, two columns of small buttons. */
+/* Visualizer V2 — the built-in looks, two columns of small buttons, grouped
+   into the four V2.1 reference designs and the classic set. */
 .preset-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 4px;
   margin: 4px 0 8px;
+}
+
+.preset-group + .preset-group {
+  margin-top: 6px;
+}
+
+.preset-group-head {
+  font-size: 9px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin: 8px 0 2px;
 }
 
 .preset-btn {
