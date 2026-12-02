@@ -211,6 +211,24 @@ export function createArtworkLayer(comp: CompSize, patch: Partial<ArtworkLayer> 
   };
 }
 
+export const DEFAULT_VISUALIZER_V2: VisualizerConfig = {
+  ...DEFAULT_VISUALIZER,
+  geometry: 'arc',
+  renderStyle: 'glass-blade',
+  motionStyle: 'dreamy',
+  palette: 'opal',
+  shader: 'opal-fluid',
+  colorMode: 'gradient',
+  barCount: 72,
+  intensity: 1.0,
+  speed: 0.85,
+  glow: 0.58,
+  trail: 0,
+  layerCount: 1,
+  smoothness: 0.3,
+  sensitivity: 0.8,
+};
+
 export function createVisualizerLayer(comp: CompSize, patch: Partial<VisualizerLayer> = {}): VisualizerLayer {
   const portrait = comp.width < comp.height;
   return {
@@ -219,19 +237,19 @@ export function createVisualizerLayer(comp: CompSize, patch: Partial<VisualizerL
     type: 'visualizer',
     visible: true,
     locked: false,
-    z: 20,
+    z: 5,
     start: 0,
     end: 0,
     blend: 'normal',
     transform: {
       x: 0.5,
-      y: portrait ? 0.72 : 0.76,
-      w: portrait ? 0.86 : 0.84,
-      h: portrait ? 0.16 : 0.17,
+      y: 0.5,
+      w: portrait ? 1 : 1,
+      h: portrait ? 1 : 1,
       rotation: 0,
       opacity: 1,
     },
-    data: { ...DEFAULT_VISUALIZER },
+    data: { ...DEFAULT_VISUALIZER_V2 },
     ...patch,
   };
 }
@@ -248,8 +266,24 @@ export function createTextLayer(comp: CompSize, patch: Partial<TextLayer> = {}):
     start: 0,
     end: 0,
     blend: 'normal',
-    transform: { x: 0.5, y: portrait ? 0.09 : 0.1, w: 0.8, h: 0.1, rotation: 0, opacity: 1 },
-    data: { ...DEFAULT_TEXT, size: portrait ? 64 : 72 },
+    transform: {
+      x: portrait ? 0.5 : 0.36,
+      y: portrait ? 0.8 : 0.84,
+      w: portrait ? 0.84 : 0.62,
+      h: 0.1,
+      rotation: 0,
+      opacity: 0.94,
+    },
+    data: {
+      ...DEFAULT_TEXT,
+      family: 'Georgia, "Noto Serif KR", "Apple SD Gothic Neo", serif',
+      size: portrait ? 48 : 54,
+      weight: 300,
+      align: portrait ? 'center' : 'left',
+      letterSpacing: 1.2,
+      shadow: false,
+      color: '#f8f6f2',
+    },
     ...patch,
   };
 }
@@ -267,14 +301,22 @@ export function createLyricsLayer(comp: CompSize, patch: Partial<LyricsLayer> = 
     end: 0,
     blend: 'normal',
     transform: {
-      x: 0.5,
-      y: portrait ? 0.9 : 0.93,
-      w: portrait ? 0.88 : 0.76,
-      h: portrait ? 0.11 : 0.1,
+      x: portrait ? 0.5 : 0.36,
+      y: portrait ? 0.89 : 0.92,
+      w: portrait ? 0.84 : 0.62,
+      h: 0.08,
       rotation: 0,
-      opacity: 1,
+      opacity: 0.82,
     },
-    data: { ...DEFAULT_LYRICS, size: portrait ? 40 : 36 },
+    data: {
+      ...DEFAULT_LYRICS,
+      size: portrait ? 26 : 24,
+      align: portrait ? 'center' : 'left',
+      weight: 400,
+      shadow: false,
+      color: '#a3a8be',
+      activeColor: '#f4f2ee',
+    },
     ...patch,
   };
 }

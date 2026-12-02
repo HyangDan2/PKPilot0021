@@ -8,6 +8,10 @@ import { Timeline } from './components/Timeline';
 import { Transport } from './components/Transport';
 import { ExportDialog } from './components/ExportDialog';
 import { AboutDialog } from './components/AboutDialog';
+import { TemplateGalleryModal } from './components/modals/TemplateGalleryModal';
+import { SampleLibraryModal } from './components/modals/SampleLibraryModal';
+import { EffectsModal } from './components/modals/EffectsModal';
+import { ClipEditorModal } from './components/modals/ClipEditorModal';
 import { MobileStudio } from './components/mobile/MobileStudio';
 import { TabletStudio } from './components/mobile/TabletStudio';
 import { useBusy, useMessages, usePersistentNumber, useStudio } from './hooks/useStudio';
@@ -22,12 +26,19 @@ export function App() {
   const busy = useBusy(controller);
   const messages = useMessages(controller);
   const layout = useLayoutMode();
-  const [leftW, setLeftW] = usePersistentNumber('ljoma.layout.left', 288);
-  const [rightW, setRightW] = usePersistentNumber('ljoma.layout.right', 318);
-  const [timelineH, setTimelineH] = usePersistentNumber('ljoma.layout.timeline', 286);
+  const [leftW, setLeftW] = usePersistentNumber('ljoma.layout.left.v2', 240);
+  const [rightW, setRightW] = usePersistentNumber('ljoma.layout.right.v2', 284);
+  const [timelineH, setTimelineH] = usePersistentNumber('ljoma.layout.timeline.v2', 176);
+  const [leftOpen, setLeftOpen] = useState(true);
+  const [rightOpen, setRightOpen] = useState(true);
+  const [timelineOpen, setTimelineOpen] = useState(true);
   const [dragging, setDragging] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
+  const [templatesOpen, setTemplatesOpen] = useState(false);
+  const [samplesOpen, setSamplesOpen] = useState(false);
+  const [effectsOpen, setEffectsOpen] = useState(false);
+  const [editingClipId, setEditingClipId] = useState<string | null>(null);
   const [expired, setExpired] = useState<number[]>([]);
   const openInput = useRef<HTMLInputElement | null>(null);
   const dragDepth = useRef(0);
@@ -35,6 +46,11 @@ export function App() {
   useEffect(() => {
     // Exposed for the headless QA harness (and for the console when debugging).
     (window as unknown as { __ljoma?: StudioController }).__ljoma = controller;
+    // Auto-select the visualizer layer on initial boot so its V2.2 options are immediately visible.
+    if (controller.getSnapshot().selection.length === 0) {
+      const viz = controller.project.layers.find((layer) => layer.type === 'visualizer');
+      if (viz) controller.selectLayer(viz.id);
+    }
     // Keep the controller alive across React's development remount: its audio
     // context and decoder are page-lifetime resources, flushed on unload.
     return () => controller.flushAutosave();
@@ -221,13 +237,20 @@ export function App() {
     onAbout: () => setAboutOpen(true),
   };
 
+  const editingTrack = editingClipId ? state.project.tracks.find((t) => t.id === editingClipId) ?? null : null;
+  const workspaceCols = `${leftOpen ? `${leftW}px 5px ` : ''}minmax(0, 1fr)${rightOpen ? ` 5px ${rightW}px` : ''}`;
+
   return (
-    <div className="app-shell" style={{ ['--timeline-h' as string]: `${timelineH}px` }}>
+    <div className="app-shell" style={{ ['--timeline-h' as string]: `${timelineOpen ? timelineH : 0}px` }}>
       {layout === 'desktop' ? (
         <div
           className="app"
           data-layout="desktop"
-          style={{ ['--left-w' as string]: `${leftW}px`, ['--right-w' as string]: `${rightW}px`, ['--timeline-h' as string]: `${timelineH}px` }}
+          style={{
+            ['--left-w' as string]: `${leftW}px`,
+            ['--right-w' as string]: `${rightW}px`,
+            ['--timeline-h' as string]: `${timelineH}px`,
+          }}
         >
           <TopBar
             controller={controller}
@@ -237,34 +260,63 @@ export function App() {
             onSave={save}
             onExport={() => setExportOpen(true)}
             onAbout={() => setAboutOpen(true)}
+            onOpenTemplates={() => setTemplatesOpen(true)}
+            onOpenSamples={() => setSamplesOpen(true)}
+            onOpenEffects={() => setEffectsOpen(true)}
+            panels={{
+              leftOpen,
+              rightOpen,
+              timelineOpen,
+              onToggleLeft: () => setLeftOpen((v) => !v),
+              onToggleRight: () => setRightOpen((v) => !v),
+              onToggleTimeline: () => setTimelineOpen((v) => !v),
+            }}
           />
 
-          <div className="workspace">
-            <LeftPanel controller={controller} state={state} />
-            <Splitter
-              value={leftW}
-              min={220}
-              max={460}
-              onChange={setLeftW}
-              onReset={() => setLeftW(288)}
-              label="왼쪽 패널 크기 조절"
-            />
+          <div className="workspace" style={{ gridTemplateColumns: workspaceCols }}>
+            {leftOpen && (
+              <>
+                <LeftPanel
+                  controller={controller}
+                  state={state}
+                  onOpenSamples={() => setSamplesOpen(true)}
+                  onOpenTemplates={() => setTemplatesOpen(true)}
+                  onEditClip={(trackId) => setEditingClipId(trackId)}
+                />
+                <Splitter
+                  value={leftW}
+                  min={200}
+                  max={420}
+                  onChange={setLeftW}
+                  onReset={() => setLeftW(240)}
+                  label="왼쪽 패널 크기 조절"
+                />
+              </>
+            )}
             <PreviewStage controller={controller} state={state} />
-            <Splitter
-              value={rightW}
-              min={260}
-              max={460}
-              invert
-              onChange={setRightW}
-              onReset={() => setRightW(318)}
-              label="오른쪽 패널 크기 조절"
-            />
-            <Inspector controller={controller} state={state} />
+            {rightOpen && (
+              <>
+                <Splitter
+                  value={rightW}
+                  min={240}
+                  max={440}
+                  invert
+                  onChange={setRightW}
+                  onReset={() => setRightW(284)}
+                  label="오른쪽 패널 크기 조절"
+                />
+                <Inspector controller={controller} state={state} onOpenEffects={() => setEffectsOpen(true)} />
+              </>
+            )}
           </div>
 
           <div className="bottom-dock">
-            <TimelineSplitter value={timelineH} onChange={setTimelineH} />
-            <Timeline controller={controller} state={state} />
+            {timelineOpen && (
+              <>
+                <TimelineSplitter value={timelineH} onChange={setTimelineH} />
+                <Timeline controller={controller} state={state} />
+              </>
+            )}
             <Transport controller={controller} state={state} />
           </div>
         </div>
@@ -309,6 +361,14 @@ export function App() {
       </span>
 
       {aboutOpen && <AboutDialog onClose={() => setAboutOpen(false)} />}
+
+      {templatesOpen && <TemplateGalleryModal controller={controller} state={state} onClose={() => setTemplatesOpen(false)} />}
+
+      {samplesOpen && <SampleLibraryModal controller={controller} state={state} onClose={() => setSamplesOpen(false)} />}
+
+      {effectsOpen && <EffectsModal controller={controller} state={state} onClose={() => setEffectsOpen(false)} />}
+
+      {editingTrack && <ClipEditorModal controller={controller} track={editingTrack} onClose={() => setEditingClipId(null)} />}
 
       {exportOpen && (
         <ExportDialog

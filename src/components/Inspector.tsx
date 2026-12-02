@@ -1,3 +1,4 @@
+import { useState, type ReactNode } from 'react';
 import type { StudioController } from '../app/controller';
 import { formatTime } from '../core/audio/timeline';
 import { evaluateTransform } from '../core/scene/animation';
@@ -41,8 +42,7 @@ import {
   V2_DEFAULTS,
   clampGeometry,
   clampRenderStyle,
-  classicPresets,
-  premiumPresets,
+  cuttingEdgePresets,
   stylesFor,
   type VisualizerBarDirection,
   type VisualizerMotionStyleId,
@@ -50,9 +50,9 @@ import {
   type VisualizerRenderStyleId,
 } from '../core/visualizer/v2/types';
 import { AnimationPanel } from './AnimationPanel';
-import { EffectsPanel } from './EffectsPanel';
 import { ColorField, Slider } from './controls';
 import { Icons } from './Icons';
+import { VisualizerPresetModal } from './modals/VisualizerPresetModal';
 
 interface Props {
   controller: StudioController;
@@ -62,13 +62,42 @@ interface Props {
    * visualizer layer, with its own layer picker so the sheet is useful on a phone.
    */
   mode?: 'full' | 'style';
+  onOpenEffects?: () => void;
+}
+
+function Accordion({
+  title,
+  badge,
+  defaultOpen = false,
+  children,
+}: {
+  title: string;
+  badge?: string | number;
+  defaultOpen?: boolean;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(defaultOpen);
+  return (
+    <div className={`section accordion ${open ? 'open' : ''}`}>
+      <button type="button" className="section-head accordion-trigger" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
+        <span className="accordion-caret">{open ? '▾' : '▸'}</span>
+        <span>{title}</span>
+        {badge !== undefined && badge !== '' && (
+          <span className="pill" style={{ marginLeft: 'auto' }}>
+            {badge}
+          </span>
+        )}
+      </button>
+      {open && <div className="section-body">{children}</div>}
+    </div>
+  );
 }
 
 const FFT_SIZES = [512, 1024, 2048, 4096, 8192];
 
-export function Inspector({ controller, state, mode = 'full' }: Props) {
+export function Inspector({ controller, state, mode = 'full', onOpenEffects }: Props) {
   if (mode === 'style') return <StyleInspector controller={controller} state={state} />;
-  return <FullInspector controller={controller} state={state} />;
+  return <FullInspector controller={controller} state={state} onOpenEffects={onOpenEffects} />;
 }
 
 function StyleInspector({ controller, state }: { controller: StudioController; state: StudioState }) {
@@ -82,7 +111,7 @@ function StyleInspector({ controller, state }: { controller: StudioController; s
     <aside className="panel style-panel" aria-label="Visualizer 스타일">
       <div className="panel-head">
         <span className="panel-title">Visualizer Style</span>
-        <span className="pill">{selected ? (selected.data as VisualizerConfig).geometry ? 'V2' : 'Legacy' : '없음'}</span>
+        <span className="pill">{selected ? (selected.data as VisualizerConfig).geometry ? 'V2.2' : 'Legacy' : '없음'}</span>
       </div>
       <div className="inspector-body">
         <div className="section">
@@ -121,7 +150,18 @@ function StyleInspector({ controller, state }: { controller: StudioController; s
   );
 }
 
-function FullInspector({ controller, state }: { controller: StudioController; state: StudioState }) {
+type InspectorTab = 'style' | 'transform' | 'motion';
+
+function FullInspector({
+  controller,
+  state,
+  onOpenEffects,
+}: {
+  controller: StudioController;
+  state: StudioState;
+  onOpenEffects?: () => void;
+}) {
+  const [tab, setTab] = useState<InspectorTab>('style');
   const selected = state.project.layers.find((layer) => layer.id === state.selection[0]) ?? null;
   const timeline = controller.timeline();
   const comp = compOf(state.project.aspect);
@@ -138,49 +178,54 @@ function FullInspector({ controller, state }: { controller: StudioController; st
     controller.updateLayer(layer.id, { data: { ...(layer.data as object), ...patch } } as unknown as Partial<Layer>);
   };
 
+  const keyframeCount = selected
+    ? Object.values(selected.animation ?? {}).reduce((sum, list) => sum + (list?.length ?? 0), 0)
+    : 0;
+
   return (
-    <aside className="panel" aria-label="인스펙터">
+    <aside className="panel inspector-panel" aria-label="인스펙터">
       <div className="panel-head">
         <span className="panel-title">Inspector</span>
         <span className="pill">{selected ? LAYER_TYPE_LABEL[selected.type] : 'Scene'}</span>
       </div>
 
-      <div className="inspector-body">
-        <div className="section">
-          <div className="section-head">
-            <Icons.layers size={12} /> Layers
-            <span style={{ marginLeft: 'auto', display: 'flex', gap: 2 }}>
-              <button className="btn icon tiny" title="텍스트 레이어 추가" onClick={() => controller.addLayer('text')}>
-                <Icons.text size={12} />
-              </button>
-              <button className="btn icon tiny" title="비주얼라이저 레이어 추가" onClick={() => controller.addLayer('visualizer')}>
-                <Icons.wand size={12} />
-              </button>
-              <button className="btn icon tiny" title="가사 레이어 추가" onClick={() => controller.addLayer('lyrics')}>
-                <span style={{ fontSize: 11, fontWeight: 700 }}>가</span>
-              </button>
-              <button className="btn icon tiny" title="앨범 아트워크 레이어 추가" onClick={() => controller.addLayer('album-artwork')}>
-                <Icons.image size={12} />
-              </button>
-            </span>
-          </div>
-          <div className="layer-list">
-            {[...state.project.layers]
-              .sort((a, b) => b.z - a.z)
-              .map((layer) => (
-                <div
-                  key={layer.id}
-                  className={`layer-row ${state.selection.includes(layer.id) ? 'selected' : ''}`}
-                  onClick={() => controller.selectLayer(layer.id)}
-                  role="button"
-                  tabIndex={0}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter') controller.selectLayer(layer.id);
-                  }}
-                >
-                  <span className="layer-dot" style={{ background: LAYER_COLOR[layer.type] }} />
-                  <span className="name">{layer.name}</span>
-                  {(Object.values(layer.animation ?? {}).reduce((sum, list) => sum + (list?.length ?? 0), 0) > 0) && (
+      {/* Fixed compact Layers list at top of Inspector */}
+      <div className="section layers-section">
+        <div className="section-head">
+          <Icons.layers size={12} /> Layers
+          <span className="layer-add-bar">
+            <button className="btn icon tiny" title="텍스트 레이어 추가" onClick={() => controller.addLayer('text')}>
+              <Icons.text size={12} />
+            </button>
+            <button className="btn icon tiny" title="비주얼라이저 레이어 추가" onClick={() => controller.addLayer('visualizer')}>
+              <Icons.wand size={12} />
+            </button>
+            <button className="btn icon tiny" title="가사 레이어 추가" onClick={() => controller.addLayer('lyrics')}>
+              <span style={{ fontSize: 11, fontWeight: 700 }}>가</span>
+            </button>
+            <button className="btn icon tiny" title="앨범 아트워크 레이어 추가" onClick={() => controller.addLayer('album-artwork')}>
+              <Icons.image size={12} />
+            </button>
+          </span>
+        </div>
+        <div className="layer-list">
+          {[...state.project.layers]
+            .sort((a, b) => b.z - a.z)
+            .map((layer) => (
+              <div
+                key={layer.id}
+                className={`layer-row ${state.selection.includes(layer.id) ? 'selected' : ''}`}
+                onClick={() => controller.selectLayer(layer.id)}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') controller.selectLayer(layer.id);
+                }}
+              >
+                <span className="layer-dot" style={{ background: LAYER_COLOR[layer.type] }} />
+                <span className="name">{layer.name}</span>
+                <span className="layer-actions">
+                  {Object.values(layer.animation ?? {}).reduce((sum, list) => sum + (list?.length ?? 0), 0) > 0 && (
                     <span className="kf-badge" title="키프레임 애니메이션 있음">
                       ◆
                     </span>
@@ -226,11 +271,46 @@ function FullInspector({ controller, state }: { controller: StudioController; st
                   >
                     <Icons.down size={12} />
                   </button>
-                </div>
-              ))}
-          </div>
+                </span>
+              </div>
+            ))}
         </div>
+      </div>
 
+      {/* Tab bar when a layer is selected — Style is default so Visualizer/Text options show immediately */}
+      {selected && (
+        <div className="tabs inspector-tabs" role="tablist" aria-label="인스펙터 탭">
+          <button
+            role="tab"
+            aria-selected={tab === 'style'}
+            className={`tab ${tab === 'style' ? 'active' : ''}`}
+            onClick={() => setTab('style')}
+            data-testid="inspector-tab-style"
+          >
+            스타일
+          </button>
+          <button
+            role="tab"
+            aria-selected={tab === 'transform'}
+            className={`tab ${tab === 'transform' ? 'active' : ''}`}
+            onClick={() => setTab('transform')}
+            data-testid="inspector-tab-transform"
+          >
+            배치
+          </button>
+          <button
+            role="tab"
+            aria-selected={tab === 'motion'}
+            className={`tab ${tab === 'motion' ? 'active' : ''}`}
+            onClick={() => setTab('motion')}
+            data-testid="inspector-tab-motion"
+          >
+            모션{keyframeCount > 0 ? ` (${keyframeCount})` : ''}
+          </button>
+        </div>
+      )}
+
+      <div className="inspector-body">
         {!selected && (
           <div className="section">
             <div className="section-head">Scene</div>
@@ -261,91 +341,33 @@ function FullInspector({ controller, state }: { controller: StudioController; st
                   onChange={(event) => controller.setNormalize(event.target.checked)}
                 />
               </label>
+              {onOpenEffects && (
+                <button className="btn ghost" onClick={onOpenEffects} style={{ justifyContent: 'center', marginTop: 4 }}>
+                  <Icons.sparkle size={13} /> 전역 이펙트 설정 열기…
+                </button>
+              )}
               <div className="tiny-note">
-                캔버스에서 레이어를 클릭하면 직접 선택·이동·크기 조절할 수 있습니다. 레이어가 없으면 이 패널이 장면
-                요약을 보여줍니다.
+                위 Layers에서 레이어를 클릭하면 스타일·배치·모션을 바로 편집할 수 있습니다.
               </div>
             </div>
           </div>
         )}
 
-        {selected && (
+        {selected && tab === 'style' && (
           <>
-            <div className="section">
-              <div className="section-head">Layer</div>
-              <div className="section-body">
-                <label className="mini-field wide">
-                  이름
-                  <input
-                    value={selected.name}
-                    onChange={(event) => controller.updateLayer(selected.id, { name: event.target.value })}
-                  />
-                </label>
-                <div className="field-grid">
-                  <label className="mini-field">
-                    Blend
-                    <select
-                      value={selected.blend}
-                      onChange={(event) => controller.updateLayer(selected.id, { blend: event.target.value as Layer['blend'] })}
-                    >
-                      {BLEND_MODES.map((mode) => (
-                        <option key={mode} value={mode}>
-                          {mode}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label className="mini-field">
-                    Z-Order
-                    <input
-                      type="number"
-                      value={selected.z}
-                      onChange={(event) => controller.updateLayer(selected.id, { z: Number(event.target.value) })}
-                    />
-                  </label>
-                  <label className="mini-field">
-                    시작 (s)
-                    <input
-                      type="number"
-                      step={0.1}
-                      min={0}
-                      value={Number(selected.start.toFixed(1))}
-                      onChange={(event) => controller.updateLayer(selected.id, { start: Math.max(0, Number(event.target.value)) })}
-                    />
-                  </label>
-                  <label className="mini-field">
-                    종료 (s)
-                    <input
-                      type="number"
-                      step={0.1}
-                      min={0}
-                      value={Number(selected.end.toFixed(1))}
-                      onChange={(event) => controller.updateLayer(selected.id, { end: Math.max(0, Number(event.target.value)) })}
-                    />
-                  </label>
-                </div>
-                <div className="field-row">
-                  <label className="switch" style={{ flex: 1 }}>
-                    <span>표시</span>
-                    <input
-                      type="checkbox"
-                      checked={selected.visible}
-                      onChange={(event) => controller.updateLayer(selected.id, { visible: event.target.checked })}
-                    />
-                  </label>
-                  <label className="switch" style={{ flex: 1 }}>
-                    <span>잠금</span>
-                    <input
-                      type="checkbox"
-                      checked={selected.locked}
-                      onChange={(event) => controller.updateLayer(selected.id, { locked: event.target.checked })}
-                    />
-                  </label>
-                </div>
-                <div className="tiny-note">종료가 시작보다 이르면 전체 영상에 표시됩니다.</div>
-              </div>
-            </div>
+            {selected.type === 'visualizer' && (
+              <VisualizerProps layer={selected} controller={controller} patch={patchData} />
+            )}
+            {selected.type === 'text' && <TextProps layer={selected} controller={controller} patch={patchData} />}
+            {selected.type === 'lyrics' && <LyricsProps layer={selected} controller={controller} patch={patchData} />}
+            {selected.type === 'album-artwork' && <ArtworkProps layer={selected} controller={controller} patch={patchData} />}
+            {selected.type === 'background-image' && <BackgroundProps layer={selected} controller={controller} patch={patchData} />}
+            {selected.type === 'background-video' && <BackgroundVideoProps layer={selected} controller={controller} patch={patchData} />}
+          </>
+        )}
 
+        {selected && tab === 'transform' && (
+          <>
             <div className="section">
               <div className="section-head">Transform</div>
               <div className="section-body">
@@ -405,28 +427,85 @@ function FullInspector({ controller, state }: { controller: StudioController; st
               </div>
             </div>
 
-            <AnimationPanel controller={controller} layer={selected} time={controller.currentTime()} />
-
-            {selected.type === 'visualizer' && (
-              <VisualizerProps layer={selected} controller={controller} patch={patchData} />
-            )}
-            {selected.type === 'text' && <TextProps layer={selected} controller={controller} patch={patchData} />}
-            {selected.type === 'lyrics' && <LyricsProps layer={selected} controller={controller} patch={patchData} />}
-            {selected.type === 'album-artwork' && <ArtworkProps layer={selected} controller={controller} patch={patchData} />}
-            {selected.type === 'background-image' && <BackgroundProps layer={selected} controller={controller} patch={patchData} />}
-            {selected.type === 'background-video' && <BackgroundVideoProps layer={selected} controller={controller} patch={patchData} />}
-
-            <div className="section">
-              <div className="section-body" style={{ paddingTop: 12 }}>
-                <button className="btn ghost" onClick={() => controller.deleteLayer(selected.id)}>
-                  <Icons.trash size={13} /> 레이어 삭제
-                </button>
+            <Accordion title="Layer 기본 설정" defaultOpen>
+              <label className="mini-field wide">
+                이름
+                <input
+                  value={selected.name}
+                  onChange={(event) => controller.updateLayer(selected.id, { name: event.target.value })}
+                />
+              </label>
+              <div className="field-grid">
+                <label className="mini-field">
+                  Blend
+                  <select
+                    value={selected.blend}
+                    onChange={(event) => controller.updateLayer(selected.id, { blend: event.target.value as Layer['blend'] })}
+                  >
+                    {BLEND_MODES.map((mode) => (
+                      <option key={mode} value={mode}>
+                        {mode}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="mini-field">
+                  Z-Order
+                  <input
+                    type="number"
+                    value={selected.z}
+                    onChange={(event) => controller.updateLayer(selected.id, { z: Number(event.target.value) })}
+                  />
+                </label>
+                <label className="mini-field">
+                  시작 (s)
+                  <input
+                    type="number"
+                    step={0.1}
+                    min={0}
+                    value={Number(selected.start.toFixed(1))}
+                    onChange={(event) => controller.updateLayer(selected.id, { start: Math.max(0, Number(event.target.value)) })}
+                  />
+                </label>
+                <label className="mini-field">
+                  종료 (s)
+                  <input
+                    type="number"
+                    step={0.1}
+                    min={0}
+                    value={Number(selected.end.toFixed(1))}
+                    onChange={(event) => controller.updateLayer(selected.id, { end: Math.max(0, Number(event.target.value)) })}
+                  />
+                </label>
               </div>
-            </div>
+              <div className="field-row">
+                <label className="switch" style={{ flex: 1 }}>
+                  <span>표시</span>
+                  <input
+                    type="checkbox"
+                    checked={selected.visible}
+                    onChange={(event) => controller.updateLayer(selected.id, { visible: event.target.checked })}
+                  />
+                </label>
+                <label className="switch" style={{ flex: 1 }}>
+                  <span>잠금</span>
+                  <input
+                    type="checkbox"
+                    checked={selected.locked}
+                    onChange={(event) => controller.updateLayer(selected.id, { locked: event.target.checked })}
+                  />
+                </label>
+              </div>
+              <button className="btn ghost" onClick={() => controller.deleteLayer(selected.id)} style={{ marginTop: 4 }}>
+                <Icons.trash size={13} /> 레이어 삭제
+              </button>
+            </Accordion>
           </>
         )}
 
-        <EffectsPanel controller={controller} state={state} />
+        {selected && tab === 'motion' && (
+          <AnimationPanel controller={controller} layer={selected} time={controller.currentTime()} />
+        )}
       </div>
     </aside>
   );
@@ -443,14 +522,15 @@ function VisualizerProps({
   controller: StudioController;
   patch: Patch;
 }) {
+  const [presetModalOpen, setPresetModalOpen] = useState(false);
   const data = layer.data as VisualizerConfig;
   const set = (next: Partial<VisualizerConfig>) => patch(layer, next);
   const v2 = Boolean(data.geometry);
-  const geometry = clampGeometry(data.geometry) ?? 'linear';
+  const geometry = clampGeometry(data.geometry) ?? 'perspective';
   const style = clampRenderStyle(geometry, data.renderStyle);
   const styles = stylesFor(geometry);
   const mode = data.colorMode === 'cycle' ? 'cycle' : data.colorMode === 'solid' ? 'solid' : 'gradient';
-  const stops = Array.isArray(data.gradientStops) && data.gradientStops.length >= 2 ? data.gradientStops : PALETTES[data.palette ?? 'aurora'].stops;
+  const stops = Array.isArray(data.gradientStops) && data.gradientStops.length >= 2 ? data.gradientStops : PALETTES[data.palette ?? 'kinetix'].stops;
   const setStop = (index: number, value: string) => {
     const next = [...stops];
     while (next.length < 3) next.push(next[next.length - 1] ?? '#ffffff');
@@ -458,87 +538,60 @@ function VisualizerProps({
     set({ gradientStops: next });
   };
   const radial = geometry === 'circular' || geometry === 'elliptical';
-  // WO-06 — the layout the renderer will actually use: the stored value, or the
-  // geometry's default (balanced on a ring). Shown so the default is visible.
+  const supportsReflection = geometry === 'perspective' || geometry === 'linear' || geometry === 'mirror';
+  const supportsAsymmetry = geometry === 'arc' || geometry === 'elliptical' || geometry === 'circular';
   const spectrumMap = resolveSpectrumMap(geometry, data.spectrumMap);
-  const showsUnits = style === 'bar' || style === 'rounded-bar' || style === 'block' || style === 'dot';
+  const showsUnits = style === 'bar' || style === 'rounded-bar' || style === 'block' || style === 'dot' || style === 'glass-blade';
   const showsCorners = style === 'bar' || style === 'rounded-bar' || style === 'block';
   const showsStroke =
     style === 'line' || style === 'filled-wave' || style === 'fine-bar' || style === 'spike' || style === 'thin-wave';
+
+  const quickPresets = cuttingEdgePresets().slice(0, 6);
 
   return (
     <>
       <div className="section">
         <div className="section-head">
           Visualizer
-          <span className="pill" style={{ marginLeft: 'auto' }}>{v2 ? 'V2' : 'Legacy'}</span>
+          <span className="pill" style={{ marginLeft: 'auto' }}>
+            {v2 ? (data.shader ? 'V2.3 · WebGL2' : 'V2.2') : 'Legacy'}
+          </span>
         </div>
         <div className="section-body">
-          <label className="switch">
-            <span>Visualizer Engine V2</span>
-            <input
-              type="checkbox"
-              checked={v2}
-              data-testid="visualizer-engine"
-              onChange={(event) => {
-                if (event.target.checked) {
-                  set({ ...V2_DEFAULTS, preset: data.preset === 'off' ? 'linear' : data.preset });
-                } else {
-                  patch(layer, { geometry: undefined, renderStyle: undefined, motionStyle: undefined });
-                }
-              }}
-            />
-          </label>
-          {!v2 && (
-            <label className="mini-field wide">
-              타입
-              <select
-                value={data.preset}
-                onChange={(event) => {
-                  set({ preset: event.target.value as VisualizerPresetId });
-                  controller.engine.setSmoothing(data.smoothing);
-                }}
-                data-testid="visualizer-preset"
-              >
-                {VISUALIZER_PRESETS.map((preset) => (
-                  <option key={preset} value={preset}>
-                    {VISUALIZER_LABELS[preset]}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
           {v2 && (
             <>
-              <div className="tiny-note">V2 프리셋 — Geometry · Render · Motion · Palette 조합을 한 번에 적용합니다.</div>
-              {[
-                { key: 'premium', label: 'Premium Reference', items: premiumPresets() },
-                { key: 'classic', label: 'Classic', items: classicPresets() },
-              ].map((group) => (
-                <div key={group.key} className="preset-group" data-testid={`v2-preset-group-${group.key}`}>
-                  <div className="preset-group-head">{group.label}</div>
-                  <div className="preset-grid">
-                    {group.items.map((preset) => {
-                      const active =
-                        data.geometry === preset.config.geometry &&
-                        data.renderStyle === preset.config.renderStyle &&
-                        data.motionStyle === preset.config.motionStyle &&
-                        data.palette === preset.config.palette;
-                      return (
-                        <button
-                          key={preset.id}
-                          className={`btn tiny preset-btn${active ? ' active' : ''}`}
-                          title={preset.note}
-                          data-testid={`v2-preset-${preset.id}`}
-                          onClick={() => set({ ...preset.config, preset: data.preset === 'off' ? 'linear' : data.preset })}
-                        >
-                          {preset.name}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              ))}
+              <button
+                type="button"
+                className="btn accent"
+                style={{ width: '100%', justifyContent: 'center' }}
+                onClick={() => setPresetModalOpen(true)}
+                data-testid="open-visualizer-presets"
+              >
+                <Icons.wand size={13} /> 프리셋 스튜디오 열기 (미리보기)
+              </button>
+
+              <div className="preset-grid quick-preset-grid" data-testid="v2-preset-group-cutting-edge">
+                {quickPresets.map((preset) => {
+                  const active =
+                    (data.shader ?? undefined) === (preset.config.shader ?? undefined) &&
+                    data.geometry === preset.config.geometry &&
+                    data.renderStyle === preset.config.renderStyle &&
+                    data.motionStyle === preset.config.motionStyle &&
+                    data.palette === preset.config.palette;
+                  return (
+                    <button
+                      key={preset.id}
+                      className={`btn tiny preset-btn${active ? ' active' : ''}`}
+                      title={preset.note}
+                      data-testid={`v2-preset-${preset.id}`}
+                      onClick={() => set({ ...preset.config, preset: data.preset === 'off' ? 'linear' : data.preset })}
+                    >
+                      {preset.name}
+                    </button>
+                  );
+                })}
+              </div>
+
               <div className="field-grid">
                 <label className="mini-field">
                   Geometry
@@ -546,8 +599,8 @@ function VisualizerProps({
                     value={geometry}
                     data-testid="visualizer-geometry"
                     onChange={(event) => {
-                      const next = clampGeometry(event.target.value) ?? 'linear';
-                      set({ geometry: next, renderStyle: clampRenderStyle(next, data.renderStyle) });
+                      const next = clampGeometry(event.target.value) ?? 'perspective';
+                      set({ shader: undefined, geometry: next, renderStyle: clampRenderStyle(next, data.renderStyle) });
                     }}
                   >
                     {GEOMETRY_IDS.map((id) => (
@@ -562,7 +615,7 @@ function VisualizerProps({
                   <select
                     value={style}
                     data-testid="visualizer-render-style"
-                    onChange={(event) => set({ renderStyle: event.target.value as VisualizerRenderStyleId })}
+                    onChange={(event) => set({ shader: undefined, renderStyle: event.target.value as VisualizerRenderStyleId })}
                   >
                     {styles.map((id) => (
                       <option key={id} value={id} title={RENDER_STYLE_NOTES[id]}>
@@ -572,9 +625,9 @@ function VisualizerProps({
                   </select>
                 </label>
                 <label className="mini-field">
-                  Motion Style
+                  Motion
                   <select
-                    value={data.motionStyle ?? 'serene'}
+                    value={data.motionStyle ?? 'groovy'}
                     data-testid="visualizer-motion-style"
                     onChange={(event) => set({ motionStyle: event.target.value as VisualizerMotionStyleId })}
                   >
@@ -586,11 +639,11 @@ function VisualizerProps({
                   </select>
                 </label>
                 <label className="mini-field">
-                  Color Palette
+                  Palette
                   <select
-                    value={data.palette ?? 'aurora'}
+                    value={data.palette ?? 'kinetix'}
                     data-testid="visualizer-palette"
-                    onChange={(event) => set({ palette: event.target.value as VisualizerPaletteId })}
+                    onChange={(event) => set({ palette: event.target.value as VisualizerPaletteId, gradientStops: undefined })}
                   >
                     {PALETTE_IDS.map((id) => (
                       <option key={id} value={id}>
@@ -599,55 +652,67 @@ function VisualizerProps({
                     ))}
                   </select>
                 </label>
-                <label className="mini-field">
-                  Spectrum Map
-                  <select
-                    value={spectrumMap}
-                    data-testid="visualizer-spectrum-map"
-                    onChange={(event) => set({ spectrumMap: event.target.value as VisualizerSpectrumMapId })}
-                  >
-                    {SPECTRUM_MAP_IDS.map((id) => (
-                      <option key={id} value={id} title={SPECTRUM_MAP_NOTES[id]}>
-                        {SPECTRUM_MAP_LABELS[id]}
-                      </option>
-                    ))}
-                  </select>
-                </label>
               </div>
-              <div className="tiny-note">
-                {isRingGeometry(geometry) && !data.spectrumMap
-                  ? `원형 기본값: ${SPECTRUM_MAP_LABELS[defaultSpectrumMap(geometry)]} — ${SPECTRUM_MAP_NOTES[defaultSpectrumMap(geometry)]}`
-                  : SPECTRUM_MAP_NOTES[spectrumMap]}
-              </div>
+
+              <Slider label="Intensity" value={data.intensity ?? 1} min={0.2} max={2} step={0.02} onChange={(value) => set({ intensity: value })} />
+              <Slider label="Bloom / Glow" value={data.glow} min={0} max={1} step={0.02} onChange={(value) => set({ glow: value })} />
+            </>
+          )}
+
+          {!v2 && (
+            <>
+              <label className="switch">
+                <span>Visualizer Engine V2.2 켜기</span>
+                <input
+                  type="checkbox"
+                  checked={v2}
+                  data-testid="visualizer-engine"
+                  onChange={(event) => {
+                    if (event.target.checked) {
+                      set({ ...V2_DEFAULTS, preset: data.preset === 'off' ? 'linear' : data.preset });
+                    }
+                  }}
+                />
+              </label>
               <label className="mini-field wide">
-                Color Mode
+                Legacy 타입
                 <select
-                  value={mode}
-                  data-testid="visualizer-color-mode"
-                  onChange={(event) => set({ colorMode: event.target.value as VisualizerConfig['colorMode'] })}
+                  value={data.preset}
+                  onChange={(event) => {
+                    set({ preset: event.target.value as VisualizerPresetId });
+                    controller.engine.setSmoothing(data.smoothing);
+                  }}
+                  data-testid="visualizer-preset"
                 >
-                  {COLOR_MODE_IDS.map((id) => (
-                    <option key={id} value={id}>
-                      {COLOR_MODE_LABELS[id]}
+                  {VISUALIZER_PRESETS.map((preset) => (
+                    <option key={preset} value={preset}>
+                      {VISUALIZER_LABELS[preset]}
                     </option>
                   ))}
                 </select>
               </label>
-              <div className="field-grid">
-                <Slider label="Intensity" value={data.intensity ?? 1} min={0.2} max={2} step={0.02} onChange={(value) => set({ intensity: value })} />
-                <Slider label="Speed" value={data.speed ?? 1} min={0.25} max={2.5} step={0.05} onChange={(value) => set({ speed: value })} />
-              </div>
-              <Slider label="Glow" value={data.glow} min={0} max={1} step={0.02} onChange={(value) => set({ glow: value })} />
-              <Slider label="Trail" value={data.trail ?? 0.35} min={0} max={1} step={0.02} onChange={(value) => set({ trail: value })} />
             </>
           )}
         </div>
       </div>
 
       {v2 && (
-        <div className="section">
-          <div className="section-head">Colour</div>
-          <div className="section-body">
+        <>
+          <Accordion title="색상 · 팔레트 세부" badge={mode}>
+            <label className="mini-field wide">
+              Color Mode
+              <select
+                value={mode}
+                data-testid="visualizer-color-mode"
+                onChange={(event) => set({ colorMode: event.target.value as VisualizerConfig['colorMode'] })}
+              >
+                {COLOR_MODE_IDS.map((id) => (
+                  <option key={id} value={id}>
+                    {COLOR_MODE_LABELS[id]}
+                  </option>
+                ))}
+              </select>
+            </label>
             {mode === 'solid' ? (
               <ColorField label="색상" value={data.color1} onChange={(value) => set({ color1: value })} />
             ) : (
@@ -670,161 +735,169 @@ function VisualizerProps({
                 onChange={(value) => set({ cycleSpeed: value })}
               />
             )}
-            <div className="tiny-note">Palette와 무관하게 Stop을 직접 지정하면 그 값이 우선합니다.</div>
-          </div>
-        </div>
-      )}
+          </Accordion>
 
-      {!v2 && (
-        <div className="section">
-          <div className="section-head">Response</div>
-          <div className="section-body">
+          <Accordion title="조형 · 반사 · 피크 세부">
             <div className="field-grid">
               <label className="mini-field">
-                FFT Size
-                <select value={data.fftSize} onChange={(event) => set({ fftSize: Number(event.target.value) })}>
-                  {FFT_SIZES.map((size) => (
-                    <option key={size} value={size}>
-                      {size}
+                Direction
+                <select value={data.direction ?? 'outward'} data-testid="visualizer-direction" onChange={(event) => set({ direction: event.target.value as VisualizerBarDirection })}>
+                  {BAR_DIRECTION_IDS.map((id) => (
+                    <option key={id} value={id}>
+                      {BAR_DIRECTION_LABELS[id]}
                     </option>
                   ))}
                 </select>
               </label>
               <label className="mini-field">
-                색상 모드
-                <select value={data.colorMode} onChange={(event) => set({ colorMode: event.target.value as 'solid' | 'gradient' })}>
-                  <option value="gradient">gradient</option>
-                  <option value="solid">solid</option>
+                Spectrum Map
+                <select
+                  value={spectrumMap}
+                  data-testid="visualizer-spectrum-map"
+                  onChange={(event) => set({ spectrumMap: event.target.value as VisualizerSpectrumMapId })}
+                >
+                  {SPECTRUM_MAP_IDS.map((id) => (
+                    <option key={id} value={id} title={SPECTRUM_MAP_NOTES[id]}>
+                      {SPECTRUM_MAP_LABELS[id]}
+                    </option>
+                  ))}
                 </select>
               </label>
             </div>
-            <div className="field-grid">
-              <label className="mini-field">
-                주파수 하한 (Hz)
-                <input type="number" min={20} max={2000} step={10} value={data.frequencyMin} onChange={(event) => set({ frequencyMin: Number(event.target.value) })} />
+            {supportsReflection && (
+              <Slider
+                label="바닥 반사 (Reflection)"
+                value={data.reflection ?? (geometry === 'perspective' ? 0.5 : 0)}
+                min={0}
+                max={1}
+                step={0.02}
+                onChange={(value) => set({ reflection: value })}
+              />
+            )}
+            {supportsReflection && (
+              <label className="switch">
+                <span>피크 홀드 캡 (Peak Caps)</span>
+                <input type="checkbox" checked={Boolean(data.peakCaps)} onChange={(event) => set({ peakCaps: event.target.checked })} />
               </label>
-              <label className="mini-field">
-                주파수 상한 (Hz)
-                <input type="number" min={1000} max={20000} step={100} value={data.frequencyMax} onChange={(event) => set({ frequencyMax: Number(event.target.value) })} />
-              </label>
+            )}
+            {supportsAsymmetry && (
+              <Slider
+                label="비대칭 강도 (Asymmetry)"
+                value={data.asymmetry ?? (geometry === 'arc' ? 0.8 : 0)}
+                min={0}
+                max={1}
+                step={0.02}
+                onChange={(value) => set({ asymmetry: value })}
+              />
+            )}
+            <Slider label="Speed" value={data.speed ?? 1} min={0.25} max={2.5} step={0.05} onChange={(value) => set({ speed: value })} />
+            <Slider label="Trail" value={data.trail ?? 0.2} min={0} max={1} step={0.02} onChange={(value) => set({ trail: value })} />
+            <Slider
+              label="Bar Count"
+              value={data.barCount}
+              min={8}
+              max={192}
+              step={4}
+              format={(value) => Math.round(value)}
+              onChange={(value) => set({ barCount: Math.round(value) })}
+            />
+            {showsUnits && (
+              <Slider label="Bar Width" value={data.barWidth} min={0.1} max={1} step={0.02} onChange={(value) => set({ barWidth: value })} />
+            )}
+            {showsUnits && (
+              <Slider label="Bar Spacing" value={data.barSpacing} min={0} max={1} step={0.02} onChange={(value) => set({ barSpacing: value })} />
+            )}
+            {showsCorners && (
+              <Slider label="Corner Radius" value={data.cornerRadius ?? 0.5} min={0} max={1} step={0.02} onChange={(value) => set({ cornerRadius: value })} />
+            )}
+            {showsStroke && (
+              <Slider
+                label="Line Thickness"
+                value={data.lineThickness ?? 0.35}
+                min={0.02}
+                max={1}
+                step={0.02}
+                onChange={(value) => set({ lineThickness: value })}
+              />
+            )}
+            {radial && (
+              <Slider label="Ring Radius" value={data.radius} min={0.05} max={0.95} step={0.01} onChange={(value) => set({ radius: value })} />
+            )}
+            <label className="switch" style={{ marginTop: 4 }}>
+              <span>Visualizer Engine V2.2</span>
+              <input
+                type="checkbox"
+                checked={v2}
+                data-testid="visualizer-engine"
+                onChange={(event) => {
+                  if (!event.target.checked) {
+                    patch(layer, { geometry: undefined, renderStyle: undefined, motionStyle: undefined });
+                  }
+                }}
+              />
+            </label>
+            <div className="tiny-note">
+              {isRingGeometry(geometry) && !data.spectrumMap
+                ? `원형 기본값: ${SPECTRUM_MAP_LABELS[defaultSpectrumMap(geometry)]}`
+                : SPECTRUM_MAP_NOTES[spectrumMap]}
             </div>
-            <div className="field-grid">
-              <label className="mini-field">
-                Color 1
-                <input type="color" value={data.color1} onChange={(event) => set({ color1: event.target.value })} />
-              </label>
-              <label className="mini-field">
-                Color 2
-                <input type="color" value={data.color2} onChange={(event) => set({ color2: event.target.value })} />
-              </label>
-            </div>
-            <Slider label="Sensitivity" value={data.sensitivity} min={0.1} max={3} step={0.05} onChange={(value) => set({ sensitivity: value })} />
-            <Slider label="Smoothing" value={data.smoothing} min={0} max={0.95} step={0.01} onChange={(value) => set({ smoothing: value })} />
-            <Slider label="Bass" value={data.bass} min={0} max={3} step={0.05} onChange={(value) => set({ bass: value })} />
-            <Slider label="Mid" value={data.mid} min={0} max={3} step={0.05} onChange={(value) => set({ mid: value })} />
-            <Slider label="Treble" value={data.treble} min={0} max={3} step={0.05} onChange={(value) => set({ treble: value })} />
-          </div>
-        </div>
+          </Accordion>
+        </>
       )}
 
-      <div className="section">
-        <div className="section-head">{v2 ? 'Style Details' : 'Style'}</div>
-        <div className="section-body">
-          {v2 ? (
-            <>
-              <div className="field-grid">
-                <label className="mini-field">
-                  Direction
-                  <select value={data.direction ?? 'outward'} data-testid="visualizer-direction" onChange={(event) => set({ direction: event.target.value as VisualizerBarDirection })}>
-                    {BAR_DIRECTION_IDS.map((id) => (
-                      <option key={id} value={id}>
-                        {BAR_DIRECTION_LABELS[id]}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="mini-field">
-                  Layer Count
-                  <input
-                    type="number"
-                    min={1}
-                    max={4}
-                    step={1}
-                    value={data.layerCount ?? 2}
-                    data-testid="visualizer-layer-count"
-                    onChange={(event) => set({ layerCount: Math.min(4, Math.max(1, Number(event.target.value))) })}
-                  />
-                </label>
-              </div>
-              <Slider
-                label="Bar Count"
-                value={data.barCount}
-                min={8}
-                max={192}
-                step={4}
-                format={(value) => Math.round(value)}
-                onChange={(value) => set({ barCount: Math.round(value) })}
-              />
-              {showsUnits && (
-                <Slider label="Bar Width" value={data.barWidth} min={0.1} max={1} step={0.02} onChange={(value) => set({ barWidth: value })} />
-              )}
-              {showsUnits && (
-                <Slider label="Bar Spacing" value={data.barSpacing} min={0} max={1} step={0.02} onChange={(value) => set({ barSpacing: value })} />
-              )}
-              {showsCorners && (
-                <Slider label="Corner Radius" value={data.cornerRadius ?? 0.5} min={0} max={1} step={0.02} onChange={(value) => set({ cornerRadius: value })} />
-              )}
-              {showsStroke && (
-                <Slider
-                  label="Line Thickness"
-                  value={data.lineThickness ?? 0.35}
-                  min={0.02}
-                  max={1}
-                  step={0.02}
-                  onChange={(value) => set({ lineThickness: value })}
-                />
-              )}
-              {radial && (
-                <Slider label="Ring Radius" value={data.radius} min={0.05} max={0.95} step={0.01} onChange={(value) => set({ radius: value })} />
-              )}
-              {!showsUnits && !showsStroke && (
-                <Slider label="Range" value={data.radius} min={0.05} max={0.95} step={0.01} onChange={(value) => set({ radius: value })} />
-              )}
-            </>
-          ) : (
-            <>
-              <div className="field-grid">
-                <label className="mini-field">
-                  스타일
-                  <select value={data.style} onChange={(event) => set({ style: event.target.value as VisualizerConfig['style'] })}>
-                    <option value="bars">bars</option>
-                    <option value="dots">dots</option>
-                    <option value="outline">outline</option>
-                  </select>
-                </label>
-                <label className="mini-field">
-                  그라디언트 (°)
-                  <input type="number" step={5} value={data.gradientAngle} onChange={(event) => set({ gradientAngle: Number(event.target.value) })} />
-                </label>
-              </div>
-              <Slider label="Glow" value={data.glow} min={0} max={1} step={0.02} onChange={(value) => set({ glow: value })} />
-              <ColorField label="Glow 색" value={data.glowColor} onChange={(value) => set({ glowColor: value })} />
-              <Slider
-                label="Bar 수"
-                value={data.barCount}
-                min={8}
-                max={192}
-                step={4}
-                format={(value) => Math.round(value)}
-                onChange={(value) => set({ barCount: Math.round(value) })}
-              />
-              <Slider label="Bar Width" value={data.barWidth} min={0.1} max={1} step={0.02} onChange={(value) => set({ barWidth: value })} />
-              <Slider label="Bar Spacing" value={data.barSpacing} min={0} max={1} step={0.02} onChange={(value) => set({ barSpacing: value })} />
-              <Slider label="원형 반지름" value={data.radius} min={0.05} max={0.95} step={0.01} onChange={(value) => set({ radius: value })} />
-            </>
-          )}
-        </div>
-      </div>
+      {!v2 && (
+        <Accordion title="Legacy Response & Style" defaultOpen>
+          <div className="field-grid">
+            <label className="mini-field">
+              FFT Size
+              <select value={data.fftSize} onChange={(event) => set({ fftSize: Number(event.target.value) })}>
+                {FFT_SIZES.map((size) => (
+                  <option key={size} value={size}>
+                    {size}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="mini-field">
+              색상 모드
+              <select value={data.colorMode} onChange={(event) => set({ colorMode: event.target.value as 'solid' | 'gradient' })}>
+                <option value="gradient">gradient</option>
+                <option value="solid">solid</option>
+              </select>
+            </label>
+          </div>
+          <div className="field-grid">
+            <label className="mini-field">
+              Color 1
+              <input type="color" value={data.color1} onChange={(event) => set({ color1: event.target.value })} />
+            </label>
+            <label className="mini-field">
+              Color 2
+              <input type="color" value={data.color2} onChange={(event) => set({ color2: event.target.value })} />
+            </label>
+          </div>
+          <Slider label="Sensitivity" value={data.sensitivity} min={0.1} max={3} step={0.05} onChange={(value) => set({ sensitivity: value })} />
+          <Slider label="Smoothing" value={data.smoothing} min={0} max={0.95} step={0.01} onChange={(value) => set({ smoothing: value })} />
+          <Slider label="Glow" value={data.glow} min={0} max={1} step={0.02} onChange={(value) => set({ glow: value })} />
+          <Slider
+            label="Bar 수"
+            value={data.barCount}
+            min={8}
+            max={192}
+            step={4}
+            format={(value) => Math.round(value)}
+            onChange={(value) => set({ barCount: Math.round(value) })}
+          />
+        </Accordion>
+      )}
+
+      {presetModalOpen && (
+        <VisualizerPresetModal
+          current={data}
+          onApply={(next) => set(next)}
+          onClose={() => setPresetModalOpen(false)}
+        />
+      )}
     </>
   );
 }

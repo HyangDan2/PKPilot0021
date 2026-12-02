@@ -118,11 +118,11 @@ const RECT = { x: -500, y: -180, w: 1000, h: 360 };
 // ── WO-01 / WO-02: the matrix ──────────────────────────────────────────────
 
 describe('visualizer v2 — geometry and render style matrix', () => {
-  it('ships the seven geometries', () => {
-    expect(GEOMETRY_IDS).toEqual(['circular', 'elliptical', 'linear', 'mirror', 'ribbon', 'liquid', 'tunnel']);
+  it('ships the seven V2 geometries plus the two V2.2 cutting-edge ones', () => {
+    expect(GEOMETRY_IDS).toEqual(['circular', 'elliptical', 'linear', 'mirror', 'ribbon', 'liquid', 'tunnel', 'arc', 'perspective']);
   });
 
-  it('ships the six original render styles and the three V2.1 premium ones', () => {
+  it('ships the six original render styles, three V2.1 premium ones, and V2.2 glass-blade', () => {
     expect(RENDER_STYLE_IDS).toEqual([
       'bar',
       'rounded-bar',
@@ -133,6 +133,7 @@ describe('visualizer v2 — geometry and render style matrix', () => {
       'fine-bar',
       'spike',
       'thin-wave',
+      'glass-blade',
     ]);
   });
 
@@ -287,8 +288,22 @@ describe('visualizer v2 — motion styles', () => {
 // ── WO-04: colour ─────────────────────────────────────────────────────────
 
 describe('visualizer v2 — dynamic colour', () => {
-  it('ships the six classic palettes and the four premium ones, premium first', () => {
-    expect(PALETTE_IDS).toEqual(['frost', 'silk', 'prism', 'nova', 'aurora', 'sunset', 'ocean', 'sakura', 'inferno', 'cosmic']);
+  it('ships the six classic palettes and the seven premium/iridescent ones, premium first', () => {
+    expect(PALETTE_IDS).toEqual([
+      'frost',
+      'silk',
+      'prism',
+      'nova',
+      'opal',
+      'kinetix',
+      'champagne',
+      'aurora',
+      'sunset',
+      'ocean',
+      'sakura',
+      'inferno',
+      'cosmic',
+    ]);
     expect(COLOR_MODE_IDS).toEqual(['solid', 'gradient', 'cycle']);
   });
 
@@ -362,8 +377,15 @@ describe('visualizer v2 — dynamic colour', () => {
 // ── WO-06: presets and templates ──────────────────────────────────────────
 
 describe('visualizer v2 — presets', () => {
-  it('ships the four V2.1 premium designs first, then the eight corrected looks', () => {
+  it('ships the four V2.3 Atelier WebGL2 shaders, three V2.2 cutting-edge designs, four V2.1 premium designs, and eight classic looks', () => {
     expect(V2_PRESETS.map((preset) => preset.name)).toEqual([
+      'OPAL FLUID',
+      'PRISM CAUSTICS',
+      'ECLIPSE CORONA',
+      'MONOLITH 01',
+      'KINETIX',
+      'OPAL',
+      'ECLIPSE',
       'PURE',
       'SILK',
       'PRISM',
@@ -487,11 +509,28 @@ describe('visualizer v2 — templates keep working', () => {
     }
   });
 
-  it('leaves a legacy project file on the legacy renderer', () => {
+  it('starts new default projects on V2.3 OPAL FLUID while leaving legacy configs on the legacy renderer', () => {
     const layers = createDefaultLayers('16:9');
     const visualizer = layers.find((layer) => layer.type === 'visualizer');
     expect(visualizer?.type).toBe('visualizer');
-    if (visualizer?.type === 'visualizer') expect(isVisualizerV2(visualizer.data)).toBe(false);
+    if (visualizer?.type === 'visualizer') {
+      expect(isVisualizerV2(visualizer.data)).toBe(true);
+      expect(visualizer.data.shader).toBe('opal-fluid');
+      expect(visualizer.data.geometry).toBe('arc');
+    }
+    expect(isVisualizerV2({ ...DEFAULT_VISUALIZER })).toBe(false);
+  });
+
+  it('draws every V2.3 WebGL2 optical shader preset deterministically in headless fallback mode', () => {
+    const frame = frameAt(2.1);
+    for (const shader of ['opal-fluid', 'prism-caustics', 'eclipse-corona', 'monolith'] as const) {
+      const a = recordingCtx();
+      const b = recordingCtx();
+      drawVisualizerV2(a.ctx, frame, v2Config({ shader, geometry: 'arc' }), RECT);
+      drawVisualizerV2(b.ctx, frame, v2Config({ shader, geometry: 'arc' }), RECT);
+      expect(painted(a.calls), shader).toBeGreaterThan(0);
+      expect(a.calls, shader).toEqual(b.calls);
+    }
   });
 });
 

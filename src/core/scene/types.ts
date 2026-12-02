@@ -260,11 +260,34 @@ export interface VisualizerConfig {
   // Phase A/B renderer exactly as before, so saved projects and the eight
   // Phase B templates keep their look until their owner opts in.
   /** Set → this layer is drawn by `drawVisualizerV2`. */
-  geometry?: 'circular' | 'elliptical' | 'linear' | 'mirror' | 'ribbon' | 'liquid' | 'tunnel';
-  renderStyle?: 'bar' | 'rounded-bar' | 'block' | 'dot' | 'line' | 'filled-wave' | 'fine-bar' | 'spike' | 'thin-wave';
+  geometry?: 'circular' | 'elliptical' | 'linear' | 'mirror' | 'ribbon' | 'liquid' | 'tunnel' | 'arc' | 'perspective';
+  renderStyle?:
+    | 'bar'
+    | 'rounded-bar'
+    | 'block'
+    | 'dot'
+    | 'line'
+    | 'filled-wave'
+    | 'fine-bar'
+    | 'spike'
+    | 'thin-wave'
+    | 'glass-blade';
   motionStyle?: 'serene' | 'dreamy' | 'bouncy' | 'groovy' | 'powerful' | 'dramatic';
   /** Named palette for the colour system. */
-  palette?: 'frost' | 'silk' | 'prism' | 'nova' | 'aurora' | 'sunset' | 'ocean' | 'sakura' | 'inferno' | 'cosmic';
+  palette?:
+    | 'frost'
+    | 'silk'
+    | 'prism'
+    | 'nova'
+    | 'opal'
+    | 'kinetix'
+    | 'champagne'
+    | 'aurora'
+    | 'sunset'
+    | 'ocean'
+    | 'sakura'
+    | 'inferno'
+    | 'cosmic';
   /** Overall energy multiplier (V2). */
   intensity?: number;
   /** Motion speed multiplier (V2). */
@@ -290,7 +313,17 @@ export interface VisualizerConfig {
    * every other shape, so a row or ribbon layer keeps the picture it had.
    */
   spectrumMap?: 'raw' | 'balanced' | 'symmetric' | 'repeated';
+  /** Floor mirror reflection intensity 0…1 (V2.2: linear, mirror, perspective). */
+  reflection?: number;
+  /** Floating luminous peak-hold caps above bars (V2.2). */
+  peakCaps?: boolean;
+  /** Directional asymmetry 0…1 for tilted orbits / sculpted arcs (V2.2: ECLIPSE, OPAL). */
+  asymmetry?: number;
+  /** V2.3 WebGL2 optical shader mode (overrides geometric bars when set). */
+  shader?: VisualizerShaderId;
 }
+
+export type VisualizerShaderId = 'opal-fluid' | 'prism-caustics' | 'eclipse-corona' | 'monolith';
 
 export interface TextData {
   content: string;

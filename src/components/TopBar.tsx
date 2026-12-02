@@ -15,16 +15,33 @@ interface Props {
   onSave: () => void;
   onExport: () => void;
   onAbout: () => void;
-  /** Tablet only: the side panels live in drawers, these toggle them. */
+  onOpenTemplates?: () => void;
+  onOpenSamples?: () => void;
+  onOpenEffects?: () => void;
+  /** Desktop & tablet panel collapse toggles. */
   panels?: {
     leftOpen: boolean;
     rightOpen: boolean;
+    timelineOpen?: boolean;
     onToggleLeft: () => void;
     onToggleRight: () => void;
+    onToggleTimeline?: () => void;
   };
 }
 
-export function TopBar({ controller, state, busy, onOpen, onSave, onExport, onAbout, panels }: Props) {
+export function TopBar({
+  controller,
+  state,
+  busy,
+  onOpen,
+  onSave,
+  onExport,
+  onAbout,
+  onOpenTemplates,
+  onOpenSamples,
+  onOpenEffects,
+  panels,
+}: Props) {
   const [name, setName] = useState(state.project.name);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
@@ -45,15 +62,25 @@ export function TopBar({ controller, state, busy, onOpen, onSave, onExport, onAb
     else setName(state.project.name);
   };
 
+  const activeEffectsCount = [
+    state.project.effects.rain.enabled,
+    state.project.effects.snow.enabled,
+    state.project.effects.particles.enabled,
+    state.project.effects.grain.enabled,
+    state.project.effects.glow.enabled,
+    state.project.effects.vignette.enabled,
+    state.project.effects.kenBurns.enabled,
+    state.project.effects.reactiveZoom.enabled,
+  ].filter(Boolean).length;
+
   return (
     <header className="topbar">
       <div className="brand">
         <span className="brand-mark">
-          <Icons.sparkle size={16} />
+          <Icons.sparkle size={15} />
         </span>
         <div>
           <div className="brand-name">LJÓMA</div>
-          <div className="brand-sub">Music Visualization Studio</div>
         </div>
       </div>
 
@@ -84,7 +111,7 @@ export function TopBar({ controller, state, busy, onOpen, onSave, onExport, onAb
             </button>
             <div className="menu-sep" />
             <button className="menu-item" onClick={() => { setMenuOpen(false); onAbout(); }} data-testid="about-menu-item">
-              <Icons.sparkle size={13} /> 정보 (About LJÓMA)
+              <Icons.sparkle size={13} /> 정보 (About LJÓMA {APP_INFO.version})
             </button>
             <div className="menu-sep" />
             <div className="menu-keys">
@@ -105,31 +132,6 @@ export function TopBar({ controller, state, busy, onOpen, onSave, onExport, onAb
         )}
       </div>
 
-      {panels && (
-        <div className="tb-group tablet-panels">
-          <button
-            className={`btn ghost ${panels.leftOpen ? 'active' : ''}`}
-            onClick={panels.onToggleLeft}
-            aria-pressed={panels.leftOpen}
-            aria-controls="tablet-left-drawer"
-            title="Media · Playlist · Template 패널"
-            data-testid="tablet-toggle-left"
-          >
-            <Icons.music size={14} /> Media
-          </button>
-          <button
-            className={`btn ghost ${panels.rightOpen ? 'active' : ''}`}
-            onClick={panels.onToggleRight}
-            aria-pressed={panels.rightOpen}
-            aria-controls="tablet-right-drawer"
-            title="Inspector 패널"
-            data-testid="tablet-toggle-right"
-          >
-            <Icons.layers size={14} /> Inspector
-          </button>
-        </div>
-      )}
-
       <input
         className="project-name"
         value={name}
@@ -142,15 +144,26 @@ export function TopBar({ controller, state, busy, onOpen, onSave, onExport, onAb
       />
 
       <div className="tb-group">
-        <button className="btn ghost" onClick={() => controller.newProject()} title="새 프로젝트">
-          <Icons.plus size={14} /> 새 프로젝트
-        </button>
-        <button className="btn ghost" onClick={onOpen} title="프로젝트 JSON 열기">
-          <Icons.folder size={14} /> 열기
-        </button>
-        <button className="btn ghost" onClick={onSave} title="프로젝트 JSON 저장 (Ctrl/Cmd+S)">
-          <Icons.save size={14} /> 저장
-        </button>
+        {onOpenTemplates && (
+          <button className="btn ghost" onClick={onOpenTemplates} title="템플릿 · 빠른 배치 갤러리" data-testid="open-templates-modal">
+            <Icons.layers size={13} /> 템플릿
+          </button>
+        )}
+        {onOpenSamples && (
+          <button className="btn ghost" onClick={onOpenSamples} title="샘플 오디오 · 샘플 배경 라이브러리" data-testid="open-samples-modal">
+            <Icons.music size={13} /> 샘플
+          </button>
+        )}
+        {onOpenEffects && (
+          <button
+            className={`btn ghost ${activeEffectsCount > 0 ? 'active' : ''}`}
+            onClick={onOpenEffects}
+            title="전역 씬 이펙트 (비 · 눈 · 파티클 · 카메라)"
+            data-testid="open-effects-modal"
+          >
+            <Icons.sparkle size={13} /> 이펙트{activeEffectsCount > 0 ? ` (${activeEffectsCount})` : ''}
+          </button>
+        )}
       </div>
 
       <div className="tb-group">
@@ -161,7 +174,7 @@ export function TopBar({ controller, state, busy, onOpen, onSave, onExport, onAb
           title="실행 취소 (Ctrl/Cmd+Z)"
           aria-label="실행 취소"
         >
-          <Icons.undo size={15} />
+          <Icons.undo size={14} />
         </button>
         <button
           className="btn icon"
@@ -170,7 +183,7 @@ export function TopBar({ controller, state, busy, onOpen, onSave, onExport, onAb
           title="다시 실행 (Ctrl/Cmd+Shift+Z)"
           aria-label="다시 실행"
         >
-          <Icons.redo size={15} />
+          <Icons.redo size={14} />
         </button>
       </div>
 
@@ -182,9 +195,41 @@ export function TopBar({ controller, state, busy, onOpen, onSave, onExport, onAb
         </span>
       )}
 
+      {panels && (
+        <div className="tb-group panel-toggles">
+          <button
+            className={`btn tiny ghost ${panels.leftOpen ? 'active' : ''}`}
+            onClick={panels.onToggleLeft}
+            aria-pressed={panels.leftOpen}
+            title="왼쪽 미디어 패널 열기/접기"
+            data-testid="toggle-left-panel"
+          >
+            Media
+          </button>
+          {panels.onToggleTimeline && (
+            <button
+              className={`btn tiny ghost ${panels.timelineOpen ? 'active' : ''}`}
+              onClick={panels.onToggleTimeline}
+              aria-pressed={panels.timelineOpen}
+              title="하단 타임라인 열기/접기"
+              data-testid="toggle-timeline-panel"
+            >
+              Timeline
+            </button>
+          )}
+          <button
+            className={`btn tiny ghost ${panels.rightOpen ? 'active' : ''}`}
+            onClick={panels.onToggleRight}
+            aria-pressed={panels.rightOpen}
+            title="오른쪽 인스펙터 패널 열기/접기"
+            data-testid="toggle-right-panel"
+          >
+            Inspector
+          </button>
+        </div>
+      )}
+
       <ThemeToggle theme={theme} onToggle={toggleTheme} />
-      <span className="pill" title={`LJÓMA ${APP_INFO.version}`}>{APP_INFO.version}</span>
-      <span className="pill">SONA {APP_INFO.upstream.short}</span>
       <button className="btn primary" onClick={onExport} title="영상 내보내기 (MP4 + YouTube 패키지)" data-testid="export-button">
         <Icons.export size={14} /> Export
       </button>

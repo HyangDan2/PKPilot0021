@@ -97,17 +97,23 @@ export function hasCustomStops(config: Pick<VisualizerConfig, 'gradientStops'>):
   return Array.isArray(config.gradientStops) && config.gradientStops.filter(isHexColor).length >= 2;
 }
 
+export function hexToRgba(hex: string, alpha: number): string {
+  const [r, g, b] = toRgb(isHexColor(hex) ? hex : '#ffffff');
+  return `rgba(${r},${g},${b},${Math.max(0, Math.min(1, alpha)).toFixed(3)})`;
+}
+
 /**
- * The stops of the crisp core stroke. A premium palette is drawn a little
- * lighter than its glow, which is what separates a sharp centre from the soft
- * ring around it; a custom gradient keeps its author's colours untouched.
+ * The stops of the crisp core stroke. V2.1 monochrome ramps get lifted slightly
+ * toward white; V2.2 iridescent pastel ramps keep their rich creamy hues intact.
  */
 export function coreStops(
   config: Pick<VisualizerConfig, 'gradientStops' | 'palette' | 'color1' | 'color2'>,
 ): string[] {
   const stops = rampStops(config);
   if (hasCustomStops(config)) return stops;
-  if (!PALETTES[clampPalette(config.palette)].premium) return stops;
+  const id = clampPalette(config.palette);
+  if (id === 'opal' || id === 'kinetix' || id === 'champagne') return stops;
+  if (!PALETTES[id].premium) return stops;
   return stops.map((stop) => mixHex(stop, '#FFFFFF', 0.24));
 }
 

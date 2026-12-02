@@ -13,7 +13,16 @@
 
 import type { VisualizerConfig } from '../../scene/types';
 
-export type VisualizerGeometryId = 'circular' | 'elliptical' | 'linear' | 'mirror' | 'ribbon' | 'liquid' | 'tunnel';
+export type VisualizerGeometryId =
+  | 'circular'
+  | 'elliptical'
+  | 'linear'
+  | 'mirror'
+  | 'ribbon'
+  | 'liquid'
+  | 'tunnel'
+  | 'arc'
+  | 'perspective';
 
 export type VisualizerRenderStyleId =
   | 'bar'
@@ -25,20 +34,24 @@ export type VisualizerRenderStyleId =
   // V2.1 premium styles — the reference designs of WO-04.
   | 'fine-bar'
   | 'spike'
-  | 'thin-wave';
+  | 'thin-wave'
+  // V2.2 cutting-edge editorial style — frosted translucent pastel blades.
+  | 'glass-blade';
 
 export type VisualizerMotionStyleId = 'serene' | 'dreamy' | 'bouncy' | 'groovy' | 'powerful' | 'dramatic';
 
 /**
- * Named colour ramps. The four `premium` ramps sit at the head of the list and
- * are the default: white and low-chroma silver / ice-blue / pale lavender, so a
- * new V2 layer starts on the V2.1 look instead of a saturated gradient.
+ * Named colour ramps. The `premium` ramps sit at the head of the list:
+ * white/silver/ice plus fluid iridescent pastel tones (OPAL, KINETIX, CHAMPAGNE).
  */
 export type VisualizerPaletteId =
   | 'frost'
   | 'silk'
   | 'prism'
   | 'nova'
+  | 'opal'
+  | 'kinetix'
+  | 'champagne'
   | 'aurora'
   | 'sunset'
   | 'ocean'
@@ -51,7 +64,17 @@ export type VisualizerColorMode2 = 'solid' | 'gradient' | 'cycle';
 
 export type VisualizerBarDirection = 'inward' | 'outward' | 'both';
 
-export const GEOMETRY_IDS: VisualizerGeometryId[] = ['circular', 'elliptical', 'linear', 'mirror', 'ribbon', 'liquid', 'tunnel'];
+export const GEOMETRY_IDS: VisualizerGeometryId[] = [
+  'circular',
+  'elliptical',
+  'linear',
+  'mirror',
+  'ribbon',
+  'liquid',
+  'tunnel',
+  'arc',
+  'perspective',
+];
 
 export const GEOMETRY_LABELS: Record<VisualizerGeometryId, string> = {
   circular: 'Circular',
@@ -61,16 +84,20 @@ export const GEOMETRY_LABELS: Record<VisualizerGeometryId, string> = {
   ribbon: 'Ribbon',
   liquid: 'Liquid',
   tunnel: 'Tunnel',
+  arc: 'Sculpted Arc',
+  perspective: 'Perspective Plane',
 };
 
 export const GEOMETRY_NOTES: Record<VisualizerGeometryId, string> = {
   circular: '원형 링 주위로 방사',
-  elliptical: '가로·세로·회전을 따로 쓰는 타원 링',
+  elliptical: '가로·세로·회전·비대칭을 쓰는 타원 링',
   linear: '한 줄 스펙트럼',
   mirror: '가운데를 기준으로 위아래 대칭',
   ribbon: '흐르는 리본 띠',
   liquid: '물결치는 액체 형태',
   tunnel: '중심으로 이어지는 원근 링',
+  arc: '좌측에서 우측으로 유려하게 흩어지는 비대칭 곡선 조형 (OPAL)',
+  perspective: '좌측 전경에서 우측 소실점으로 뻗는 3D 대각선 원근 평면 (KINETIX)',
 };
 
 export const RENDER_STYLE_IDS: VisualizerRenderStyleId[] = [
@@ -83,6 +110,7 @@ export const RENDER_STYLE_IDS: VisualizerRenderStyleId[] = [
   'fine-bar',
   'spike',
   'thin-wave',
+  'glass-blade',
 ];
 
 export const RENDER_STYLE_LABELS: Record<VisualizerRenderStyleId, string> = {
@@ -95,12 +123,14 @@ export const RENDER_STYLE_LABELS: Record<VisualizerRenderStyleId, string> = {
   'fine-bar': 'Fine Bar',
   spike: 'Spike',
   'thin-wave': 'Thin Wave',
+  'glass-blade': 'Glass Blade',
 };
 
 export const RENDER_STYLE_NOTES: Partial<Record<VisualizerRenderStyleId, string>> = {
   'fine-bar': '머리카락 굵기의 촘촘한 Bar — PURE',
-  spike: '끝이 뾰족한 방사 스파이크 — NOVA',
+  spike: '끝이 뾰족한 방사 스파이크 — NOVA / ECLIPSE',
   'thin-wave': '여러 가닥의 얇은 곡선 — SILK',
+  'glass-blade': '반투명 유리 질감과 하이라이트 엣지를 가진 테이퍼드 블레이드 — OPAL / KINETIX',
 };
 
 export const MOTION_STYLE_IDS: VisualizerMotionStyleId[] = ['serene', 'dreamy', 'bouncy', 'groovy', 'powerful', 'dramatic'];
@@ -128,6 +158,9 @@ export const PALETTE_IDS: VisualizerPaletteId[] = [
   'silk',
   'prism',
   'nova',
+  'opal',
+  'kinetix',
+  'champagne',
   'aurora',
   'sunset',
   'ocean',
@@ -139,20 +172,21 @@ export const PALETTE_IDS: VisualizerPaletteId[] = [
 export interface PaletteSpec {
   id: VisualizerPaletteId;
   label: string;
-  /** Two to four hex stops, dark → light as authored. */
+  /** Three hex stops, authored for smooth iridescent progression. */
   stops: [string, string, string];
-  /** True for the white / low-chroma ramps of V2.1 (WO-02). */
+  /** True for the white / low-chroma / iridescent pastel ramps of V2.1 & V2.2. */
   premium?: boolean;
 }
 
 export const PALETTES: Record<VisualizerPaletteId, PaletteSpec> = {
-  // Premium ramps: white core, silver, ice blue and pale lavender. They never
-  // go past the low-chroma range, which is what keeps the outline crisp and the
-  // glow quiet on a dark background.
+  // Premium ramps: white core, silver, ice blue, pale lavender, and V2.2 iridescent pastels.
   frost: { id: 'frost', label: 'Frost · White', premium: true, stops: ['#FFFFFF', '#F4F7FB', '#D6E0EC'] },
   silk: { id: 'silk', label: 'Silk · Lavender', premium: true, stops: ['#FAF7FF', '#E4DCF6', '#C7D9F2'] },
   prism: { id: 'prism', label: 'Prism · Silver', premium: true, stops: ['#FFFFFF', '#E6EDF6', '#B9CADF'] },
   nova: { id: 'nova', label: 'Nova · Ice', premium: true, stops: ['#FFFFFF', '#E4F2FF', '#9FCBF7'] },
+  opal: { id: 'opal', label: 'Opal · Iridescent', premium: true, stops: ['#FFB8A2', '#E5B2FF', '#8EECE2'] },
+  kinetix: { id: 'kinetix', label: 'Kinetix · Pastel', premium: true, stops: ['#F78F9C', '#FFEBC2', '#7CE8DC'] },
+  champagne: { id: 'champagne', label: 'Champagne · Pearl', premium: true, stops: ['#FFC2B0', '#DFB8FF', '#9BE8F0'] },
   aurora: { id: 'aurora', label: 'Aurora', stops: ['#4DFFC8', '#8F7BFF', '#FF7BD5'] },
   sunset: { id: 'sunset', label: 'Sunset', stops: ['#FF9A3C', '#FF5F7E', '#D62BB0'] },
   ocean: { id: 'ocean', label: 'Ocean', stops: ['#2F8BFF', '#35E0FF', '#EAF7FF'] },
@@ -178,18 +212,18 @@ export const BAR_DIRECTION_LABELS: Record<VisualizerBarDirection, string> = {
 };
 
 /**
- * WO-02 matrix: which render styles a geometry supports.
- * Linear and mirror are horizontal rows, the ring geometries carry every style,
- * the flowing shapes read as line/filled-wave and the tunnel as dot/line/filled.
+ * WO-02 + V2.2 matrix: which render styles a geometry supports.
  */
 export const RENDER_MATRIX: Record<VisualizerGeometryId, VisualizerRenderStyleId[]> = {
-  circular: ['bar', 'rounded-bar', 'block', 'dot', 'line', 'filled-wave', 'fine-bar', 'spike', 'thin-wave'],
-  elliptical: ['bar', 'rounded-bar', 'block', 'dot', 'line', 'filled-wave', 'fine-bar', 'spike', 'thin-wave'],
-  linear: ['bar', 'rounded-bar', 'block', 'dot', 'line', 'filled-wave', 'fine-bar', 'spike'],
-  mirror: ['bar', 'rounded-bar', 'block', 'dot', 'line', 'filled-wave', 'fine-bar', 'spike'],
+  circular: ['bar', 'rounded-bar', 'block', 'dot', 'line', 'filled-wave', 'fine-bar', 'spike', 'thin-wave', 'glass-blade'],
+  elliptical: ['bar', 'rounded-bar', 'block', 'dot', 'line', 'filled-wave', 'fine-bar', 'spike', 'thin-wave', 'glass-blade'],
+  linear: ['bar', 'rounded-bar', 'block', 'dot', 'line', 'filled-wave', 'fine-bar', 'spike', 'glass-blade'],
+  mirror: ['bar', 'rounded-bar', 'block', 'dot', 'line', 'filled-wave', 'fine-bar', 'spike', 'glass-blade'],
   ribbon: ['line', 'filled-wave', 'thin-wave'],
   liquid: ['line', 'filled-wave', 'thin-wave'],
   tunnel: ['dot', 'line', 'filled-wave'],
+  arc: ['glass-blade', 'fine-bar', 'spike', 'thin-wave'],
+  perspective: ['glass-blade', 'bar', 'rounded-bar', 'fine-bar', 'line'],
 };
 
 /** Styles a geometry may use, in matrix order. */
@@ -240,11 +274,10 @@ export interface VisualizerV2Preset {
   note: string;
   config: Partial<VisualizerConfig>;
   /**
+   * `cutting-edge` marks the V2.2 editorial designs (KINETIX / OPAL / ECLIPSE);
    * `premium` marks the four V2.1 reference designs (PURE / SILK / PRISM / NOVA).
-   * They are ordinary presets — selectable, editable and exportable like the
-   * rest — the flag only lets the Inspector present them as their own group.
    */
-  group?: 'premium' | 'classic';
+  group?: 'cutting-edge' | 'premium' | 'classic';
 }
 
 const preset = (
@@ -255,7 +288,7 @@ const preset = (
   motionStyle: VisualizerMotionStyleId,
   palette: VisualizerPaletteId,
   config: Partial<VisualizerConfig> = {},
-  group: 'premium' | 'classic' = 'classic',
+  group: 'cutting-edge' | 'premium' | 'classic' = 'classic',
   /**
    * The palette name in the four-word note. A preset that carries its own
    * low-chroma stops still names a palette (the fallback), but the note should
@@ -284,11 +317,177 @@ const preset = (
     // V2 draws with its own Intensity, so the analyser map sits lower: the
     // default 1.15 of the legacy presets clipped most bars to full height.
     sensitivity: 0.8,
+    shader: undefined,
     ...config,
   },
 });
 
 export const V2_PRESETS: VisualizerV2Preset[] = [
+  // ── V2.3 Atelier WebGL2 Optical Shader Designs ────────────────────────
+  preset(
+    'opal-fluid',
+    'OPAL FLUID',
+    'arc',
+    'glass-blade',
+    'dreamy',
+    'opal',
+    {
+      shader: 'opal-fluid',
+      barCount: 72,
+      intensity: 1.0,
+      speed: 0.85,
+      glow: 0.58,
+      trail: 0,
+      colorMode: 'gradient',
+    },
+    'cutting-edge',
+    'Liquid Pearl',
+  ),
+  preset(
+    'prism-caustics',
+    'PRISM CAUSTICS',
+    'perspective',
+    'glass-blade',
+    'serene',
+    'champagne',
+    {
+      shader: 'prism-caustics',
+      barCount: 72,
+      intensity: 1.0,
+      speed: 0.9,
+      glow: 0.62,
+      trail: 0,
+      colorMode: 'gradient',
+    },
+    'cutting-edge',
+    'Optical Dispersion',
+  ),
+  preset(
+    'eclipse-corona',
+    'ECLIPSE CORONA',
+    'elliptical',
+    'spike',
+    'dramatic',
+    'champagne',
+    {
+      shader: 'eclipse-corona',
+      barCount: 72,
+      intensity: 1.05,
+      speed: 0.85,
+      glow: 0.65,
+      trail: 0,
+      asymmetry: 0.9,
+      colorMode: 'gradient',
+    },
+    'cutting-edge',
+    'Asymmetric Corona',
+  ),
+  preset(
+    'monolith',
+    'MONOLITH 01',
+    'linear',
+    'line',
+    'serene',
+    'frost',
+    {
+      shader: 'monolith',
+      barCount: 72,
+      intensity: 1.0,
+      speed: 0.9,
+      glow: 0.25,
+      trail: 0,
+      colorMode: 'solid',
+      color1: '#fffaf4',
+    },
+    'cutting-edge',
+    'Swiss Minimal 1px',
+  ),
+
+  // ── V2.2 Cutting-Edge Editorial Designs ───────────────────────────────
+  // KINETIX — diagonal 3D perspective plane of translucent pastel glass blades
+  // receding into depth with silky perspective floor reflection.
+  preset(
+    'kinetix',
+    'KINETIX',
+    'perspective',
+    'glass-blade',
+    'groovy',
+    'kinetix',
+    {
+      barCount: 56,
+      barWidth: 0.56,
+      barSpacing: 0.34,
+      lineThickness: 0.32,
+      direction: 'outward',
+      intensity: 1.05,
+      speed: 0.85,
+      glow: 0.42,
+      trail: 0.14,
+      layerCount: 1,
+      smoothness: 0.24,
+      reflection: 0.52,
+      peakCaps: true,
+      colorMode: 'gradient',
+      gradientAngle: 0,
+    },
+    'cutting-edge',
+  ),
+  // OPAL — sweeping asymmetric sculptural arc of pearlescent pastel blades,
+  // tall and dense on the left, dissolving into micro-stardust on the right.
+  preset(
+    'opal',
+    'OPAL',
+    'arc',
+    'glass-blade',
+    'dreamy',
+    'opal',
+    {
+      barCount: 68,
+      barWidth: 0.62,
+      barSpacing: 0.28,
+      lineThickness: 0.28,
+      direction: 'outward',
+      intensity: 1.08,
+      speed: 0.72,
+      glow: 0.48,
+      trail: 0.22,
+      layerCount: 2,
+      smoothness: 0.34,
+      asymmetry: 0.82,
+      colorMode: 'gradient',
+      gradientAngle: 15,
+    },
+    'cutting-edge',
+  ),
+  // ECLIPSE — tilted asymmetric elliptical orbit: whisper-short pearl ticks
+  // on the near arc, soaring tapered iridescent rays on the opposite diagonal.
+  preset(
+    'eclipse',
+    'ECLIPSE',
+    'elliptical',
+    'spike',
+    'dramatic',
+    'champagne',
+    {
+      radius: 0.52,
+      barCount: 160,
+      barWidth: 0.52,
+      barSpacing: 0.22,
+      lineThickness: 0.44,
+      direction: 'outward',
+      intensity: 1.08,
+      speed: 0.75,
+      glow: 0.45,
+      trail: 0.14,
+      layerCount: 1,
+      smoothness: 0.22,
+      asymmetry: 0.88,
+      colorMode: 'gradient',
+      gradientAngle: 35,
+    },
+    'cutting-edge',
+  ),
+
   // ── V2.1 premium reference designs (WO-04) ────────────────────────────
   // PURE — a white circular ring of hairline bars. Restraint is the design:
   // one thin unit width, almost no trail, a quiet glow, a slow breath.
@@ -612,6 +811,21 @@ export function v2PresetById(id: string): VisualizerV2Preset | null {
   return V2_PRESETS.find((item) => item.id === id) ?? null;
 }
 
+/** V2.3 Atelier WebGL2 optical shaders + V2.2 Cutting-Edge editorial designs. */
+export const CUTTING_EDGE_PRESET_IDS = [
+  'opal-fluid',
+  'prism-caustics',
+  'eclipse-corona',
+  'monolith',
+  'kinetix',
+  'opal',
+  'eclipse',
+] as const;
+
+export function cuttingEdgePresets(): VisualizerV2Preset[] {
+  return CUTTING_EDGE_PRESET_IDS.map((id) => v2PresetById(id)).filter((item): item is VisualizerV2Preset => Boolean(item));
+}
+
 /** The four V2.1 reference designs, in the order the work order lists them. */
 export const PREMIUM_PRESET_IDS = ['pure', 'silk', 'prism', 'nova'] as const;
 
@@ -620,7 +834,7 @@ export function premiumPresets(): VisualizerV2Preset[] {
 }
 
 export function classicPresets(): VisualizerV2Preset[] {
-  return V2_PRESETS.filter((item) => item.group !== 'premium');
+  return V2_PRESETS.filter((item) => item.group !== 'premium' && item.group !== 'cutting-edge');
 }
 
 /** Fields the V2 inspector writes; used to seed a legacy layer when V2 is enabled. */

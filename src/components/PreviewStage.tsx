@@ -100,7 +100,7 @@ export function PreviewStage({ controller, state, mode = 'desktop' }: Props) {
     };
   }, []);
 
-  const pad = mode === 'mobile' ? 2 : 16;
+  const pad = mode === 'mobile' ? 2 : 6;
   const fit = Math.min((box.w - pad * 2) / comp.width, (box.h - pad * 2) / comp.height);
   const scale = Math.max(0.05, fit * zoom);
   const displayW = Math.floor(comp.width * scale);

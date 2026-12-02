@@ -94,6 +94,8 @@ export function visualizerContentRect(config: VisualizerConfig, rect: PixelRect)
   let env: Envelope;
   if (s.geometry === 'linear' || s.geometry === 'mirror') {
     env = rowEnvelope(halfW, halfH, s.direction, s.geometry === 'mirror');
+  } else if (s.geometry === 'arc' || s.geometry === 'perspective') {
+    env = { left: -halfW, right: halfW, top: -halfH, bottom: halfH };
   } else if (s.geometry === 'circular' || s.geometry === 'elliptical') {
     env = ringEnvelope(s, halfW, halfH, short);
   } else if (s.geometry === 'ribbon') {

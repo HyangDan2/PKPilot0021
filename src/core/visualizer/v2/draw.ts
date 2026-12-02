@@ -15,7 +15,9 @@
 import type { VisualizerConfig } from '../../scene/types';
 import type { VisualizerFrame } from '../frame';
 import { appendSmoothLoop, roundedRect, smoothClosedPath, smoothPath } from '../path';
-import { colorMode2, haloColorFor, paintForV2, solidColor, type Paint } from './color';
+import { drawMultiPassBloom } from './bloom';
+import { colorMode2, coreStops, haloColorFor, hexToRgba, mixHex, paintForV2, rampOffset, sampleRamp, solidColor, type Paint } from './color';
+import { drawShaderVisualizer } from './shader';
 import { modulateBars, motionProfile, shapeShift } from './motion';
 import { mapSpectrum, resolveSpectrumMap, type VisualizerSpectrumMapId } from './mapping';
 import { unitReach } from './reach';
@@ -51,6 +53,12 @@ export interface V2Settings {
   lineThickness: number;
   /** Ring radius as a fraction of the elliptical extent. */
   radius: number;
+  /** Mirror floor reflection intensity 0…1 (V2.2). */
+  reflection: number;
+  /** Floating luminous peak-hold caps (V2.2). */
+  peakCaps: boolean;
+  /** Directional asymmetry 0…1 for orbits & arcs (V2.2). */
+  asymmetry: number;
 }
 
 const clamp = (value: number, min: number, max: number) => (value < min ? min : value > max ? max : value);
@@ -80,6 +88,9 @@ export function v2Settings(config: VisualizerConfig): V2Settings {
     cornerRadius: clamp(config.cornerRadius ?? 0.5, 0, 1),
     lineThickness: clamp(config.lineThickness ?? 0.35, 0.02, 1),
     radius: clamp(config.radius ?? 0.5, 0.05, 0.95),
+    reflection: clamp01(config.reflection ?? (geometry === 'perspective' ? 0.5 : 0)),
+    peakCaps: Boolean(config.peakCaps),
+    asymmetry: clamp01(config.asymmetry ?? (geometry === 'arc' ? 0.8 : 0)),
   };
 }
 
@@ -535,6 +546,8 @@ function drawRing(
     const hair = hairWidth(short, s.lineThickness);
     const gap = hair * 1.4;
     const alpha = ctx.globalAlpha;
+    const asym = s.asymmetry;
+    const biasAngle = -Math.PI * 0.22; // upper-right diagonal flare for ECLIPSE
     ctx.lineCap = 'butt';
     ctx.lineWidth = hair;
     for (let i = 0; i < count; i += 1) {
@@ -544,10 +557,15 @@ function drawRing(
       const reach = inward ? unit.inLen : unit.outLen;
       const nx = inward ? -unit.nx : unit.nx;
       const ny = inward ? -unit.ny : unit.ny;
+      // ECLIPSE directional asymmetry: short pearl ticks on near arc, soaring rays on opposite diagonal.
+      const asymGain =
+        asym > 0.01
+          ? 1 - asym + asym * (0.14 + 1.55 * Math.pow(0.5 + 0.5 * Math.cos(unit.angle - biasAngle), 2.4))
+          : 1;
       // A small always-on base keeps the ring legible between hits; the music
       // then only has to extend a hairline that is already there.
       const base = 0.18 + 0.82 * value;
-      const length = reach * base * (direction === 'both' ? 0.55 : 1);
+      const length = reach * base * asymGain * (direction === 'both' ? 0.55 : 1);
       const x0 = unit.x + nx * gap;
       const y0 = unit.y + ny * gap;
       const x1 = unit.x + nx * (gap + length);
@@ -560,7 +578,7 @@ function drawRing(
       } else {
         // A spike is a tapered wedge; a short hot segment at its root keeps the
         // centre of the burst bright while the tip stays a hairline point.
-        const half = Math.max(0.5, hair * 1.35);
+        const half = Math.max(0.5, hair * (1.35 + asym * 0.55 * Math.max(0, asymGain - 0.5)));
         ctx.beginPath();
         ctx.moveTo(x0 - unit.tx * half, y0 - unit.ty * half);
         ctx.lineTo(x1, y1);
@@ -569,7 +587,7 @@ function drawRing(
         ctx.fill();
         ctx.beginPath();
         ctx.moveTo(x0, y0);
-        ctx.lineTo(x0 + nx * length * 0.12, y0 + ny * length * 0.12);
+        ctx.lineTo(x0 + nx * length * 0.14, y0 + ny * length * 0.14);
         ctx.lineWidth = Math.max(0.6, hair * 0.9);
         ctx.stroke();
         ctx.lineWidth = hair;
@@ -910,6 +928,494 @@ function drawTunnel(
   ctx.globalAlpha = alpha;
 }
 
+// ── V2.2 Cutting-Edge geometries: OPAL (arc) & KINETIX (perspective) ───────
+
+/**
+ * Sculpts raw spectrum values into dramatic musical architecture so quiet
+ * passages carve deep valleys while melodic/bass peaks tower cleanly —
+ * eliminating the flat "picket-fence comb" look.
+ */
+function sculptEnergy(raw: number, u: number, index: number): number {
+  const clamped = clamp(raw, 0, 1.3);
+  // Emphasize musical contrast & organic harmonic clustering
+  const contrast = Math.pow(clamped, 1.65);
+  const harmonic = 0.58 + 0.42 * Math.abs(Math.sin(u * Math.PI * 3.2 + 0.6) * 0.65 + Math.cos(index * 1.17) * 0.35);
+  return clamp(contrast * 1.38 * harmonic + clamped * 0.14, 0.04, 1.35);
+}
+
+/**
+ * Draws a true 3D two-faced translucent frosted-glass crystal prism:
+ *   - Left lit facet with rich translucent pastel gradient
+ *   - Right refracted/shaded bevel facet for architectural 3D volume
+ *   - Razor-sharp pearlescent center ridge highlight & top catchlight
+ */
+function drawCrystalPrism(
+  ctx: Ctx,
+  bx: number,
+  by: number,
+  tx: number,
+  ty: number,
+  baseHalfW: number,
+  tipHalfW: number,
+  color: string,
+  alpha: number,
+): void {
+  const dx = tx - bx;
+  const dy = ty - by;
+  const len = Math.hypot(dx, dy);
+  if (len < 1.2) return;
+  const nx = -dy / len;
+  const ny = dx / len;
+  const ridgeShift = 0.24; // asymmetric 3D prism ridge offset
+  const darkTint = mixHex(color, '#181c36', 0.42);
+  const lightTint = mixHex(color, '#ffffff', 0.55);
+
+  ctx.save();
+
+  // 1. Left lit crystal facet (bright translucent pastel glass)
+  ctx.beginPath();
+  ctx.moveTo(bx - nx * baseHalfW, by - ny * baseHalfW);
+  ctx.lineTo(tx - nx * tipHalfW, ty - ny * tipHalfW);
+  ctx.lineTo(tx + nx * tipHalfW * ridgeShift, ty + ny * tipHalfW * ridgeShift);
+  ctx.lineTo(bx + nx * baseHalfW * ridgeShift, by + ny * baseHalfW * ridgeShift);
+  ctx.closePath();
+  if (typeof ctx.createLinearGradient === 'function') {
+    const gL = ctx.createLinearGradient(bx, by, tx, ty);
+    gL.addColorStop(0, hexToRgba(color, alpha * 0.32));
+    gL.addColorStop(0.55, hexToRgba(color, alpha * 0.82));
+    gL.addColorStop(1, hexToRgba(lightTint, alpha * 0.96));
+    ctx.fillStyle = gL;
+  } else {
+    ctx.fillStyle = color;
+  }
+  ctx.fill();
+
+  // 2. Right shaded/refracted crystal facet (creates real 3D prism thickness)
+  ctx.beginPath();
+  ctx.moveTo(bx + nx * baseHalfW * ridgeShift, by + ny * baseHalfW * ridgeShift);
+  ctx.lineTo(tx + nx * tipHalfW * ridgeShift, ty + ny * tipHalfW * ridgeShift);
+  ctx.lineTo(tx + nx * tipHalfW, ty + ny * tipHalfW);
+  ctx.lineTo(bx + nx * baseHalfW, by + ny * baseHalfW);
+  ctx.closePath();
+  if (typeof ctx.createLinearGradient === 'function') {
+    const gR = ctx.createLinearGradient(bx, by, tx, ty);
+    gR.addColorStop(0, hexToRgba(darkTint, alpha * 0.22));
+    gR.addColorStop(0.65, hexToRgba(darkTint, alpha * 0.58));
+    gR.addColorStop(1, hexToRgba(color, alpha * 0.82));
+    ctx.fillStyle = gR;
+  } else {
+    ctx.fillStyle = darkTint;
+  }
+  ctx.fill();
+
+  // 3. Outer frosted glass edge rim (leading side)
+  ctx.beginPath();
+  ctx.moveTo(bx - nx * baseHalfW, by - ny * baseHalfW);
+  ctx.lineTo(tx - nx * tipHalfW, ty - ny * tipHalfW);
+  ctx.strokeStyle = hexToRgba('#ffffff', alpha * 0.62);
+  ctx.lineWidth = Math.max(0.65, Math.min(1.5, baseHalfW * 0.16));
+  ctx.stroke();
+
+  // 4. Center 3D specular bevel spine (catches studio light along the ridge)
+  ctx.beginPath();
+  ctx.moveTo(bx + nx * baseHalfW * ridgeShift, by + ny * baseHalfW * ridgeShift);
+  ctx.lineTo(tx + nx * tipHalfW * ridgeShift, ty + ny * tipHalfW * ridgeShift);
+  if (typeof ctx.createLinearGradient === 'function') {
+    const gSpine = ctx.createLinearGradient(bx, by, tx, ty);
+    gSpine.addColorStop(0, hexToRgba('#ffffff', alpha * 0.08));
+    gSpine.addColorStop(0.7, hexToRgba('#ffffff', alpha * 0.68));
+    gSpine.addColorStop(1, hexToRgba('#ffffff', alpha * 0.95));
+    ctx.strokeStyle = gSpine;
+  } else {
+    ctx.strokeStyle = '#ffffff';
+  }
+  ctx.lineWidth = Math.max(0.7, Math.min(1.7, baseHalfW * 0.18));
+  ctx.stroke();
+
+  // 5. Crisp luminous top bevel catchlight
+  ctx.beginPath();
+  ctx.moveTo(tx - nx * tipHalfW, ty - ny * tipHalfW);
+  ctx.lineTo(tx + nx * tipHalfW, ty + ny * tipHalfW);
+  ctx.strokeStyle = hexToRgba('#ffffff', alpha * 0.9);
+  ctx.lineWidth = Math.max(0.9, Math.min(2.2, tipHalfW * 0.45));
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+/**
+ * Draws a gracefully curved quadratic-Bezier translucent glass ribbon blade
+ * for OPAL: organic sweep, frosted translucency, and pearlescent rim sheen.
+ */
+function drawCurvedGlassRibbon(
+  ctx: Ctx,
+  x0: number,
+  y0: number,
+  cx: number,
+  cy: number,
+  x1: number,
+  y1: number,
+  baseHalfW: number,
+  tipHalfW: number,
+  color: string,
+  accentColor: string,
+  alpha: number,
+): void {
+  const dx = x1 - x0;
+  const dy = y1 - y0;
+  const len = Math.hypot(dx, dy);
+  if (len < 1.5) return;
+  const nx = -dy / len;
+  const ny = dx / len;
+  const midHalfW = baseHalfW * 0.68 + tipHalfW * 0.32;
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(x0 - nx * baseHalfW, y0 - ny * baseHalfW);
+  ctx.quadraticCurveTo(cx - nx * midHalfW, cy - ny * midHalfW, x1 - nx * tipHalfW, y1 - ny * tipHalfW);
+  ctx.lineTo(x1 + nx * tipHalfW, y1 + ny * tipHalfW);
+  ctx.quadraticCurveTo(cx + nx * midHalfW, cy + ny * midHalfW, x0 + nx * baseHalfW, y0 + ny * baseHalfW);
+  ctx.closePath();
+
+  if (typeof ctx.createLinearGradient === 'function') {
+    const grad = ctx.createLinearGradient(x0, y0, x1, y1);
+    grad.addColorStop(0, hexToRgba(color, alpha * 0.12));
+    grad.addColorStop(0.32, hexToRgba(color, alpha * 0.52));
+    grad.addColorStop(0.75, hexToRgba(accentColor, alpha * 0.78));
+    grad.addColorStop(1, hexToRgba('#ffffff', alpha * 0.9));
+    ctx.fillStyle = grad;
+  } else {
+    ctx.fillStyle = color;
+  }
+  ctx.fill();
+
+  // Leading pearlescent specular edge
+  ctx.beginPath();
+  ctx.moveTo(x0 - nx * baseHalfW, y0 - ny * baseHalfW);
+  ctx.quadraticCurveTo(cx - nx * midHalfW, cy - ny * midHalfW, x1 - nx * tipHalfW, y1 - ny * tipHalfW);
+  ctx.strokeStyle = hexToRgba('#ffffff', alpha * 0.65);
+  ctx.lineWidth = Math.max(0.65, Math.min(1.6, baseHalfW * 0.14));
+  ctx.stroke();
+
+  // Trailing iridescent tinted edge
+  ctx.beginPath();
+  ctx.moveTo(x0 + nx * baseHalfW, y0 + ny * baseHalfW);
+  ctx.quadraticCurveTo(cx + nx * midHalfW, cy + ny * midHalfW, x1 + nx * tipHalfW, y1 + ny * tipHalfW);
+  ctx.strokeStyle = hexToRgba(accentColor, alpha * 0.6);
+  ctx.lineWidth = Math.max(0.55, Math.min(1.3, baseHalfW * 0.12));
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+/**
+ * OPAL (`arc`): sweeping asymmetric sculptural arc of overlapping curved
+ * translucent frosted-glass ribbons, backed by soft pastel bokeh clouds and
+ * dissolving into luminous micro-stardust & gossamer filaments toward the right.
+ */
+function drawArc(
+  ctx: Ctx,
+  values: Float32Array,
+  s: V2Settings,
+  rect: PixelRect,
+  config: VisualizerConfig,
+  time: number,
+  speed: number,
+  strands: number,
+): void {
+  // Sculptural density: wide overlapping ribbons instead of skinny comb ticks.
+  const count = clamp(Math.round(values.length * 0.62), 20, 56);
+  const stops = coreStops(config);
+  const offset = rampOffset(config, time);
+  const baseAlpha = ctx.globalAlpha;
+  const asym = s.asymmetry;
+  const slot = (rect.w * 0.92) / count;
+
+  // 1. Soft atmospheric pastel bokeh clouds breathing behind the sculpted arc.
+  if (typeof ctx.createRadialGradient === 'function') {
+    ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+    const clouds = [
+      { ux: 0.18, uy: 0.42, r: 0.34, c: sampleRamp(stops, offset + 0.05), a: 0.22 },
+      { ux: 0.46, uy: 0.48, r: 0.32, c: sampleRamp(stops, offset + 0.45), a: 0.2 },
+      { ux: 0.74, uy: 0.66, r: 0.28, c: sampleRamp(stops, offset + 0.85), a: 0.16 },
+    ];
+    for (const cloud of clouds) {
+      const gx = rect.x + rect.w * cloud.ux;
+      const gy = rect.y + rect.h * cloud.uy;
+      const gr = Math.max(rect.w, rect.h) * cloud.r;
+      const g = ctx.createRadialGradient(gx, gy, 0, gx, gy, gr);
+      g.addColorStop(0, hexToRgba(cloud.c, baseAlpha * cloud.a));
+      g.addColorStop(0.55, hexToRgba(cloud.c, baseAlpha * cloud.a * 0.32));
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(gx - gr, gy - gr, gr * 2, gr * 2);
+    }
+    ctx.restore();
+  }
+
+  // 2. Gossamer silk filaments threading through the sweeping right-hand tail.
+  const ribbonCount = clamp(strands + 3, 4, 7);
+  ctx.save();
+  ctx.globalCompositeOperation = 'screen';
+  ctx.lineCap = 'round';
+  for (let r = 0; r < ribbonCount; r += 1) {
+    const rt = ribbonCount === 1 ? 0.5 : r / (ribbonCount - 1);
+    const pts: Array<[number, number]> = [];
+    for (let i = 0; i < count; i += 1) {
+      const u = i / Math.max(1, count - 1);
+      const x = rect.x + rect.w * (0.04 + 0.94 * u);
+      const energy = sampleAt(values, u);
+      const wave = Math.sin(u * Math.PI * 1.4 - 0.4 + time * speed * 0.16 + r * 0.38);
+      const spineY =
+        rect.y +
+        rect.h * (0.72 - 0.22 * Math.sin(u * Math.PI * 1.05) + 0.28 * u * u) +
+        wave * rect.h * 0.045 * (0.35 + energy * 0.65) +
+        (rt - 0.5) * rect.h * (0.015 + 0.08 * u);
+      pts.push([x, spineY]);
+    }
+    ctx.strokeStyle = hexToRgba(sampleRamp(stops, offset + rt * 0.9), baseAlpha * (0.16 + 0.28 * (1 - Math.abs(rt - 0.5) * 1.4)));
+    ctx.lineWidth = Math.max(0.65, Math.min(1.6, rect.h * 0.0032));
+    smoothPath(ctx, pts);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // 3. Two depth passes (soft background glass sheets + crisp foreground curved ribbons).
+  ctx.save();
+  ctx.globalCompositeOperation = 'screen';
+  for (let depthPass = 0; depthPass < 2; depthPass += 1) {
+    const isBack = depthPass === 0;
+    for (let i = 0; i < count; i += 1) {
+      const u = i / Math.max(1, count - 1);
+      const raw = sampleAt(values, u);
+      const energy = sculptEnergy(raw, u, i + depthPass * 7);
+
+      // Dramatic asymmetric envelope: soaring & dense on left, dissolving smoothly to right.
+      const asymEnv = 1 - asym + asym * (1.35 * Math.pow(1 - u, 1.45) + 0.06);
+      const x0 = rect.x + rect.w * (0.02 + 0.92 * Math.pow(u, 0.94)) + (isBack ? -slot * 0.45 : 0);
+      const spineY =
+        rect.y +
+        rect.h * (0.82 - 0.24 * Math.sin(u * Math.PI * 1.08) + 0.18 * u * u) +
+        (isBack ? rect.h * 0.04 : 0);
+
+      // Progressive graceful sweep bend toward the right tail.
+      const tilt = -0.14 + Math.pow(u, 1.28) * 1.38 + Math.sin(time * speed * 0.28 + u * 3.5 + depthPass) * 0.04;
+      const length = Math.max(6, rect.h * (0.24 + 0.78 * energy) * asymEnv * (isBack ? 0.88 : 1.06));
+      const x1 = x0 + Math.sin(tilt) * length;
+      const y1 = spineY - Math.cos(tilt) * length;
+
+      // Quadratic curve control point gives each glass ribbon an organic S-bend instead of a stiff stick.
+      const bend = length * (0.14 + 0.24 * u) * (isBack ? -0.6 : 1);
+      const cx = (x0 + x1) * 0.5 - Math.cos(tilt) * bend * 0.45;
+      const cy = (spineY + y1) * 0.5 - Math.sin(tilt) * bend * 0.35;
+
+      const color =
+        colorMode2(config) === 'solid' ? solidColor(config, time) : sampleRamp(stops, offset + u * 0.92 + (isBack ? 0.08 : 0));
+      const accent =
+        colorMode2(config) === 'solid' ? mixHex(color, '#ffffff', 0.35) : sampleRamp(stops, offset + u * 0.92 + 0.18);
+
+      // Wide overlapping frosted glass sheets on the left, tapering to gossamer needles on the right.
+      const widthScale = (1 - u * 0.76) * (0.7 + 0.65 * s.barWidth);
+      const baseHalfW = Math.max(0.85, slot * widthScale * (isBack ? 0.88 : 0.66));
+      const tipHalfW = Math.max(0.25, baseHalfW * (s.style === 'spike' ? 0.06 : 0.16));
+      const unitAlpha = baseAlpha * (isBack ? 0.34 : 0.86) * (0.32 + 0.68 * (1 - u * 0.52));
+
+      if (s.style === 'glass-blade' || s.style === 'spike') {
+        drawCurvedGlassRibbon(ctx, x0, spineY, cx, cy, x1, y1, baseHalfW, tipHalfW, color, accent, unitAlpha);
+      } else {
+        ctx.save();
+        ctx.strokeStyle = hexToRgba(color, unitAlpha);
+        ctx.lineWidth = Math.max(0.8, baseHalfW * 0.45);
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(x0, spineY);
+        ctx.quadraticCurveTo(cx, cy, x1, y1);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // 4. Luminous iridescent stardust streaming off the sculpted right-hand tail.
+      if (!isBack && u > 0.32) {
+        for (let d = 0; d < 2; d += 1) {
+          const r1 = hash01(i * 5.31 + d * 13.7 + 2.7);
+          const r2 = hash01(i * 9.17 + d * 7.1 + 4.3);
+          if (r1 > 0.58 + raw * 0.35) continue;
+          const drift = (0.12 + r2 * 0.95) * rect.h * 0.2;
+          const sx = x1 + Math.sin(tilt + 0.3) * drift + (r1 - 0.5) * rect.w * 0.04;
+          const sy = y1 - Math.cos(tilt + 0.3) * drift * 0.45 + Math.sin(time * 1.4 + i + d) * 4;
+          const twinkle = 0.4 + 0.6 * Math.sin(TAU * (time * 0.55 + r1 * 2.3 + r2));
+          ctx.fillStyle = hexToRgba(accent, baseAlpha * twinkle * (0.3 + 0.65 * raw));
+          ctx.beginPath();
+          ctx.arc(sx, sy, Math.max(0.7, (1.2 + r2 * 1.8) * (1 - u * 0.3)), 0, TAU);
+          ctx.fill();
+        }
+      }
+    }
+  }
+  ctx.restore();
+  ctx.globalAlpha = baseAlpha;
+}
+
+/**
+ * KINETIX (`perspective`): dramatic diagonal 3D perspective plane of sculpted
+ * two-faced frosted crystal prisms receding from foreground-left toward a
+ * distant upper-right vanishing point, with diffused pastel floor glow pools,
+ * silky perspective reflections, and floating peak catchlights.
+ */
+function drawPerspective(
+  ctx: Ctx,
+  values: Float32Array,
+  s: V2Settings,
+  rect: PixelRect,
+  config: VisualizerConfig,
+  time: number,
+): void {
+  // Architectural prism count: substantial 3D columns with real bevel width, never a toothpick comb.
+  const count = clamp(Math.round(values.length * 0.56), 18, 48);
+  const stops = coreStops(config);
+  const offset = rampOffset(config, time);
+  const baseAlpha = ctx.globalAlpha;
+
+  // Dramatic diagonal 3D horizon: low foreground-left → distant upper-right vanishing point.
+  const xStart = rect.x + rect.w * 0.04;
+  const yStart = rect.y + rect.h * 0.88;
+  const xEnd = rect.x + rect.w * 0.97;
+  const yEnd = rect.y + rect.h * 0.28;
+
+  // Subtle volumetric light fog along the diagonal horizon plane.
+  if (typeof ctx.createRadialGradient === 'function') {
+    ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+    const fx = rect.x + rect.w * 0.44;
+    const fy = rect.y + rect.h * 0.56;
+    const fr = rect.w * 0.42;
+    const fog = ctx.createRadialGradient(fx, fy, 0, fx, fy, fr);
+    fog.addColorStop(0, hexToRgba(sampleRamp(stops, offset + 0.5), baseAlpha * 0.14));
+    fog.addColorStop(0.6, hexToRgba(sampleRamp(stops, offset + 0.8), baseAlpha * 0.05));
+    fog.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = fog;
+    ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
+    ctx.restore();
+  }
+
+  // Draw back-to-front so foreground 3D crystal columns cleanly overlap distant ones.
+  for (let i = count - 1; i >= 0; i -= 1) {
+    const u = i / Math.max(1, count - 1);
+    // Steep perspective foreshortening: near columns bold & wide, far columns compressed toward vanishing point.
+    const z = 1 + Math.pow(u, 1.15) * 4.2;
+    const pScale = 1 / Math.pow(z, 0.84);
+    const projU = 1 - Math.pow(1 - u, 1.48);
+
+    const bx = xStart + (xEnd - xStart) * projU;
+    const by = yStart + (yEnd - yStart) * projU;
+
+    const raw = sampleAt(values, u);
+    const energy = sculptEnergy(raw, u, i);
+
+    // Editorial mountain-ridge silhouette: towering sculptural crest in mid-left foreground, calm whisper in distance.
+    const ridgeMask = 0.28 + 0.92 * Math.sin(Math.pow(u, 0.65) * Math.PI);
+    const maxH = rect.h * 0.94 * pScale * ridgeMask;
+    const height = Math.max(3, maxH * (0.08 + 0.92 * energy));
+
+    const bladeHalfW = Math.max(
+      0.9,
+      (rect.w / count) * 0.58 * s.barWidth * (1 - s.barSpacing * 0.35) * pScale * 1.55,
+    );
+    const tipHalfW = Math.max(0.45, bladeHalfW * (s.style === 'glass-blade' ? 0.34 : 0.88));
+    // Perspective camera tilt leaning subtly backward-left as height rises.
+    const leanX = -height * 0.13 * pScale;
+    const tx = bx + leanX;
+    const ty = by - height;
+
+    const color =
+      colorMode2(config) === 'solid' ? solidColor(config, time) : sampleRamp(stops, offset + u * 0.95);
+    const depthAlpha = baseAlpha * (0.2 + 0.8 * pScale);
+
+    // 1. Diffused glossy floor light pool + silky perspective reflection.
+    if (s.reflection > 0.01) {
+      const refLen = height * (0.38 + 0.3 * s.reflection);
+      const refAlpha = depthAlpha * s.reflection * 0.42;
+
+      // Soft ambient color pool bleeding across the dark glossy floor
+      if (typeof ctx.createRadialGradient === 'function' && pScale > 0.25) {
+        const poolR = Math.max(6, bladeHalfW * 4.5 + refLen * 0.35);
+        ctx.save();
+        ctx.globalCompositeOperation = 'screen';
+        const pool = ctx.createRadialGradient(bx, by + refLen * 0.28, 0, bx, by + refLen * 0.28, poolR);
+        pool.addColorStop(0, hexToRgba(color, refAlpha * 0.42));
+        pool.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = pool;
+        ctx.beginPath();
+        if (typeof ctx.ellipse === 'function') {
+          ctx.ellipse(bx, by + refLen * 0.28, poolR * 0.7, poolR * 0.45, -0.25, 0, TAU);
+        } else {
+          ctx.arc(bx, by + refLen * 0.28, poolR * 0.5, 0, TAU);
+        }
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // Soft downward mirrored prism reflection
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(bx - bladeHalfW, by + 1);
+      ctx.lineTo(bx - bladeHalfW * 1.25 - leanX * 0.45, by + refLen);
+      ctx.lineTo(bx + bladeHalfW * 1.25 - leanX * 0.45, by + refLen);
+      ctx.lineTo(bx + bladeHalfW, by + 1);
+      ctx.closePath();
+      if (typeof ctx.createLinearGradient === 'function') {
+        const rGrad = ctx.createLinearGradient(bx, by, bx, by + refLen);
+        rGrad.addColorStop(0, hexToRgba(color, refAlpha * 0.85));
+        rGrad.addColorStop(0.55, hexToRgba(color, refAlpha * 0.25));
+        rGrad.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = rGrad;
+      } else {
+        ctx.fillStyle = color;
+      }
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // 2. Main 3D crystal prism column.
+    if (s.style === 'glass-blade') {
+      drawCrystalPrism(ctx, bx, by, tx, ty, bladeHalfW, tipHalfW, color, depthAlpha);
+    } else if (s.style === 'fine-bar' || s.style === 'line') {
+      ctx.save();
+      ctx.strokeStyle = hexToRgba(color, depthAlpha);
+      ctx.lineWidth = Math.max(0.9, bladeHalfW * 0.85);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(bx, by);
+      ctx.lineTo(tx, ty);
+      ctx.stroke();
+      ctx.restore();
+    } else {
+      ctx.save();
+      ctx.fillStyle = hexToRgba(color, depthAlpha);
+      if (s.style === 'rounded-bar') {
+        roundedRect(ctx, bx - bladeHalfW, ty, bladeHalfW * 2, height, Math.min(bladeHalfW, s.cornerRadius * bladeHalfW));
+        ctx.fill();
+      } else {
+        ctx.fillRect(bx - bladeHalfW, ty, bladeHalfW * 2, height);
+      }
+      ctx.restore();
+    }
+
+    // 3. Subtle floating luminous peak catchlight above towering peaks.
+    if (s.peakCaps && energy > 0.35 && pScale > 0.32) {
+      const capLift = Math.max(4, (7 + energy * 11) * pScale);
+      ctx.save();
+      ctx.fillStyle = hexToRgba('#ffffff', depthAlpha * Math.min(0.92, 0.4 + energy * 0.5));
+      ctx.beginPath();
+      ctx.arc(tx + leanX * 0.08, ty - capLift, Math.max(0.9, bladeHalfW * 0.28), 0, TAU);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+  ctx.globalAlpha = baseAlpha;
+}
+
 // ── entry point ───────────────────────────────────────────────────────────
 
 /**
@@ -920,6 +1426,10 @@ function drawTunnel(
 export function drawVisualizerV2(ctx: Ctx, frame: VisualizerFrame, config: VisualizerConfig, rect: PixelRect): void {
   const geometry = clampGeometry(config.geometry);
   if (!geometry || rect.w <= 0 || rect.h <= 0) return;
+  if (config.shader) {
+    drawShaderVisualizer(ctx, frame, config, rect, config.shader);
+    return;
+  }
   const bars = frame.bars;
   if (!bars || bars.length === 0) return;
 
@@ -928,20 +1438,19 @@ export function drawVisualizerV2(ctx: Ctx, frame: VisualizerFrame, config: Visua
   const speed = clamp(config.speed ?? 1, 0.05, 4);
   const intensity = clamp(config.intensity ?? 1, 0, 3);
   const trail = clamp01(config.trail ?? profile.trail);
-  const wrap = geometry !== 'linear' && geometry !== 'mirror';
+  const wrap = geometry !== 'linear' && geometry !== 'mirror' && geometry !== 'arc' && geometry !== 'perspective';
   const shift = shapeShift(profile, frame, speed);
   const local: PixelRect = { x: -rect.w / 2, y: -rect.h / 2, w: rect.w, h: rect.h };
   const short = Math.min(rect.w, rect.h);
   const baseAlpha = ctx.globalAlpha;
   const time = frame.time;
-  const paint = paintForV2(ctx, config, local, time, geometry);
 
   // Echoes are the trail, so the trail amount alone decides how many copies
   // there are; `layerCount` is the strand/layer depth of the shape itself.
   const echoLayers = clamp(Math.round(trail * 3), 0, 3);
   const passes: Array<{ layer: number; scale: number; alpha: number }> = [];
   for (let i = echoLayers; i >= 1; i -= 1) {
-    passes.push({ layer: i, scale: 1 + i * 0.02 + trail * 0.015 * i, alpha: trail * (0.42 / i) });
+    passes.push({ layer: i, scale: 1 + i * 0.015 + trail * 0.01 * i, alpha: trail * (0.36 / i) });
   }
   passes.push({ layer: 0, scale: 1, alpha: 1 });
   const strands = Math.round(clamp(config.layerCount ?? profile.layers, 1, 4));
@@ -953,50 +1462,67 @@ export function drawVisualizerV2(ctx: Ctx, frame: VisualizerFrame, config: Visua
   const valuesFor = (layer: number) =>
     mapSpectrum(modulateBars(bars, frame, profile, { speed, intensity, layer, wrap }), spectrumMap);
 
-  const drawClock = (layer: number, extraRotation: number, passScale: number) => {
+  const drawClockOn = (targetCtx: Ctx, layer: number, extraRotation: number, passScale: number) => {
     const values = valuesFor(layer);
+    const paint = paintForV2(targetCtx, config, local, time, geometry);
     const paintLayer = layer === 0 || colorMode2(config) !== 'solid' ? paint : solidColor(config, time);
-    ctx.save();
-    ctx.translate(
+    targetCtx.save();
+    targetCtx.translate(
       rect.x + rect.w / 2 + shift.dx * short * (1 + layer * 0.2),
       rect.y + rect.h / 2 + shift.dy * short * (1 + layer * 0.2),
     );
-    ctx.rotate(shift.rotation + extraRotation);
-    ctx.scale(shift.scale * passScale, shift.scale * passScale);
-    ctx.fillStyle = paintLayer;
-    ctx.strokeStyle = paintLayer;
+    if (typeof targetCtx.rotate === 'function') targetCtx.rotate(shift.rotation + extraRotation);
+    if (typeof targetCtx.scale === 'function') targetCtx.scale(shift.scale * passScale, shift.scale * passScale);
+    targetCtx.fillStyle = paintLayer;
+    targetCtx.strokeStyle = paintLayer;
     if (geometry === 'linear' || geometry === 'mirror') {
-      drawRow(ctx, values, settings, local, paintLayer, geometry === 'mirror');
+      drawRow(targetCtx, values, settings, local, paintLayer, geometry === 'mirror');
     } else if (geometry === 'circular' || geometry === 'elliptical') {
-      drawRing(ctx, values, settings, local, paintLayer, frame.time, speed, strands);
+      drawRing(targetCtx, values, settings, local, paintLayer, frame.time, speed, strands);
     } else if (geometry === 'ribbon') {
-      drawRibbon(ctx, values, settings, local, paintLayer, frame.time, speed, strands);
+      drawRibbon(targetCtx, values, settings, local, paintLayer, frame.time, speed, strands);
     } else if (geometry === 'liquid') {
-      drawLiquid(ctx, values, settings, local, paintLayer, frame.time, speed, strands);
+      drawLiquid(targetCtx, values, settings, local, paintLayer, frame.time, speed, strands);
+    } else if (geometry === 'arc') {
+      drawArc(targetCtx, values, settings, local, config, frame.time, speed, strands);
+    } else if (geometry === 'perspective') {
+      drawPerspective(targetCtx, values, settings, local, config, frame.time);
     } else {
-      drawTunnel(ctx, values, settings, local, paintLayer, frame.time, speed);
+      drawTunnel(targetCtx, values, settings, local, paintLayer, frame.time, speed);
     }
-    ctx.restore();
+    targetCtx.restore();
   };
 
-  // WO-02 — a soft halo and a crisp core are two different pictures. The halo
-  // is the shape drawn once more, faintly, inside a wide shadow; the core is
-  // then drawn clean on top, so the outline stays sharp instead of being eaten
-  // by its own glow. Echo copies stay inside the halo and never get a core.
+  // V2.2 — Multi-pass additive bloom (1/2 + 1/4 offscreen blur composited with
+  // 'lighter') with seamless fallback to single-pass shadowBlur in headless tests.
   const glowAmount = clamp01(config.glow ?? 0);
   if (glowAmount > 0.001) {
-    ctx.save();
-    ctx.shadowColor = haloColorFor(config, frame.time);
-    ctx.shadowBlur = glowAmount * clamp(Math.min(rect.w, rect.h) * 0.06, 6, 42);
-    ctx.globalAlpha = baseAlpha * 0.45;
-    drawClock(0, 0, 1);
-    ctx.restore();
-    ctx.globalAlpha = baseAlpha;
+    const usedMultiPass = drawMultiPassBloom(
+      ctx,
+      {
+        x: rect.x,
+        y: rect.y,
+        w: rect.w,
+        h: rect.h,
+        amount: glowAmount,
+        haloColor: haloColorFor(config, frame.time),
+      },
+      (scratch) => drawClockOn(scratch, 0, 0, 1),
+    );
+    if (!usedMultiPass) {
+      ctx.save();
+      ctx.shadowColor = haloColorFor(config, frame.time);
+      ctx.shadowBlur = glowAmount * clamp(Math.min(rect.w, rect.h) * 0.06, 6, 42);
+      ctx.globalAlpha = baseAlpha * 0.45;
+      drawClockOn(ctx, 0, 0, 1);
+      ctx.restore();
+      ctx.globalAlpha = baseAlpha;
+    }
   }
 
   for (const pass of passes) {
     ctx.globalAlpha = baseAlpha * clamp01(pass.alpha);
-    drawClock(pass.layer, (pass.layer * Math.PI) / 90, pass.scale);
+    drawClockOn(ctx, pass.layer, (pass.layer * Math.PI) / 110, pass.scale);
   }
   ctx.globalAlpha = baseAlpha;
 }
