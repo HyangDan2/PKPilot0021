@@ -86,7 +86,7 @@ const FRAG_SRC = `
     return mix(uCol2, uCol0, (w - 0.666) * 3.0);
   }
 
-  vec3 renderOpalFluid(vec2 uv, vec2 p, float t) {
+  vec4 renderOpalFluid(vec2 uv, vec2 p, float t) {
     float flow = t * 0.16;
     vec2 q = vec2(
       fbm(p * 1.35 + vec2(flow, -flow * 0.6)),
@@ -104,22 +104,22 @@ const FRAG_SRC = `
     vec3 N = normalize(vec3(-fx * 5.5, -fy * 5.5, 1.0));
     vec3 L = normalize(vec3(0.45, 0.65, 0.85));
     float spec = pow(max(dot(N, L), 0.0), 18.0);
-    float rim = pow(1.0 - max(N.z, 0.0), 2.6);
+    float rim = pow(1.0 - max(N.z, 0.0), 2.4);
 
     float sweep = smoothstep(-0.85, 0.75, p.x * 0.65 - p.y * 0.45 + (f - 0.5) * 0.9);
-    vec3 baseBg = mix(vec3(0.025, 0.028, 0.052), vec3(0.055, 0.048, 0.088), uv.y);
     vec3 opal = samplePalette(f * 0.95 + length(q) * 0.35 + t * 0.03);
 
-    float silkMask = smoothstep(0.32, 0.82, f) * (0.45 + 0.55 * sweep);
-    vec3 col = mix(baseBg, opal * (0.62 + 0.44 * uBass), silkMask * (0.65 + 0.25 * uGlow));
-    col += samplePalette(f + 0.35) * rim * (0.36 + 0.52 * uMid);
-    col += vec3(1.0, 0.97, 0.95) * spec * (0.34 + 0.46 * uHigh);
-    col *= mix(0.62, 1.0, smoothstep(0.0, 0.34, uv.y));
-    return col;
+    float silkMask = smoothstep(0.38, 0.84, f) * (0.35 + 0.65 * sweep);
+    vec3 col = opal * (0.72 + 0.44 * uBass);
+    col += samplePalette(f + 0.35) * rim * (0.48 + 0.55 * uMid);
+    col += vec3(1.0, 0.97, 0.95) * spec * (0.45 + 0.52 * uHigh);
+
+    float edgeFade = smoothstep(1.38, 0.35, length((uv - 0.5) * vec2(1.2, 1.0)));
+    float alpha = (silkMask * (0.42 + 0.24 * uGlow) + rim * (0.32 + 0.28 * uMid) + spec * 0.55) * edgeFade;
+    return vec4(col, clamp(alpha, 0.0, 0.82));
   }
 
-  vec3 renderPrismCaustics(vec2 uv, vec2 p, float t) {
-    vec3 col = mix(vec3(0.02, 0.024, 0.042), vec3(0.04, 0.038, 0.068), uv.y);
+  vec4 renderPrismCaustics(vec2 uv, vec2 p, float t) {
     vec2 dp = mat2(0.88, -0.47, 0.47, 0.88) * p;
     float disp = 0.018 + 0.024 * uBass;
 
@@ -132,7 +132,7 @@ const FRAG_SRC = `
         float fi = float(i);
         float wave = sin(q.x * (2.4 + fi * 0.9) - t * (0.35 + fi * 0.12) + fbm(q * 1.4 + t * 0.1) * 2.8);
         float d = abs(q.y * (1.2 + fi * 0.25) - wave * (0.22 + 0.12 * uMid) + (fi - 1.5) * 0.12);
-        acc += (0.011 + 0.008 * uBass) / (d + 0.028);
+        acc += (0.012 + 0.009 * uBass) / (d + 0.026);
       }
       if (ch == 0) caustic.r = acc;
       else if (ch == 1) caustic.g = acc;
@@ -140,15 +140,16 @@ const FRAG_SRC = `
     }
 
     vec3 pastelTint = mix(uCol0, uCol2, smoothstep(-0.9, 0.9, p.x));
-    caustic = (1.0 - exp(-caustic * (0.34 + 0.25 * uGlow))) * pastelTint;
+    caustic = (1.0 - exp(-caustic * (0.38 + 0.28 * uGlow))) * pastelTint;
     float asym = smoothstep(-1.1, 0.85, p.x * 0.7 + p.y * 0.45);
-    col += caustic * (0.35 + 0.85 * asym);
-    col *= mix(0.68, 1.0, smoothstep(0.0, 0.3, uv.y));
-    return col;
+    vec3 col = caustic * (0.55 + 0.85 * asym);
+    float edgeFade = smoothstep(1.42, 0.32, length((uv - 0.5) * vec2(1.2, 1.0)));
+    float lum = max(col.r, max(col.g, col.b));
+    float alpha = clamp(smoothstep(0.04, 0.62, lum) * 0.92 * edgeFade, 0.0, 0.92);
+    return vec4(col / max(alpha, 0.08), alpha);
   }
 
-  vec3 renderEclipse(vec2 uv, vec2 p, float t) {
-    vec3 col = mix(vec3(0.022, 0.024, 0.044), vec3(0.042, 0.036, 0.064), uv.y);
+  vec4 renderEclipse(vec2 uv, vec2 p, float t) {
     float ang = -0.38;
     mat2 R = mat2(cos(ang), -sin(ang), sin(ang), cos(ang));
     vec2 ep = R * (p - vec2(0.02, 0.03));
@@ -161,7 +162,7 @@ const FRAG_SRC = `
     float fineRays = pow(0.5 + 0.5 * sin(theta * 36.0 + fbm(vec2(theta * 3.0, t * 0.2)) * 4.0), 3.0);
 
     float coreMask = smoothstep(0.98, 1.02, r);
-    float rimGlow = exp(-abs(r - 1.0) * (28.0 - 10.0 * asym)) * (0.55 + 0.65 * asym);
+    float rimGlow = exp(-abs(r - 1.0) * (28.0 - 10.0 * asym)) * (0.62 + 0.68 * asym);
     float flareLen = 0.12 + asym * (0.58 + 0.42 * uBass);
     float corona = exp(-max(0.0, r - 1.0) / flareLen) * coreMask;
     float rayPattern = corona * (0.38 + 0.62 * rays + 0.55 * fineRays * asym);
@@ -169,36 +170,41 @@ const FRAG_SRC = `
     vec3 flareCol = samplePalette(theta * 0.18 + r * 0.45 + t * 0.04);
     vec3 innerRimCol = mix(vec3(1.0, 0.96, 0.94), uCol2, asym * 0.5);
 
-    col += flareCol * rayPattern * (0.58 + 0.45 * uMid) * (0.7 + 0.5 * uGlow);
-    col += innerRimCol * rimGlow * (0.85 + 0.35 * uHigh);
-    col = mix(vec3(0.018, 0.02, 0.034), col, smoothstep(0.92, 1.01, r));
-    return col;
+    vec3 lightCol = flareCol * rayPattern * (0.72 + 0.48 * uMid) * (0.72 + 0.48 * uGlow)
+                  + innerRimCol * rimGlow * (0.95 + 0.35 * uHigh);
+    float lightAlpha = clamp(rayPattern * (0.68 + 0.32 * uGlow) + rimGlow * 1.15, 0.0, 0.96);
+
+    // Subtle smoked-glass eclipse disc inside the ring so the background still breathes slightly
+    float insideMask = 1.0 - smoothstep(0.95, 1.01, r);
+    vec3 discCol = vec3(0.02, 0.024, 0.042);
+    float discAlpha = insideMask * 0.52;
+
+    float alpha = clamp(max(lightAlpha, discAlpha), 0.0, 0.96);
+    vec3 col = mix(lightCol / max(lightAlpha, 0.08), discCol, insideMask * (1.0 - clamp(rimGlow * 1.2, 0.0, 1.0)));
+    return vec4(col, alpha);
   }
 
-  vec3 renderMonolith(vec2 uv, vec2 p, float t) {
-    vec3 base = mix(vec3(0.032, 0.034, 0.042), vec3(0.055, 0.056, 0.068), smoothstep(1.2, 0.0, length(p * vec2(0.7, 1.0))));
-    float breath = exp(-dot(p * vec2(0.65, 1.2), p * vec2(0.65, 1.2)) * 2.2);
-    base += vec3(0.09, 0.085, 0.08) * breath * (0.35 + 0.65 * uBass);
-    return base;
+  vec4 renderMonolith(vec2 uv, vec2 p, float t) {
+    float breath = exp(-dot(p * vec2(0.65, 1.2), p * vec2(0.65, 1.2)) * 2.4);
+    vec3 col = mix(uCol0, vec3(0.95, 0.92, 0.88), 0.55);
+    float alpha = breath * (0.12 + 0.18 * uBass) * (0.5 + 0.5 * uGlow);
+    return vec4(col, clamp(alpha, 0.0, 0.32));
   }
 
   void main() {
     vec2 uv = vUv;
     vec2 p = (uv - 0.5) * vec2(uRes.x / uRes.y, 1.0) * 2.0;
-    vec3 col = vec3(0.0);
+    vec4 outCol = vec4(0.0);
 
-    if (uLook == 0) col = renderOpalFluid(uv, p, uTime);
-    else if (uLook == 1) col = renderPrismCaustics(uv, p, uTime);
-    else if (uLook == 2) col = renderEclipse(uv, p, uTime);
-    else col = renderMonolith(uv, p, uTime);
+    if (uLook == 0) outCol = renderOpalFluid(uv, p, uTime);
+    else if (uLook == 1) outCol = renderPrismCaustics(uv, p, uTime);
+    else if (uLook == 2) outCol = renderEclipse(uv, p, uTime);
+    else outCol = renderMonolith(uv, p, uTime);
 
-    float vig = smoothstep(1.45, 0.35, length((uv - 0.5) * vec2(1.25, 1.0)));
-    col *= mix(0.68, 1.0, vig);
-
-    float g = (hash(uv * uRes + fract(uTime * 17.3)) - 0.5) * uGrain;
-    col += vec3(g);
-    col = col / (1.0 + col * 0.22);
-    gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+    float g = (hash(uv * uRes + fract(uTime * 17.3)) - 0.5) * uGrain * outCol.a;
+    vec3 col = outCol.rgb + vec3(g);
+    col = col / (1.0 + col * 0.18);
+    gl_FragColor = vec4(clamp(col, 0.0, 1.0), clamp(outCol.a, 0.0, 1.0));
   }
 `;
 
@@ -231,9 +237,10 @@ function getGl(): GlState | null {
     const canvas = document.createElement('canvas');
     canvas.width = 640;
     canvas.height = 360;
+    const opts = { alpha: true, premultipliedAlpha: false, antialias: true, preserveDrawingBuffer: true };
     const gl =
-      (canvas.getContext('webgl2', { antialias: true, preserveDrawingBuffer: true }) as WebGLRenderingContext | null) ||
-      (canvas.getContext('webgl', { antialias: true, preserveDrawingBuffer: true }) as WebGLRenderingContext | null);
+      (canvas.getContext('webgl2', opts) as WebGLRenderingContext | null) ||
+      (canvas.getContext('webgl', opts) as WebGLRenderingContext | null);
     if (!gl) {
       sharedGl = null;
       return null;
@@ -392,6 +399,8 @@ export function drawShaderVisualizer(
     }
     const { gl, loc } = state;
     gl.viewport(0, 0, targetW, targetH);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
     gl.useProgram(state.program);
     gl.uniform2f(loc.uRes, targetW, targetH);
     gl.uniform1f(loc.uTime, t);
