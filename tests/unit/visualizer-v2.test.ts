@@ -377,15 +377,14 @@ describe('visualizer v2 — dynamic colour', () => {
 // ── WO-06: presets and templates ──────────────────────────────────────────
 
 describe('visualizer v2 — presets', () => {
-  it('ships the four V2.3 Atelier WebGL2 shaders, three V2.2 cutting-edge designs, four V2.1 premium designs, and eight classic looks', () => {
+  it('ships the six AE Audio Spectrum designs, four V2.1 premium designs, and eight classic looks', () => {
     expect(V2_PRESETS.map((preset) => preset.name)).toEqual([
-      'OPAL FLUID',
-      'PRISM CAUSTICS',
-      'ECLIPSE CORONA',
-      'MONOLITH 01',
-      'KINETIX',
-      'OPAL',
-      'ECLIPSE',
+      'AE HORIZON',
+      'AE CENTER',
+      'AE RING',
+      'AE ECLIPSE',
+      'AE WAVE',
+      'AE NEEDLE',
       'PURE',
       'SILK',
       'PRISM',
@@ -509,26 +508,27 @@ describe('visualizer v2 — templates keep working', () => {
     }
   });
 
-  it('starts new default projects on V2.3 OPAL FLUID while leaving legacy configs on the legacy renderer', () => {
+  it('starts new default projects on AE HORIZON while leaving legacy configs on the legacy renderer', () => {
     const layers = createDefaultLayers('16:9');
     const visualizer = layers.find((layer) => layer.type === 'visualizer');
     expect(visualizer?.type).toBe('visualizer');
     if (visualizer?.type === 'visualizer') {
       expect(isVisualizerV2(visualizer.data)).toBe(true);
-      expect(visualizer.data.shader).toBe('opal-fluid');
-      expect(visualizer.data.geometry).toBe('arc');
+      expect(visualizer.data.shader).toBe('ae-horizon');
+      expect(visualizer.data.geometry).toBe('mirror');
     }
     expect(isVisualizerV2({ ...DEFAULT_VISUALIZER })).toBe(false);
   });
 
-  it('draws every V2.3 WebGL2 optical shader preset deterministically in headless fallback mode', () => {
+  it('draws every AE Audio Spectrum overlay mode deterministically without painting background fills', () => {
     const frame = frameAt(2.1);
-    for (const shader of ['opal-fluid', 'prism-caustics', 'eclipse-corona', 'monolith'] as const) {
+    for (const shader of ['ae-horizon', 'ae-center', 'ae-ring', 'ae-eclipse', 'ae-wave', 'ae-needle'] as const) {
       const a = recordingCtx();
       const b = recordingCtx();
-      drawVisualizerV2(a.ctx, frame, v2Config({ shader, geometry: 'arc' }), RECT);
-      drawVisualizerV2(b.ctx, frame, v2Config({ shader, geometry: 'arc' }), RECT);
+      drawVisualizerV2(a.ctx, frame, v2Config({ shader, geometry: 'mirror' }), RECT);
+      drawVisualizerV2(b.ctx, frame, v2Config({ shader, geometry: 'mirror' }), RECT);
       expect(painted(a.calls), shader).toBeGreaterThan(0);
+      expect(a.calls.some((call) => call.startsWith('fillRect(')), shader).toBe(false);
       expect(a.calls, shader).toEqual(b.calls);
     }
   });

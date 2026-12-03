@@ -323,7 +323,13 @@ export interface VisualizerConfig {
   shader?: VisualizerShaderId;
 }
 
-export type VisualizerShaderId = 'opal-fluid' | 'prism-caustics' | 'eclipse-corona' | 'monolith';
+export type VisualizerShaderId =
+  | 'ae-horizon'
+  | 'ae-center'
+  | 'ae-ring'
+  | 'ae-eclipse'
+  | 'ae-wave'
+  | 'ae-needle';
 
 export interface TextData {
   content: string;

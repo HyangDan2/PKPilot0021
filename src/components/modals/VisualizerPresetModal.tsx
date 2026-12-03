@@ -69,9 +69,7 @@ function PresetCanvasThumb({ preset }: { preset: VisualizerV2Preset }) {
       ctx.rotate((-22 * Math.PI) / 180);
       ctx.translate(-w / 2, -h / 2);
     }
-    const rect = preset.config.shader
-      ? { x: 0, y: 0, w, h }
-      : { x: w * 0.08, y: h * 0.1, w: w * 0.84, h: h * 0.8 };
+    const rect = { x: w * 0.04, y: h * 0.12, w: w * 0.92, h: h * 0.76 };
     drawVisualizerV2(ctx, frame, cfg, rect);
     ctx.restore();
   }, [preset]);
@@ -85,7 +83,7 @@ export function VisualizerPresetModal({ current, onApply, onClose }: Props) {
   const [category, setCategory] = useState<Category>('all');
   const groups = useMemo(
     () => [
-      { id: 'cutting-edge' as const, label: 'Atelier WebGL2 · Cutting-Edge', items: cuttingEdgePresets() },
+      { id: 'cutting-edge' as const, label: 'AE Audio Spectrum · 투명 오버레이', items: cuttingEdgePresets() },
       { id: 'premium' as const, label: 'Premium Reference', items: premiumPresets() },
       { id: 'classic' as const, label: 'Classic', items: classicPresets() },
     ],
@@ -109,7 +107,7 @@ export function VisualizerPresetModal({ current, onApply, onClose }: Props) {
       testId="visualizer-preset-modal"
       tabs={[
         { id: 'all', label: '전체', badge: groups.reduce((s, g) => s + g.items.length, 0) },
-        { id: 'cutting-edge', label: 'Atelier', badge: cuttingEdgePresets().length },
+        { id: 'cutting-edge', label: 'AE Spectrum', badge: cuttingEdgePresets().length },
         { id: 'premium', label: 'Premium', badge: premiumPresets().length },
         { id: 'classic', label: 'Classic', badge: classicPresets().length },
       ]}
@@ -144,11 +142,7 @@ export function VisualizerPresetModal({ current, onApply, onClose }: Props) {
                         <Icons.check size={12} />
                       </span>
                     )}
-                    {preset.config.shader ? (
-                      <span className="viz-card-badge">WebGL2</span>
-                    ) : preset.group === 'cutting-edge' ? (
-                      <span className="viz-card-badge">V2.2</span>
-                    ) : null}
+                    {preset.config.shader ? <span className="viz-card-badge">AE</span> : null}
                   </div>
                   <div className="viz-card-meta">
                     <div className="viz-card-title-row">

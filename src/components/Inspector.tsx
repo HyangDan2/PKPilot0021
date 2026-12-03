@@ -554,7 +554,7 @@ function VisualizerProps({
         <div className="section-head">
           Visualizer
           <span className="pill" style={{ marginLeft: 'auto' }}>
-            {v2 ? (data.shader ? 'V2.3 · WebGL2' : 'V2.2') : 'Legacy'}
+            {v2 ? (data.shader ? 'AE SPECTRUM' : 'V2.2') : 'Legacy'}
           </span>
         </div>
         <div className="section-body">

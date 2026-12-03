@@ -539,26 +539,27 @@ export class StudioController {
         if (layer.type === 'visualizer') {
           return {
             ...layer,
-            transform: { x: 0.5, y: 0.5, w: 1, h: 1, rotation: 0, opacity: 1 },
+            transform: { x: 0.5, y: 0.52, w: 1, h: 0.34, rotation: 0, opacity: 1 },
             blend: 'normal' as const,
             data: {
               ...layer.data,
-              geometry: 'arc' as const,
-              renderStyle: 'glass-blade' as const,
-              motionStyle: 'dreamy' as const,
-              palette: 'opal' as const,
-              shader: 'opal-fluid' as const,
+              geometry: 'mirror' as const,
+              renderStyle: 'rounded-bar' as const,
+              motionStyle: 'bouncy' as const,
+              palette: 'cosmic' as const,
+              shader: 'ae-horizon' as const,
               colorMode: 'gradient' as const,
-              intensity: 1.0,
-              barCount: 72,
-              glow: 0.58,
+              gradientStops: ['#c4b5fd', '#a78bfa', '#818cf8'],
+              intensity: 1.12,
+              barCount: 116,
+              glow: 0.72,
             },
           };
         }
         if (layer.type === 'text') {
           return { ...layer, data: { ...layer.data, content: '{{title}}' } };
         }
-        const data = layer.type === 'background-image' ? { ...layer.data, dim: 0.55 } : null;
+        const data = layer.type === 'background-image' ? { ...layer.data, dim: 0.15 } : null;
         return data ? ({ ...layer, data } as typeof layer) : layer;
       }),
     }));
