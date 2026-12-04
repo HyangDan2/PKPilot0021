@@ -114,7 +114,7 @@ function StyleInspector({ controller, state }: { controller: StudioController; s
     <aside className="panel style-panel" aria-label="Visualizer 스타일">
       <div className="panel-head">
         <span className="panel-title">Visualizer Style</span>
-        <span className="pill">{selected ? (selected.data as VisualizerConfig).geometry ? 'V2.2' : 'Legacy' : '없음'}</span>
+        <span className="pill">{selected ? (selected.data as VisualizerConfig).geometry ? 'V2.4' : 'Legacy' : '없음'}</span>
       </div>
       <div className="inspector-body">
         <div className="section">
@@ -565,7 +565,7 @@ function VisualizerProps({
         <div className="section-head">
           Visualizer
           <span className="pill" style={{ marginLeft: 'auto' }}>
-            {v2 ? (data.shader ? 'AE SPECTRUM' : 'V2.2') : 'Legacy'}
+            {v2 ? (data.shader ? 'AE SPECTRUM' : 'V2.4') : 'Legacy'}
           </span>
         </div>
         <div className="section-body">
@@ -682,7 +682,7 @@ function VisualizerProps({
           {!v2 && (
             <>
               <label className="switch">
-                <span>Visualizer Engine V2.2 켜기</span>
+                <span>Visualizer Engine V2.4 켜기</span>
                 <input
                   type="checkbox"
                   checked={v2}
@@ -846,7 +846,7 @@ function VisualizerProps({
               <Slider label="Ring Radius" value={data.radius} min={0.05} max={0.95} step={0.01} onChange={(value) => set({ radius: value })} />
             )}
             <label className="switch" style={{ marginTop: 4 }}>
-              <span>Visualizer Engine V2.2</span>
+              <span>Visualizer Engine V2.4</span>
               <input
                 type="checkbox"
                 checked={v2}
