@@ -325,7 +325,7 @@ export async function main(outDir: string, port = 4189): Promise<{ checks: Array
     check('the phone shell does not scroll', scroll.docScroll <= scroll.inner + 2 && scroll.bodyScroll <= scroll.inner + 2, JSON.stringify(scroll));
     await mobile.page.screenshot({ path: path.join(shots, 'studio-mobile.png') });
     // The style sheet on a phone: the same AE controls, reachable by tap.
-    const styleTab = mobile.page.locator('[data-testid="mobile-tab-style"]');
+    const styleTab = mobile.page.locator('[data-testid="mnav-style"]');
     if (await styleTab.count()) {
       await styleTab.click();
       await mobile.page.waitForTimeout(500);
