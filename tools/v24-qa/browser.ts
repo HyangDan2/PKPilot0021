@@ -284,6 +284,31 @@ export async function main(outDir: string, port = 4189): Promise<{ checks: Array
     await page.waitForTimeout(400);
     await page.screenshot({ path: path.join(shots, 'studio-desktop-background.png') });
 
+    // ── sample project (QA-10) ──────────────────────────────────────────────
+    const sample = await page.evaluate(async () => {
+      const ok = await window.__ljoma.createSampleProject();
+      return {
+        ok,
+        tracks: window.__ljoma.project.tracks.length,
+        duration: window.__ljoma.timeline().clips.reduce((sum: number, clip: { end: number; start: number }) => sum + (clip.end - clip.start), 0),
+        layers: window.__ljoma.project.layers.length,
+      };
+    });
+    await page.waitForTimeout(1400);
+    await page.evaluate(() => window.__ljoma.seek(4));
+    await page.waitForTimeout(400);
+    const sampleViz = await page.evaluate(() => {
+      const layer = window.__ljoma.project.layers.find((item: { type: string }) => item.type === 'visualizer');
+      return layer ? { shader: layer.data.shader, geometry: layer.data.geometry, barCount: layer.data.barCount } : null;
+    });
+    check(
+      'the sample project opens and plays with its AE visualizer',
+      sample.ok && sample.tracks === 1 && sample.duration > 10 && Boolean(sampleViz?.shader),
+      JSON.stringify({ ...sample, ...sampleViz }),
+    );
+    await captureCanvas(page, path.join(frames, 'sample-project.png'), 4);
+    await page.screenshot({ path: path.join(shots, 'studio-desktop-sample.png') });
+
     // ── mobile ──────────────────────────────────────────────────────────────
     await context.close();
     const mobile = await openStudio({ width: 390, height: 844 }, [
@@ -309,7 +334,12 @@ export async function main(outDir: string, port = 4189): Promise<{ checks: Array
     await captureCanvas(mobile.page, path.join(frames, 'mobile-frame.png'), TIME).catch(() => undefined);
     await mobile.context.close();
 
-    check('no console errors in the Studio', consoleErrors.filter((line) => !line.includes('favicon')).length === 0, consoleErrors.slice(0, 3).join(' | '));
+    // Headless Chromium has no audio device; the WebAudio device error it logs is
+    // the environment, not the Studio.
+    const realErrors = consoleErrors.filter(
+      (line) => !line.includes('favicon') && !line.includes('AudioContext encountered an error'),
+    );
+    check('no console errors in the Studio', realErrors.length === 0, realErrors.slice(0, 3).join(' | '));
   } finally {
     await browser.close();
     server.close();
