@@ -116,18 +116,7 @@ export class StudioController {
       // A restored project knows its clips but not its audio files.
       this.store.setProject({ ...project, tracks: project.tracks.map((track) => ({ ...track, missing: true })) }, { autosave: false });
     }
-    for (const layer of project.layers) {
-      if (layer.type === 'background-image') {
-        const url = layer.data.imageUrl;
-        if (url && !loadedImage(url)) {
-          ensureImage(url);
-          void this.whenImage(url);
-        }
-      } else if (layer.type === 'background-video') {
-        const url = layer.data.videoUrl;
-        if (url) ensureVideo(url);
-      }
-    }
+    this.registerLayerMedia(project.layers);
   }
 
   // ── subscriptions ────────────────────────────────────────────────────────
@@ -203,6 +192,28 @@ export class StudioController {
     this.message('info', '새 프로젝트를 열었습니다.');
   }
 
+  /**
+   * Starts loading the pictures and clips a layer list refers to.
+   *
+   * Background layers store a URL, not the decoded media, so every path that
+   * replaces the whole project (start-up restore, OPEN) has to warm the loader;
+   * otherwise the layers are there but the stage is empty.
+   */
+  private registerLayerMedia(layers: Layer[]): void {
+    for (const layer of layers) {
+      if (layer.type === 'background-image') {
+        const url = layer.data.imageUrl;
+        if (url && !loadedImage(url)) {
+          ensureImage(url);
+          void this.whenImage(url);
+        }
+      } else if (layer.type === 'background-video') {
+        const url = layer.data.videoUrl;
+        if (url) ensureVideo(url);
+      }
+    }
+  }
+
   openProjectText(raw: string): boolean {
     const report = parseProject(raw);
     if (!report.project) {
@@ -213,6 +224,9 @@ export class StudioController {
     this.media.clear();
     this.normFactors = {};
     this.store.reset(report.project);
+    // FIX-06 — the picture a project was saved with is loaded again, so a
+    // reopened project shows its own background instead of the empty stage.
+    this.registerLayerMedia(report.project.layers);
     this.rebuildAudio();
     const missing = report.project.tracks.length;
     if (missing > 0) {
@@ -479,7 +493,22 @@ export class StudioController {
           ? {
               ...layer,
               visible: true,
-              data: { ...layer.data, kind: 'image' as const, imageUrl: url, fit: 'cover' as const, zoom: 1, offsetX: 0, offsetY: 0 },
+              // FIX-06 — a freshly chosen picture fills the canvas as it is.
+              // The dim/blur of whatever background was there before is not a
+              // decision the user made about this picture, so it is not carried
+              // over; both sliders start neutral and stay theirs to raise.
+              data: {
+                ...layer.data,
+                kind: 'image' as const,
+                imageUrl: url,
+                fit: 'cover' as const,
+                zoom: 1,
+                offsetX: 0,
+                offsetY: 0,
+                dim: 0,
+                blur: 0,
+                brightness: 1,
+              },
             }
           : layer,
       );

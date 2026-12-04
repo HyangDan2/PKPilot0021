@@ -146,7 +146,9 @@ export function createBackgroundLayer(_comp: CompSize, patch: Partial<Background
       imageUrl: null,
       fit: 'cover',
       blur: 0,
-      dim: 0.12,
+      // FIX-06 — a background picture the user picked is shown as it is: the
+      // dim is their choice, not a default darkening applied behind their back.
+      dim: 0,
       brightness: 1,
       offsetX: 0,
       offsetY: 0,
@@ -177,7 +179,7 @@ export function createBackgroundVideoLayer(_comp: CompSize, patch: Partial<Backg
       fileName: null,
       fit: 'cover',
       blur: 0,
-      dim: 0.25,
+      dim: 0,
       muted: true,
       loop: true,
       syncOffset: 0,
@@ -221,7 +223,7 @@ export const DEFAULT_VISUALIZER_V2: VisualizerConfig = {
   colorMode: 'gradient',
   gradientStops: ['#c4b5fd', '#a78bfa', '#818cf8'],
   barCount: 72,
-  intensity: 1.12,
+  intensity: 1.05,
   speed: 1.0,
   glow: 0.72,
   trail: 0,
@@ -340,17 +342,26 @@ let layerSeq = 0;
 export function createLayer(type: Layer['type'], aspect: AspectId, existing: Layer[] = []): Layer {
   layerSeq += 1;
   const base = createDefaultLayers(aspect).find((layer) => layer.type === type) ?? createBackgroundVideoLayer(compOf(aspect));
-  const z = existing.reduce((max, layer) => Math.max(max, layer.z), 0) + 10;
   const offset = existing.filter((layer) => layer.type === type).length;
+  // FIX-06 — a background is pinned to the canvas and to the bottom of the
+  // painter order: it never takes a top z from the layers above it, and adding
+  // one never nudges any layer (least of all itself) off its position.
+  const background = isBackgroundType(type);
+  const z = background
+    ? type === 'background-video'
+      ? 1
+      : 0
+    : existing.reduce((max, layer) => Math.max(max, layer.z), 0) + 10;
   const layer = {
     ...base,
     id: `layer-${type}-${Date.now().toString(36)}-${layerSeq}`,
     name: `${base.name}${offset > 0 ? ` ${offset + 1}` : ''}`,
     z,
+    ...(background ? { locked: true } : {}),
     animation: {},
   } as Layer;
   // Nudge duplicates so they do not sit exactly on top of each other.
-  if (offset > 0) {
+  if (offset > 0 && !background) {
     layer.transform = {
       ...layer.transform,
       x: Math.min(0.9, layer.transform.x + 0.03 * offset),

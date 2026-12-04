@@ -16,14 +16,17 @@ import {
 } from '../core/scene/types';
 import type { StudioState } from '../core/project/store';
 import {
+  AE_RING_MAP,
   SPECTRUM_MAP_IDS,
   SPECTRUM_MAP_LABELS,
   SPECTRUM_MAP_NOTES,
   defaultSpectrumMap,
   isRingGeometry,
+  resolveAeSpectrumMap,
   resolveSpectrumMap,
   type VisualizerSpectrumMapId,
 } from '../core/visualizer/v2/mapping';
+import { isAeRing, isSupportedShader } from '../core/visualizer/v2/shader';
 import {
   BAR_DIRECTION_IDS,
   BAR_DIRECTION_LABELS,
@@ -537,10 +540,18 @@ function VisualizerProps({
     next[index] = value;
     set({ gradientStops: next });
   };
+  // V2.4 / FIX-01 — an AE overlay draws its own layout, so only the settings
+  // that really reach it are shown; the geometric-only controls (Render Style,
+  // unit width/spacing, corner, stroke, reflection, peak caps, geometry) are
+  // hidden instead of silently doing nothing.
+  const ae = Boolean(data.shader && isSupportedShader(data.shader));
+  const aeRing = ae && isAeRing(data.shader!);
   const radial = geometry === 'circular' || geometry === 'elliptical';
-  const supportsReflection = geometry === 'perspective' || geometry === 'linear' || geometry === 'mirror';
-  const supportsAsymmetry = geometry === 'arc' || geometry === 'elliptical' || geometry === 'circular';
-  const spectrumMap = resolveSpectrumMap(geometry, data.spectrumMap);
+  const supportsReflection = !ae && (geometry === 'perspective' || geometry === 'linear' || geometry === 'mirror');
+  const supportsAsymmetry = ae
+    ? data.shader === 'ae-eclipse'
+    : geometry === 'arc' || geometry === 'elliptical' || geometry === 'circular';
+  const spectrumMap = ae ? resolveAeSpectrumMap(geometry, data.spectrumMap) : resolveSpectrumMap(geometry, data.spectrumMap);
   const showsUnits = style === 'bar' || style === 'rounded-bar' || style === 'block' || style === 'dot' || style === 'glass-blade';
   const showsCorners = style === 'bar' || style === 'rounded-bar' || style === 'block';
   const showsStroke =
@@ -593,37 +604,41 @@ function VisualizerProps({
               </div>
 
               <div className="field-grid">
-                <label className="mini-field">
-                  Geometry
-                  <select
-                    value={geometry}
-                    data-testid="visualizer-geometry"
-                    onChange={(event) => {
-                      const next = clampGeometry(event.target.value) ?? 'perspective';
-                      set({ shader: undefined, geometry: next, renderStyle: clampRenderStyle(next, data.renderStyle) });
-                    }}
-                  >
-                    {GEOMETRY_IDS.map((id) => (
-                      <option key={id} value={id} title={GEOMETRY_NOTES[id]}>
-                        {GEOMETRY_LABELS[id]}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="mini-field">
-                  Render Style
-                  <select
-                    value={style}
-                    data-testid="visualizer-render-style"
-                    onChange={(event) => set({ shader: undefined, renderStyle: event.target.value as VisualizerRenderStyleId })}
-                  >
-                    {styles.map((id) => (
-                      <option key={id} value={id} title={RENDER_STYLE_NOTES[id]}>
-                        {RENDER_STYLE_LABELS[id]}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                {!ae && (
+                  <label className="mini-field">
+                    Geometry
+                    <select
+                      value={geometry}
+                      data-testid="visualizer-geometry"
+                      onChange={(event) => {
+                        const next = clampGeometry(event.target.value) ?? 'perspective';
+                        set({ shader: undefined, geometry: next, renderStyle: clampRenderStyle(next, data.renderStyle) });
+                      }}
+                    >
+                      {GEOMETRY_IDS.map((id) => (
+                        <option key={id} value={id} title={GEOMETRY_NOTES[id]}>
+                          {GEOMETRY_LABELS[id]}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                {!ae && (
+                  <label className="mini-field">
+                    Render Style
+                    <select
+                      value={style}
+                      data-testid="visualizer-render-style"
+                      onChange={(event) => set({ shader: undefined, renderStyle: event.target.value as VisualizerRenderStyleId })}
+                    >
+                      {styles.map((id) => (
+                        <option key={id} value={id} title={RENDER_STYLE_NOTES[id]}>
+                          {RENDER_STYLE_LABELS[id]}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
                 <label className="mini-field">
                   Motion
                   <select
@@ -656,6 +671,11 @@ function VisualizerProps({
 
               <Slider label="Intensity" value={data.intensity ?? 1} min={0.2} max={2} step={0.02} onChange={(value) => set({ intensity: value })} />
               <Slider label="Bloom / Glow" value={data.glow} min={0} max={1} step={0.02} onChange={(value) => set({ glow: value })} />
+              {ae && (
+                <div className="tiny-note">
+                  AE 스펙트럼 모드 — 같은 FFT·Spectrum Map·Motion을 쓰고, 모양은 다른 AE 프리셋으로 바꿉니다.
+                </div>
+              )}
             </>
           )}
 
@@ -739,16 +759,18 @@ function VisualizerProps({
 
           <Accordion title="조형 · 반사 · 피크 세부">
             <div className="field-grid">
-              <label className="mini-field">
-                Direction
-                <select value={data.direction ?? 'outward'} data-testid="visualizer-direction" onChange={(event) => set({ direction: event.target.value as VisualizerBarDirection })}>
-                  {BAR_DIRECTION_IDS.map((id) => (
-                    <option key={id} value={id}>
-                      {BAR_DIRECTION_LABELS[id]}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              {(!ae || aeRing) && (
+                <label className="mini-field">
+                  Direction
+                  <select value={data.direction ?? 'outward'} data-testid="visualizer-direction" onChange={(event) => set({ direction: event.target.value as VisualizerBarDirection })}>
+                    {BAR_DIRECTION_IDS.map((id) => (
+                      <option key={id} value={id}>
+                        {BAR_DIRECTION_LABELS[id]}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               <label className="mini-field">
                 Spectrum Map
                 <select
@@ -801,16 +823,16 @@ function VisualizerProps({
               format={(value) => Math.round(value)}
               onChange={(value) => set({ barCount: Math.round(value) })}
             />
-            {showsUnits && (
+            {!ae && showsUnits && (
               <Slider label="Bar Width" value={data.barWidth} min={0.1} max={1} step={0.02} onChange={(value) => set({ barWidth: value })} />
             )}
-            {showsUnits && (
+            {!ae && showsUnits && (
               <Slider label="Bar Spacing" value={data.barSpacing} min={0} max={1} step={0.02} onChange={(value) => set({ barSpacing: value })} />
             )}
-            {showsCorners && (
+            {!ae && showsCorners && (
               <Slider label="Corner Radius" value={data.cornerRadius ?? 0.5} min={0} max={1} step={0.02} onChange={(value) => set({ cornerRadius: value })} />
             )}
-            {showsStroke && (
+            {!ae && showsStroke && (
               <Slider
                 label="Line Thickness"
                 value={data.lineThickness ?? 0.35}
@@ -820,7 +842,7 @@ function VisualizerProps({
                 onChange={(value) => set({ lineThickness: value })}
               />
             )}
-            {radial && (
+            {(ae ? aeRing : radial) && (
               <Slider label="Ring Radius" value={data.radius} min={0.05} max={0.95} step={0.01} onChange={(value) => set({ radius: value })} />
             )}
             <label className="switch" style={{ marginTop: 4 }}>
@@ -837,9 +859,11 @@ function VisualizerProps({
               />
             </label>
             <div className="tiny-note">
-              {isRingGeometry(geometry) && !data.spectrumMap
-                ? `원형 기본값: ${SPECTRUM_MAP_LABELS[defaultSpectrumMap(geometry)]}`
-                : SPECTRUM_MAP_NOTES[spectrumMap]}
+              {ae && aeRing && !data.spectrumMap
+                ? `원형·타원형 기본값: ${SPECTRUM_MAP_LABELS[AE_RING_MAP]} (Balanced + Repeated)`
+                : isRingGeometry(geometry) && !data.spectrumMap && !ae
+                  ? `원형 기본값: ${SPECTRUM_MAP_LABELS[defaultSpectrumMap(geometry)]}`
+                  : SPECTRUM_MAP_NOTES[spectrumMap]}
             </div>
           </Accordion>
         </>

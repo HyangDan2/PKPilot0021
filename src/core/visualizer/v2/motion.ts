@@ -197,13 +197,36 @@ export function modulateBars(
   bars: Float32Array,
   frame: Pick<VisualizerFrame, 'time' | 'bass'>,
   profile: MotionProfile,
-  options: { speed?: number; intensity?: number; layer?: number; wrap?: boolean } = {},
+  options: {
+    speed?: number;
+    intensity?: number;
+    layer?: number;
+    wrap?: boolean;
+    gain?: number;
+    /**
+     * Divide out the style's static level (its amplitude and bass punch) so a
+     * style changes *how* the shape moves rather than only how large it is.
+     * The AE overlay asks for it: a 1-pixel pill that clips at full height reads
+     * as a flat wall, where the same value on a fat bar reads as a loud hit.
+     */
+    normalize?: boolean;
+    /**
+     * Never lift the mids: the AE overlay keeps the analysis' own contrast
+     * (`contrast < 1` would raise every quiet bin towards the loud ones, which
+     * on a one-pixel unit turns a loud passage into a solid rectangle).)
+     */
+    preserveContrast?: boolean;
+  } = {},
 ): Float32Array {
   const count = bars.length;
   const out = new Float32Array(count);
   if (!count) return out;
   const speed = Math.max(0.05, options.speed ?? 1);
   const intensity = Math.max(0, options.intensity ?? 1);
+  // Headroom: a fat bar that reaches full height reads as "loud", but a 1-pixel
+  // AE pill that reaches it reads as a flat wall. The AE overlay asks for a
+  // little headroom so the peaks stay separated instead of clipping together.
+  const headroom = Math.max(0.05, options.gain ?? 1);
   const layer = options.layer ?? 0;
   const t = frame.time * speed;
 
@@ -213,8 +236,12 @@ export function modulateBars(
   const swell = 1 + profile.swell * Math.sin(TAU * profile.swellRate * t - lag * TAU * 0.5);
   const bass = clamp01(frame.bass ?? 0);
   const punch = 1 + profile.punch * Math.pow(bass, 1.7) * (layer ? 0.6 : 1);
-  const gain = profile.amplitude * intensity * breathe * swell * punch;
-  const exponent = 1 / Math.max(0.2, profile.contrast);
+  const staticGain = profile.amplitude * punch;
+  const level = options.normalize ? headroom / Math.max(0.05, staticGain) : 1;
+  const gain = profile.amplitude * intensity * breathe * swell * punch * level;
+  const exponent = options.preserveContrast
+    ? Math.max(1, 1 / Math.max(0.2, profile.contrast))
+    : 1 / Math.max(0.2, profile.contrast);
   const echoSoften = 1 - Math.min(0.5, layer * 0.16);
 
   for (let i = 0; i < count; i += 1) {
@@ -232,7 +259,7 @@ export function modulateBars(
 
   const radius = Math.round(profile.smoothness * count * 0.16);
   if (radius > 0) smoothField(out, radius, options.wrap !== false);
-  for (let i = 0; i < count; i += 1) out[i] = Math.min(1.3, Math.max(0, out[i]));
+  for (let i = 0; i < count; i += 1) out[i] = Math.min(1.3, Math.max(0, out[i] * (options.normalize ? 1 : headroom)));
   return out;
 }
 

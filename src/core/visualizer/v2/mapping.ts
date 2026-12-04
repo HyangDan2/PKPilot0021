@@ -63,6 +63,82 @@ export function isSpectrumMap(value: unknown): value is VisualizerSpectrumMapId 
   return typeof value === 'string' && (SPECTRUM_MAP_IDS as string[]).includes(value);
 }
 
+/**
+ * The layout the AE Audio Spectrum ring draws when the layer names none
+ * (V2.4 / FIX-02).
+ *
+ * A ring is not a row: its lowest band owns one sector, so the bass fires a
+ * single lobe while the rest of the circle sits still. The AE ring therefore
+ * starts from `repeated`, whose field is the *balanced* one tiled around the
+ * circle — every sector reacts, and the tiling wraps, so the seam where the
+ * last unit meets the first carries the same value on both sides.
+ */
+export const AE_RING_MAP: VisualizerSpectrumMapId = 'repeated';
+
+/** The layout the AE renderer uses: the stored one, else the shape's default. */
+export function resolveAeSpectrumMap(
+  geometry: VisualizerGeometryId | null | undefined,
+  value: unknown,
+): VisualizerSpectrumMapId {
+  if (isSpectrumMap(value)) return value;
+  return isRingGeometry(geometry) ? AE_RING_MAP : 'raw';
+}
+
+/**
+ * Lays a bar field out for an AE ring (V2.4 / FIX-02).
+ *
+ * Same four layouts as the geometric engine, with one difference the ring needs:
+ * `repeated` tiles the *balanced* field rather than the raw one. Tiling a raw,
+ * bass-heavy field would repeat the bass lobe two to four times; tiling the
+ * balanced field keeps the low end from owning a sector *and* keeps every
+ * repetition. Nothing here invents energy — every value comes from the input.
+ */
+export function mapSpectrumRing(values: Float32Array, mode: VisualizerSpectrumMapId): Float32Array {
+  if (mode === 'repeated') {
+    const balanced = ringBalance(values);
+    const count = balanced.length;
+    if (!count) return balanced;
+    const out = new Float32Array(count);
+    // Ping-pong tiling: the balanced spectrum runs once forwards and once
+    // backwards around the ring, so the value on both sides of the seam is the
+    // same one and the circle has no jump there (FIX-02 — 원형 연결부
+    // 불연속 제거). Two sweeps (one forward, one back) keep the bass lobe
+    // readable; tiling four copies made the ring read as a sawtooth of crescents.
+    const cycles = 1;
+    for (let i = 0; i < count; i += 1) out[i] = sampleWrappedMirror(balanced, (i / count) * cycles);
+    return out;
+  }
+  if (mode === 'balanced') return ringBalance(values);
+  return mapSpectrum(values, mode);
+}
+
+/**
+ * The ring's balanced layout (V2.4 / FIX-02).
+ *
+ * It does what the geometric `balanced` does — a rising gain so the quiet end of
+ * the mix still moves, a soft compression so a quiet passage is visible — but
+ * keeps a hard ceiling: the AE ring draws every unit 1:1, so the geometric gain
+ * (which can reach 1.72) would push half the circle to full length and turn it
+ * into a thick band. Here the gain stops at the analysis ceiling and a gentle
+ * gamma keeps the far side behind the bass, so the whole circumference reacts
+ * while the ring still reads as music.
+ */
+export function ringBalance(values: Float32Array): Float32Array {
+  const count = values.length;
+  const out = new Float32Array(count);
+  for (let i = 0; i < count; i += 1) {
+    const t = count === 1 ? 0 : i / (count - 1);
+    // 0.75 → 1.6: the quiet end is lifted above where it would sit raw, the
+    // loud end is held just under the renderer's ceiling, and the gamma keeps
+    // the bass lobe the tallest part of the circle. Every sector moves; no
+    // sector owns the ring.
+    const gain = 0.75 + 0.85 * Math.pow(Math.min(1, Math.max(0, t)), 0.8);
+    const gained = Math.min(1.15, Math.max(0, (values[i] ?? 0) * gain));
+    out[i] = gained <= 0 ? 0 : Math.pow(gained, 1.2);
+  }
+  return out;
+}
+
 /** The stored layout when it is valid, else the geometry's default. */
 export function resolveSpectrumMap(
   geometry: VisualizerGeometryId | null | undefined,
@@ -97,6 +173,13 @@ export function balanceGain(t: number): number {
 
 /** Soft compression of the balanced layout: quiet units still move. */
 export const BALANCE_GAMMA = 0.78;
+
+/** Wrapped ping-pong sample: 0…0.5 runs forwards, 0.5…1 back. */
+function sampleWrappedMirror(values: Float32Array, position: number): number {
+  const folded = position * 2;
+  const phase = ((folded % 2) + 2) % 2;
+  return sampleWrapped(values, phase <= 1 ? phase : 2 - phase);
+}
 
 /** Wrapped linear sample of a field at a fractional position (0…1). */
 function sampleWrapped(values: Float32Array, position: number): number {

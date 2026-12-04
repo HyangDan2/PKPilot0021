@@ -17,6 +17,7 @@
 import type { VisualizerConfig } from '../../scene/types';
 import { isTrueCircleRing, v2Settings, type PixelRect } from './draw';
 import { MAX_UNIT_REACH } from './reach';
+import { aeEnvelope, isSupportedShader } from './shader';
 
 export interface ContentRect {
   x: number;
@@ -90,6 +91,22 @@ export function visualizerContentRect(config: VisualizerConfig, rect: PixelRect)
   const halfH = rect.h / 2;
   const short = Math.min(rect.w, rect.h);
   const full = rect.h;
+  const halo = haloRadius(config, short);
+  const slack = Math.max(1, short * 0.006) + halo;
+
+  // V2.4 / FIX-03 — an AE overlay is laid out by `shader.ts`, not by a geometry;
+  // its envelope comes from that same layout (every unit at maximum reach), so
+  // the selection box is the graphic — no invented padding around a small ring,
+  // no hard-coded radius, and no peak drawn outside the box.
+  if (config.shader && isSupportedShader(config.shader)) {
+    const env = aeEnvelope(config.shader, config, rect);
+    return {
+      x: env.left - slack,
+      y: env.top - slack,
+      w: Math.max(1, env.right - env.left + slack * 2),
+      h: Math.max(1, env.bottom - env.top + slack * 2),
+    };
+  }
 
   let env: Envelope;
   if (s.geometry === 'linear' || s.geometry === 'mirror') {
@@ -115,8 +132,6 @@ export function visualizerContentRect(config: VisualizerConfig, rect: PixelRect)
 
   // Stroke width, dot radius, sparkle grains and the halo are all measured from
   // the drawn unit, so the envelope is widened by them rather than clipped.
-  const halo = haloRadius(config, short);
-  const slack = Math.max(1, short * 0.006) + halo;
   const left = env.left - slack;
   const right = env.right + slack;
   const top = env.top - slack;

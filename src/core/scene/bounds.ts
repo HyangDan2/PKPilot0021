@@ -203,14 +203,54 @@ export function resizeTransformFromContent(
   cw = Math.max(MIN_PX, cw);
   ch = Math.max(MIN_PX, ch);
 
-  if (options.keepAspect) {
-    const driven = handle.length === 2 ? Math.max(cw / base.w, ch / base.h) : east || west ? cw / base.w : ch / base.h;
-    cw = base.w * Math.max(MIN_PX / base.w, driven);
-    ch = base.h * Math.max(MIN_PX / base.h, driven);
-  }
 
-  let sx = cw / Math.max(0.5, base.w);
-  let sy = ch / Math.max(0.5, base.h);
+  /**
+   * The transform scale that makes the graphic's own box the requested size.
+   *
+   * The content box is a function of the transform, not a multiple of it: an AE
+   * ring follows its radius and the reach left to the layer edge, so a 1 % wider
+   * layer is not 1 % wider graphic. Two multiplicative steps solve that
+   * `wanted = f(scale)` for the scale, which is what makes the edge under the
+   * pointer follow the pointer (V2.4 / FIX-03).
+   */
+  const scaleFor = (axis: 'w' | 'h', want: number): number => {
+    const value = axis === 'w' ? t.w : t.h;
+    const probe = 1.25;
+    const at = (scale: number) => {
+      const box = axis === 'w' ? layerContentBox(layer, comp, { ...t, w: value * scale }) : layerContentBox(layer, comp, { ...t, h: value * scale });
+      return axis === 'w' ? box.w : box.h;
+    };
+    // The graphic may be bound by its short side (a true circle): the dragged
+    // axis then cannot grow it, and the handle scales the whole shape instead.
+    const start = at(1);
+    const startSlope = (at(probe) - start) / ((probe - 1) * value);
+    if (Math.abs(startSlope) * value < 1e-3) return want / Math.max(0.5, start);
+    // Otherwise the envelope is the maximum over the shape's units, so it is
+    // only piecewise linear in the transform; local Newton steps land on the
+    // scale whose graphic is exactly the requested size.
+    let scale = 1;
+    for (let step = 0; step < 3; step += 1) {
+      const got = at(scale);
+      if (Math.abs(got - want) < 0.25) break;
+      const next = scale * probe;
+      const slope = (at(next) - got) / ((next - scale) * value);
+      scale = Math.max(0.01, scale + (want - got) / (Math.abs(slope) < 1e-6 ? 1 : slope * value));
+    }
+    return scale;
+  };
+
+  let sx = 1;
+  let sy = 1;
+  if (options.keepAspect) {
+    // One scale for both axes: the ratio the layer had is the ratio it keeps.
+    const driven = handle.length === 2 ? Math.max(cw / base.w, ch / base.h) : east || west ? cw / base.w : ch / base.h;
+    const wantW = base.w * Math.max(MIN_PX / base.w, driven);
+    sx = scaleFor('w', wantW);
+    sy = sx;
+  } else {
+    sx = east || west ? scaleFor('w', cw) : 1;
+    sy = south || north ? scaleFor('h', ch) : 1;
+  }
   if (contentIsMinBound(layer, comp, t)) {
     // One scale for both axes, or the graphic would deform in a way it cannot.
     const uniform = Math.max(sx, sy);
