@@ -48,6 +48,20 @@ export function rampStops(config: Pick<VisualizerConfig, 'gradientStops' | 'pale
   return [...palette.stops];
 }
 
+/**
+ * Colour at `t` along a ramp that does *not* wrap: 0 is the first stop and 1 is
+ * the last one. A spatial gradient uses this so its two ends are the two ends of
+ * the ramp instead of meeting in the middle of a colour wheel.
+ */
+export function sampleRampSpan(stops: string[], t: number): string {
+  if (!stops.length) return '#ffffff';
+  if (stops.length === 1) return stops[0];
+  const clamped = Math.max(0, Math.min(1, t));
+  const scaled = clamped * (stops.length - 1);
+  const index = Math.min(stops.length - 2, Math.floor(scaled));
+  return mixHex(stops[index], stops[index + 1], scaled - index);
+}
+
 /** Colour at `u` along a wrapping ramp (0…1, values outside wrap smoothly). */
 export function sampleRamp(stops: string[], u: number): string {
   if (!stops.length) return '#ffffff';

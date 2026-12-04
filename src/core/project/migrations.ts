@@ -21,13 +21,48 @@ import {
 import type { BackgroundData, EffectsConfig, Layer, MediaFit, VisualizerConfig } from '../scene/types';
 import { MEDIA_FITS } from '../scene/types';
 import { isSpectrumMap } from '../visualizer/v2/mapping';
+import { isSupportedShader } from '../visualizer/v2/shader';
 import {
   clampDirection,
   clampGeometry,
   clampMotion,
   clampPalette,
   clampRenderStyle,
+  type VisualizerGeometryId,
 } from '../visualizer/v2/types';
+
+/**
+ * V2.3 shader ids this build no longer ships (V2.4 / FIX-05).
+ *
+ * The WebGL2 engines behind them were removed with V2.4; a project that still
+ * names one is opened on the supported renderer instead of being repaired back
+ * into a dead engine.
+ */
+export const DEPRECATED_SHADER_IDS = ['opal-fluid', 'prism-caustics', 'eclipse-corona', 'monolith'] as const;
+
+/**
+ * The geometry that keeps a layer visible when its shader is gone.
+ *
+ * The geometry renderer is the fallback: it draws the layer's own geometry,
+ * render style, palette and stops, so the layer keeps its colour and transform
+ * instead of disappearing.
+ */
+export function fallbackGeometryForShader(shader: unknown): VisualizerGeometryId {
+  switch (shader) {
+    case 'ae-ring':
+      return 'circular';
+    case 'ae-eclipse':
+    case 'eclipse-corona':
+      return 'elliptical';
+    case 'ae-wave':
+      return 'ribbon';
+    case 'opal-fluid':
+    case 'prism-caustics':
+      return 'arc';
+    default:
+      return 'mirror';
+  }
+}
 
 export const CURRENT_SCHEMA_VERSION = 3;
 
@@ -84,12 +119,19 @@ const clampNumber = (value: unknown, min: number, max: number, fallback: number)
  */
 export function repairVisualizer(raw: unknown): VisualizerConfig {
   const data = { ...DEFAULT_VISUALIZER, ...(isDict(raw) ? raw : {}) } as VisualizerConfig;
-  const geometry = clampGeometry(data.geometry);
+  // FIX-05 — only a shader this build renders survives. A deprecated or unknown
+  // id is dropped (never restored to its old engine), and when the layer has no
+  // geometry either, the shader's own shape becomes the fallback so the
+  // visualizer keeps drawing instead of vanishing.
+  const shader = isSupportedShader(data.shader) ? data.shader : undefined;
+  const storedGeometry = clampGeometry(data.geometry);
+  const geometry = storedGeometry ?? (data.shader ? fallbackGeometryForShader(data.shader) : null);
   if (!geometry) {
     const {
       geometry: _geometry,
       renderStyle: _renderStyle,
       spectrumMap: _spectrumMap,
+      shader: _shader,
       ...rest
     } = data;
     return rest as VisualizerConfig;
@@ -100,6 +142,7 @@ export function repairVisualizer(raw: unknown): VisualizerConfig {
     : [];
   return {
     ...data,
+    shader,
     colorMode: data.colorMode === 'cycle' ? 'cycle' : data.colorMode === 'solid' ? 'solid' : 'gradient',
     color1: hex(data.color1, DEFAULT_VISUALIZER.color1),
     color2: hex(data.color2, DEFAULT_VISUALIZER.color2),
@@ -249,6 +292,15 @@ export function migrateProject(raw: unknown): { project: Dict | null; report: Mi
     project = { ...project, schemaVersion: 3, layers };
     report.steps.push('v2 → v3: background video trim window (trimStart/trimEnd), playbackRate and crop fit');
     report.to = 3;
+  }
+  // V2.4 / FIX-05 — a file that is already on the current schema is still
+  // repaired. The shader table changed in V2.4 (four WebGL2 looks retired, six
+  // AE overlays added), and a project written by a V2.3 build carries a schema
+  // number this build considers current — without this pass it would open with
+  // a shader id nothing renders, and the visualizer would disappear.
+  if (Array.isArray(project.layers)) {
+    const layers = project.layers.map(repairLayer).filter(Boolean) as Layer[];
+    project = { ...project, layers };
   }
   return { project, report };
 }

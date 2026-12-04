@@ -17,9 +17,15 @@ import type { VisualizerFrame } from '../frame';
 import { appendSmoothLoop, roundedRect, smoothClosedPath, smoothPath } from '../path';
 import { drawMultiPassBloom } from './bloom';
 import { colorMode2, coreStops, haloColorFor, hexToRgba, mixHex, paintForV2, rampOffset, sampleRamp, solidColor, type Paint } from './color';
-import { drawShaderVisualizer } from './shader';
+import { drawShaderVisualizer, isAeRing, isSupportedShader } from './shader';
 import { modulateBars, motionProfile, shapeShift } from './motion';
-import { mapSpectrum, resolveSpectrumMap, type VisualizerSpectrumMapId } from './mapping';
+import {
+  mapSpectrum,
+  mapSpectrumRing,
+  resolveAeSpectrumMap,
+  resolveSpectrumMap,
+  type VisualizerSpectrumMapId,
+} from './mapping';
 import { unitReach } from './reach';
 import {
   clampDirection,
@@ -1426,12 +1432,7 @@ function drawPerspective(
 export function drawVisualizerV2(ctx: Ctx, frame: VisualizerFrame, config: VisualizerConfig, rect: PixelRect): void {
   const geometry = clampGeometry(config.geometry);
   if (!geometry || rect.w <= 0 || rect.h <= 0) return;
-  if (config.shader) {
-    drawShaderVisualizer(ctx, frame, config, rect, config.shader);
-    return;
-  }
   const bars = frame.bars;
-  if (!bars || bars.length === 0) return;
 
   const settings = v2Settings(config);
   const profile = motionProfile(config);
@@ -1453,6 +1454,56 @@ export function drawVisualizerV2(ctx: Ctx, frame: VisualizerFrame, config: Visua
     passes.push({ layer: i, scale: 1 + i * 0.015 + trail * 0.01 * i, alpha: trail * (0.36 / i) });
   }
   passes.push({ layer: 0, scale: 1, alpha: 1 });
+
+  // ── V2.4 AE Audio Spectrum overlays ──────────────────────────────────────
+  // The AE renderer reads the same pipeline as the geometric engine (V2.4 /
+  // FIX-01): the analysed field is modulated by the Motion Style, laid out by
+  // the Spectrum Map — `repeated` on a ring tiles the *balanced* field so the
+  // low end cannot own one sector (FIX-02) — and drawn with the Dynamic Colour
+  // ramp (FIX-04). An unknown shader id is ignored instead of blanking the
+  // layer, so a half-loaded project still shows its geometry (FIX-05).
+  if (config.shader && isSupportedShader(config.shader)) {
+    const shader = config.shader;
+    const ring = isAeRing(shader);
+    const map = resolveAeSpectrumMap(geometry, config.spectrumMap);
+    const fieldFor = (layer: number): Float32Array => {
+      if (!bars || bars.length === 0) return new Float32Array(0);
+      // The AE overlay applies Intensity once, in `shader.ts`, and divides the
+      // motion style's static level out of the field: the styles then differ in
+      // *how* the overlay moves (travel, overshoot, echo, sway) instead of only
+      // in how large it is, which is what keeps a one-pixel unit from clipping
+      // into a solid band on a loud passage (V2.4 / FIX-01).
+      const base = modulateBars(bars, frame, profile, {
+        speed,
+        intensity: 1,
+        layer,
+        wrap: ring,
+        normalize: true,
+        preserveContrast: true,
+      });
+      return ring ? mapSpectrumRing(base, map) : mapSpectrum(base, map);
+    };
+    for (const pass of passes) {
+      ctx.globalAlpha = baseAlpha * clamp01(pass.alpha);
+      drawShaderVisualizer({
+        ctx,
+        frame,
+        config,
+        rect,
+        shader,
+        field: fieldFor(pass.layer),
+        passScale: pass.scale,
+        passRotation: (pass.layer * Math.PI) / 110,
+        shiftX: shift.dx * short * (1 + pass.layer * 0.2),
+        shiftY: shift.dy * short * (1 + pass.layer * 0.2),
+        shiftRotation: shift.rotation,
+      });
+    }
+    ctx.globalAlpha = baseAlpha;
+    return;
+  }
+
+  if (!bars || bars.length === 0) return;
   const strands = Math.round(clamp(config.layerCount ?? profile.layers, 1, 4));
 
   // WO-06 — the analysed field is laid out on the shape by the layer's spectrum

@@ -216,6 +216,11 @@ Layer { id, name, type, visible, locked, z, start, end, blend,
 WO-01~07로 추가된 V2 엔진은 Geometry(7) × Render Style(6) × Motion Style(6) + 동적 색상(팔레트 6 · 모드 3)을 조합한다.
 레이어 데이터에 `geometry`가 있을 때만 켜지고, 없으면 기존 Phase A/B 렌더러가 그대로 동작한다.
 구현·검증 기록은 [VISUALIZER-V2.md](./VISUALIZER-V2.md)에 있다.
+
+V2.4(`f33c1dd`)의 AE Audio Spectrum 오버레이는 V2.4 Final Correction에서 공통 파이프라인에
+연결됐다 — 같은 FFT 필드·Spectrum Map·Motion Style·Dynamic Color를 쓰고, 선택 상자는
+`shader.ts`의 레이아웃에서 계산한다. 폐기된 WebGL2 shader id(`opal-fluid` 등)는 로드 시
+지오메트리 렌더러로 폴백한다. 기록: [V2.4-FINAL-CORRECTION.md](./V2.4-FINAL-CORRECTION.md)
 - WO-10 FFmpeg 렌더, WO-11 YouTube Export 패키지, WO-12 최근 프로젝트·포터블 내보내기·스키마 마이그레이션.
 
 ---

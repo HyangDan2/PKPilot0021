@@ -334,7 +334,7 @@ export const V2_PRESETS: VisualizerV2Preset[] = [
     {
       shader: 'ae-horizon',
       barCount: 116,
-      intensity: 1.12,
+      intensity: 1.05,
       speed: 1.0,
       glow: 0.72,
       trail: 0,
@@ -354,7 +354,7 @@ export const V2_PRESETS: VisualizerV2Preset[] = [
     {
       shader: 'ae-center',
       barCount: 116,
-      intensity: 1.1,
+      intensity: 1.0,
       speed: 1.0,
       glow: 0.68,
       trail: 0,
@@ -374,7 +374,8 @@ export const V2_PRESETS: VisualizerV2Preset[] = [
     {
       shader: 'ae-ring',
       barCount: 120,
-      intensity: 1.08,
+      radius: 0.62,
+      intensity: 0.9,
       speed: 1.0,
       glow: 0.68,
       trail: 0,
@@ -394,7 +395,8 @@ export const V2_PRESETS: VisualizerV2Preset[] = [
     {
       shader: 'ae-eclipse',
       barCount: 124,
-      intensity: 1.1,
+      radius: 0.66,
+      intensity: 0.85,
       speed: 1.0,
       glow: 0.7,
       trail: 0,
@@ -435,7 +437,7 @@ export const V2_PRESETS: VisualizerV2Preset[] = [
     {
       shader: 'ae-needle',
       barCount: 148,
-      intensity: 1.15,
+      intensity: 1.1,
       speed: 1.0,
       glow: 0.55,
       trail: 0,
