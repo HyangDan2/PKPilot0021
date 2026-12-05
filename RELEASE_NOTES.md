@@ -1,5 +1,38 @@
 # RELEASE NOTES — LJÓMA
 
+## v2.4.1 Stability & UX (FIX-04 ~ FIX-10, 2026-12-05)
+
+`fix/v241-final-hotfix` 위에 얹은 안정화·UX 교정 묶음입니다. 새 비주얼라이저나
+FFT 엔진 변경은 없고, 재생·터치·되돌리기·글꼴·토스트의 결함만 고칩니다.
+자세한 원인 분석과 증빙은 `docs/V2.4.1-STABILITY-UX.md`.
+
+- **토스트**: 일반 2.5초 · 오류 5초, 같은 문장은 쌓이지 않고 갱신, 수동 닫기,
+  화면에 최대 3개, 휴대폰 하단 내비/트랜스포트를 가리지 않는 위치.
+- **재생**: `idle/loading/ready/playing/paused/ended/error` 상태 머신. 마지막 곡이
+  끝나면 00:00으로 돌아가 정지하고 **화면은 그대로**(종료 순간의 레이어 범위
+  경계에서 무대가 비던 검은 화면 결함 수정). 내보내기는 되감지 않고 마지막
+  프레임을 유지하는 별도 정책.
+- **배경 영상 샘플**: Aurora Motion · Ocean Sunset · Cosmic Drift (1920×1080,
+  30fps, 12초 무한 반복, H.264 yuv420p, CC0). 고르면 고정·채우기·가운데·반복·
+  음소거 상태의 실제 배경 영상 레이어로 적용되고, 미리보기와 MP4 내보내기 모두
+  같은 클립을 씁니다.
+- **모바일 터치**: 한 번 탭은 선택만, 10 CSS px를 넘겨야 이동 시작, 확인된
+  드래그에만 포인터 캡처, `pointercancel`은 기록 없이 복구, 다중 터치 무시,
+  회전 손잡이는 화면 밖으로 나가지 않게 안쪽으로 당김.
+- **Undo/Redo**: 프리뷰 툴바에 상시 배치(데스크톱·모바일), 가능 여부에 따른
+  비활성 표시, `Ctrl/⌘+Z` · `Ctrl/⌘+Shift+Z` · `Ctrl+Y` (텍스트 입력 중에는
+  양보), 취소된 드래그는 기록하지 않음, 배경 교체 되돌리기 시 미디어 재등록.
+- **타이포그래피**: Pretendard 1.3.9를 `public/fonts/`에 번들(OFL 1.1), UI 전역
+  적용, 불필요한 monospace 제거 + 숫자 tabular-nums, 과도한 자간 축소, 영상
+  Title/Lyrics 기본값을 같은 글꼴로 정리(미리보기·내보내기 동일).
+- **오디오 안정성**: AudioContext suspended/interrupted 복구, 실패 사유 표시와
+  `다시 시도`, 준비 중 Loading 표시, 늦은 resume/재구성 경합 차단, 곡 ID 충돌 방지.
+
+검증: `npm run build` · `npm test` 330 통과 · 14단계 E2E(데스크톱 Chromium
+1440×900, 모바일 Chromium 390×844) 각 15/15 · MP4 내보내기(1080p H.264+AAC).
+Playwright WebKit과 실제 iOS Safari는 이 호스트에서 실행 불가로 `UNVERIFIED`.
+
+
 ## v1.0.0 — 정식 릴리스 후보 (Final Closure, 2026-11-30)
 
 Phase A–D · RC2 · Visualizer V2 · UI/UX 최종 교정을 하나로 합친 **v1.0.0 통합 후보**입니다. rc2 이후 바뀐 것은 새 기능이 아니라 **첫 화면 경험과 표기**입니다.

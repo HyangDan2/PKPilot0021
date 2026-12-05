@@ -72,6 +72,7 @@ export function StudioModal({
                 aria-selected={activeTab === tab.id}
                 className={`studio-modal-tab ${activeTab === tab.id ? 'active' : ''}`}
                 onClick={() => onTabChange?.(tab.id)}
+                data-testid={`modal-tab-${tab.id}`}
               >
                 {tab.label}
                 {tab.badge !== undefined && tab.badge !== '' && <span className="pill">{tab.badge}</span>}

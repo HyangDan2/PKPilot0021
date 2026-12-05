@@ -69,8 +69,8 @@ export const DEFAULT_EFFECTS: EffectsConfig = {
 
 export const DEFAULT_TEXT: Omit<TextData, 'size'> = {
   content: '{{title}}',
-  family: 'Pretendard, "Noto Sans KR", system-ui, sans-serif',
-  weight: 700,
+  family: 'Pretendard Variable, Pretendard, "Apple SD Gothic Neo", system-ui, sans-serif',
+  weight: 600,
   align: 'center',
   color: '#f4f6ff',
   letterSpacing: -0.5,
@@ -87,7 +87,7 @@ export const DEFAULT_TEXT: Omit<TextData, 'size'> = {
 };
 
 export const DEFAULT_LYRICS: Omit<LyricsData, 'size'> = {
-  family: 'Pretendard, "Noto Sans KR", system-ui, sans-serif',
+  family: 'Pretendard Variable, Pretendard, "Apple SD Gothic Neo", system-ui, sans-serif',
   align: 'center',
   color: '#8b93b8',
   activeColor: '#ffffff',
@@ -278,13 +278,18 @@ export function createTextLayer(comp: CompSize, patch: Partial<TextLayer> = {}):
       opacity: 0.94,
     },
     data: {
+      // FIX-09 — the default title is the bundled Pretendard, the same file the
+      // render companion registers, so a title looks identical in the preview
+      // and in the exported MP4. A project that already carries a family keeps
+      // it: this only shapes a newly created title.
       ...DEFAULT_TEXT,
-      family: 'Georgia, "Noto Serif KR", "Apple SD Gothic Neo", serif',
-      size: portrait ? 48 : 54,
-      weight: 300,
+      family: 'Pretendard Variable, Pretendard, "Apple SD Gothic Neo", system-ui, sans-serif',
+      size: portrait ? 44 : 52,
+      weight: 600,
       align: portrait ? 'center' : 'left',
-      letterSpacing: 1.2,
-      shadow: false,
+      letterSpacing: -0.4,
+      lineHeight: 1.22,
+      shadow: true,
       color: '#f8f6f2',
     },
     ...patch,
@@ -313,10 +318,12 @@ export function createLyricsLayer(comp: CompSize, patch: Partial<LyricsLayer> = 
     },
     data: {
       ...DEFAULT_LYRICS,
+      family: 'Pretendard Variable, Pretendard, "Apple SD Gothic Neo", system-ui, sans-serif',
       size: portrait ? 26 : 24,
       align: portrait ? 'center' : 'left',
-      weight: 400,
-      shadow: false,
+      weight: 500,
+      lineHeight: 1.55,
+      shadow: true,
       color: '#a3a8be',
       activeColor: '#f4f2ee',
     },

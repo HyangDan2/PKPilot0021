@@ -1,3 +1,5 @@
+@import './fonts.css';
+
 :root {
   color-scheme: dark;
   --bg: #070a12;
@@ -18,7 +20,9 @@
   --ok: #6ee7a8;
   --radius: 8px;
   --radius-sm: 6px;
-  --font: 'Pretendard', 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font: 'Pretendard Variable', Pretendard, 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  /* Kept for code/JSON read-outs only; ordinary UI numbers are the sans face
+     with tabular figures (FIX-09 — no unnecessary monospace in the chrome). */
   --mono: 'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace;
 
   /* Theme-swapped surfaces (WO-02). Every chrome colour goes through one of
@@ -118,6 +122,9 @@ body,
 
 body {
   background: var(--bg);
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
   color: var(--text);
   font-family: var(--font);
   font-size: 13px;
@@ -239,7 +246,7 @@ input[type='range'] {
 
 .brand-name {
   font-weight: 800;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.06em;
   font-size: 14px;
 }
 
@@ -359,7 +366,7 @@ input[type='range'] {
 
 .preset-group-head {
   font-size: 9px;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.02em;
   text-transform: uppercase;
   color: var(--muted);
   margin: 8px 0 2px;
@@ -445,7 +452,7 @@ input[type='range'] {
 
 .menu-keys b {
   color: var(--text-dim);
-  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
   font-weight: 500;
   display: inline-block;
   min-width: 104px;
@@ -534,8 +541,8 @@ input[type='range'] {
 
 .panel-title {
   font-size: 10.5px;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  font-weight: 650;
   color: var(--muted);
   font-weight: 700;
 }
@@ -765,7 +772,7 @@ input[type='range'] {
 }
 
 .clip-index {
-  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
   font-size: 10px;
   color: var(--muted);
   text-align: right;
@@ -790,7 +797,7 @@ input[type='range'] {
 .clip-editor h4 {
   margin: 0;
   font-size: 11px;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.01em;
   text-transform: uppercase;
   color: var(--muted);
 }
@@ -811,7 +818,7 @@ input[type='range'] {
 .field input[type='number'] {
   padding: 4px 6px;
   font-size: 11px;
-  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
   text-align: right;
 }
 
@@ -930,7 +937,7 @@ input[type='range'] {
 }
 
 .zoom-readout {
-  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
   font-size: 11px;
   color: var(--muted);
   min-width: 42px;
@@ -1022,7 +1029,7 @@ input[type='range'] {
   font-size: 10.5px;
   color: var(--muted);
   flex-shrink: 0;
-  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
   overflow: hidden;
 }
@@ -1057,7 +1064,7 @@ input[type='range'] {
   gap: 6px;
   padding: 9px 12px 6px;
   font-size: 10px;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.02em;
   text-transform: uppercase;
   color: var(--muted);
   font-weight: 700;
@@ -1170,7 +1177,7 @@ input[type='range'] {
 .mini-field select {
   font-size: 11.5px;
   padding: 4px 6px;
-  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
 }
 
 .mini-field.wide {
@@ -1182,7 +1189,7 @@ input[type='range'] {
   padding: 6px;
   min-height: 54px;
   resize: vertical;
-  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
 }
 
 .switch {
@@ -1220,7 +1227,7 @@ input[type='color'] {
   font-size: 10px;
   color: var(--muted);
   line-height: 1.6;
-  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
 }
 
 /* ── timeline ──────────────────────────────────────────────────────────── */
@@ -1287,7 +1294,7 @@ input[type='color'] {
   align-items: center;
   padding: 0 8px;
   font-size: 9.5px;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.01em;
   color: var(--text-faint);
 }
 
@@ -1346,7 +1353,7 @@ input[type='color'] {
   padding-left: 4px;
   font-size: 9.5px;
   color: var(--text-faint-3);
-  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
   line-height: 26px;
   white-space: nowrap;
 }
@@ -1529,7 +1536,7 @@ input[type='color'] {
 }
 
 .timecode {
-  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
   font-size: 12px;
   color: var(--text);
   letter-spacing: 0.02em;
@@ -1564,36 +1571,102 @@ input[type='color'] {
 }
 
 /* toast */
+/* FIX-04 — one host, newest first, never over the transport or the phone nav. */
 .toasts {
   position: fixed;
   right: 14px;
-  bottom: 74px;
+  bottom: 76px;
   display: flex;
   flex-direction: column;
+  align-items: flex-end;
   gap: 6px;
-  z-index: 40;
+  z-index: 50;
   pointer-events: none;
-  max-width: 340px;
+  max-width: 360px;
 }
 
 .toast {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
   background: var(--menu);
   border: 1px solid var(--line);
   border-left: 3px solid var(--accent);
-  padding: 8px 11px;
-  border-radius: 7px;
-  font-size: 11.5px;
+  padding: 8px 8px 8px 11px;
+  border-radius: 8px;
+  font-size: 12px;
   color: var(--text-dim);
-  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.4);
-  line-height: 1.45;
+  box-shadow: var(--shadow-md);
+  line-height: 1.5;
+  pointer-events: auto;
+  animation: toast-in 0.16s ease-out;
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.toast-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.toast-icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 1px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+  border: 1px solid rgba(143, 123, 255, 0.35);
+}
+
+.toast-close {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  color: var(--muted);
+}
+
+.toast-close:hover {
+  color: var(--text);
+  background: var(--row-hover-strong);
 }
 
 .toast.warn {
   border-left-color: var(--warn);
 }
 
+.toast.warn .toast-icon {
+  color: var(--warn);
+  background: rgba(255, 207, 107, 0.12);
+  border-color: rgba(255, 207, 107, 0.4);
+}
+
 .toast.error {
   border-left-color: var(--danger);
+}
+
+.toast.error .toast-icon {
+  color: var(--danger);
+  background: rgba(255, 107, 139, 0.12);
+  border-color: rgba(255, 107, 139, 0.4);
 }
 
 .drag-overlay {
@@ -1752,7 +1825,7 @@ input[type='color'] {
 
 .badge.template {
   text-transform: uppercase;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.02em;
   color: var(--accent-2);
   border: 1px solid rgba(63, 230, 208, 0.3);
   padding: 1px 6px;
@@ -1952,7 +2025,7 @@ input[type='color'] {
   margin: 0 0 2px;
   font-size: 11px;
   text-transform: uppercase;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.02em;
   color: var(--muted);
   font-weight: 600;
 }
@@ -2128,7 +2201,7 @@ input[type='color'] {
 .state {
   font-size: 10px;
   text-transform: uppercase;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.01em;
   color: var(--muted);
 }
 .state.completed {
@@ -2169,7 +2242,7 @@ input[type='color'] {
   margin: 0;
   font-size: 10.5px;
   color: var(--text-dim);
-  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -2183,7 +2256,7 @@ input[type='color'] {
   margin: 0;
   font-size: 10px;
   color: var(--muted);
-  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
 .btn.small {
@@ -2277,13 +2350,13 @@ input[type='color'] {
 .about-head h2 {
   margin: 0;
   font-size: 22px;
-  letter-spacing: 0.16em;
+  letter-spacing: 0.02em;
   font-weight: 600;
 }
 .about-head p {
   margin: 2px 0 0;
   font-size: 11.5px;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.02em;
   text-transform: uppercase;
   color: var(--muted);
 }
@@ -2315,7 +2388,7 @@ input[type='color'] {
 .about-grid dt {
   margin: 0;
   font-size: 10px;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.02em;
   text-transform: uppercase;
   color: var(--muted);
 }
@@ -2557,7 +2630,7 @@ body {
 
 .m-topbar .brand-name {
   font-size: 15px;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.02em;
 }
 
 .m-hamburger {
@@ -3003,7 +3076,9 @@ body {
   .toasts {
     left: 12px;
     right: 12px;
-    bottom: calc(env(safe-area-inset-bottom) + 132px);
+    top: calc(env(safe-area-inset-top) + 58px);
+    bottom: auto;
+    align-items: stretch;
     max-width: none;
   }
 
@@ -3020,25 +3095,23 @@ body {
    toolbar, so it never covers the transport, the dock or the tab bar. */
 @media (max-width: 1199px) {
   .toasts {
-    top: calc(env(safe-area-inset-top) + 112px);
+    top: calc(env(safe-area-inset-top) + 58px);
     bottom: auto;
     left: auto;
     right: 10px;
+    align-items: flex-end;
     max-width: min(340px, calc(100vw - 20px));
   }
 }
 
 @media (max-width: 767px) {
   .toasts {
-    top: calc(env(safe-area-inset-top) + 108px);
+    top: calc(env(safe-area-inset-top) + 56px);
     left: 10px;
     right: 10px;
+    bottom: auto;
+    align-items: stretch;
     max-width: none;
-  }
-
-  .toast {
-    padding: 6px 10px;
-    font-size: 11px;
   }
 }
 
@@ -3281,7 +3354,7 @@ body {
   font-size: 9.5px;
   line-height: 1.35;
   color: var(--muted);
-  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
   text-align: right;
   white-space: nowrap;
 }
@@ -3404,7 +3477,7 @@ body {
   gap: 4px;
   font-size: 9.5px;
   font-weight: 700;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.01em;
   text-transform: uppercase;
   color: var(--accent-ink-2);
 }
@@ -3412,7 +3485,7 @@ body {
 .sample-project-len {
   font-size: 9.5px;
   color: var(--muted);
-  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
 }
 
 .sample-project-title {
@@ -3535,7 +3608,7 @@ body {
 
 .m-topbar .brand-name {
   font-size: 14px;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.01em;
 }
 
 .m-hamburger {
@@ -3604,7 +3677,7 @@ body {
   height: 32px;
   padding: 0 6px;
   font-size: 11px;
-  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
   background: var(--panel-2);
   border: 1px solid var(--line);
   border-radius: 7px;
@@ -3764,7 +3837,7 @@ body {
   gap: 6px;
   font-size: 10.5px;
   font-weight: 700;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.02em;
   text-transform: uppercase;
   color: var(--muted);
   min-width: 0;
@@ -3990,16 +4063,17 @@ body {
 /* Mobile toasts sit under the header instead of over the preview's toolbar. */
 @media (max-width: 767px) {
   .toasts {
-    top: calc(env(safe-area-inset-top) + 52px);
+    top: calc(env(safe-area-inset-top) + 50px);
     left: 8px;
     right: 8px;
+    bottom: auto;
+    align-items: stretch;
     max-width: none;
   }
 
   .toast {
-    padding: 5px 9px;
-    font-size: 11px;
-    border-radius: 6px;
+    padding: 6px 8px 6px 9px;
+    font-size: 11.5px;
   }
 
   .m-context .drop-zone {
@@ -4207,8 +4281,8 @@ body {
   }
 
   .toasts {
-    top: auto;
-    bottom: calc(env(safe-area-inset-bottom) + 64px);
+    top: calc(env(safe-area-inset-top) + 50px);
+    bottom: auto;
     left: 8px;
     right: 8px;
   }
@@ -4507,7 +4581,7 @@ body {
 .viz-modal-group-head {
   font-size: 10.5px;
   font-weight: 700;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.02em;
   text-transform: uppercase;
   color: var(--muted);
   margin-bottom: 10px;
@@ -4701,4 +4775,131 @@ body {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
+}
+
+
+/* FIX-06 — the moving-background tab of the sample library. */
+.sample-video-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.sample-video-note {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--muted);
+}
+
+.sample-video-note b {
+  color: var(--text-dim);
+  font-weight: 600;
+}
+
+.sample-video-grid {
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+}
+
+.sample-bg.sample-video {
+  position: relative;
+  aspect-ratio: 16 / 9;
+}
+
+.sample-bg.sample-video img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.sample-bg.sample-video .sample-bg-name {
+  position: absolute;
+  left: 8px;
+  bottom: 7px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #fff;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.65);
+  letter-spacing: 0.01em;
+}
+
+.sample-video-badge {
+  position: absolute;
+  left: 8px;
+  top: 8px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  color: #eae6ff;
+  background: rgba(10, 12, 22, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(4px);
+}
+
+.sample-video-play {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  background: rgba(10, 12, 22, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+}
+
+/* FIX-10 — a refused play says why and offers the retry next to it. */
+.transport-error {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 460px;
+  padding: 3px 4px 3px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  color: var(--danger);
+  background: rgba(255, 107, 139, 0.10);
+  border: 1px solid rgba(255, 107, 139, 0.35);
+}
+
+.transport-error > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.transport-error.compact {
+  order: 9;
+  flex: 1 1 100%;
+  max-width: none;
+  margin-top: 2px;
+}
+
+.transport-error .btn.tiny {
+  height: 22px;
+  color: var(--text);
+  border-color: rgba(255, 107, 139, 0.4);
+  background: rgba(255, 107, 139, 0.12);
+}
+
+/* FIX-08 — undo/redo on the preview toolbar sit with the frame controls, not
+   in a hidden menu, and read as one segmented pair. */
+.preview-history {
+  gap: 2px;
+}
+
+.preview-history .btn.icon {
+  width: 26px;
+  height: 26px;
+}
+
+.preview-history .btn:disabled {
+  opacity: 0.35;
+  cursor: default;
 }

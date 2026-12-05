@@ -20,6 +20,9 @@ interface Props {
   onSave: () => void;
   onExport: () => void;
   onAbout: () => void;
+  /** Both galleries live in App; the phone shell only opens them. */
+  onOpenSamples?: () => void;
+  onOpenTemplates?: () => void;
 }
 
 type MobilePanel = 'media' | 'scene' | 'style' | 'timeline';
@@ -43,7 +46,7 @@ const PANEL_LABEL: Record<MobilePanel, string> = {
  * panel scrolls inside itself. The project menu is the one modal left, because
  * it is a list of actions rather than an editor.
  */
-export function MobileStudio({ controller, state, busy, onOpen, onSave, onExport, onAbout }: Props) {
+export function MobileStudio({ controller, state, busy, onOpen, onSave, onExport, onAbout, onOpenSamples }: Props) {
   const [panel, setPanel] = useState<MobilePanel>('media');
   // WO-03: on a short phone the preview and the nav bar come first; the context
   // panel opens when its tab is pressed. Tall phones keep it open.
@@ -148,7 +151,7 @@ export function MobileStudio({ controller, state, busy, onOpen, onSave, onExport
               </button>
             </header>
             <div className="m-context-body" data-panel={panel}>
-              {panel === 'media' && <LeftPanel controller={controller} state={state} />}
+              {panel === 'media' && <LeftPanel controller={controller} state={state} onOpenSamples={onOpenSamples} />}
               {panel === 'scene' && <Inspector controller={controller} state={state} />}
               {panel === 'style' && <Inspector controller={controller} state={state} mode="style" />}
               {panel === 'timeline' && (

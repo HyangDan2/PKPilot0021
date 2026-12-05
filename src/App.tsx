@@ -6,6 +6,7 @@ import { PreviewStage } from './components/PreviewStage';
 import { Inspector } from './components/Inspector';
 import { Timeline } from './components/Timeline';
 import { Transport } from './components/Transport';
+import { Toasts } from './components/Toasts';
 import { ExportDialog } from './components/ExportDialog';
 import { AboutDialog } from './components/AboutDialog';
 import { TemplateGalleryModal } from './components/modals/TemplateGalleryModal';
@@ -14,7 +15,7 @@ import { EffectsModal } from './components/modals/EffectsModal';
 import { ClipEditorModal } from './components/modals/ClipEditorModal';
 import { MobileStudio } from './components/mobile/MobileStudio';
 import { TabletStudio } from './components/mobile/TabletStudio';
-import { useBusy, useMessages, usePersistentNumber, useStudio } from './hooks/useStudio';
+import { useBusy, usePersistentNumber, useStudio } from './hooks/useStudio';
 import { useLayoutMode } from './hooks/useLayoutMode';
 import { buildTimeline } from './core/audio/timeline';
 import { moveTransform } from './core/scene/geometry';
@@ -24,7 +25,6 @@ export function App() {
   const [controller] = useState(() => StudioController.boot());
   const state = useStudio(controller);
   const busy = useBusy(controller);
-  const messages = useMessages(controller);
   const layout = useLayoutMode();
   const [leftW, setLeftW] = usePersistentNumber('ljoma.layout.left.v2', 240);
   const [rightW, setRightW] = usePersistentNumber('ljoma.layout.right.v2', 284);
@@ -39,7 +39,6 @@ export function App() {
   const [samplesOpen, setSamplesOpen] = useState(false);
   const [effectsOpen, setEffectsOpen] = useState(false);
   const [editingClipId, setEditingClipId] = useState<string | null>(null);
-  const [expired, setExpired] = useState<number[]>([]);
   const openInput = useRef<HTMLInputElement | null>(null);
   const dragDepth = useRef(0);
 
@@ -55,13 +54,6 @@ export function App() {
     // context and decoder are page-lifetime resources, flushed on unload.
     return () => controller.flushAutosave();
   }, [controller]);
-
-  useEffect(() => {
-    const latest = messages[0];
-    if (!latest) return;
-    const timer = setTimeout(() => setExpired((current) => [...current.slice(-6), latest.id]), 7000);
-    return () => clearTimeout(timer);
-  }, [messages]);
 
   useEffect(() => {
     const flush = () => controller.flushAutosave();
@@ -146,6 +138,9 @@ export function App() {
         (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable);
       const mod = event.ctrlKey || event.metaKey;
 
+      // FIX-08 — the shortcuts only act on the scene. While a text field has
+      // focus, Ctrl/⌘+Z must undo the typing, not the last layer edit.
+      if (typing) return;
       if (mod && event.key.toLowerCase() === 'z') {
         event.preventDefault();
         if (event.shiftKey) controller.redo();
@@ -162,7 +157,6 @@ export function App() {
         save();
         return;
       }
-      if (typing) return;
       if (event.code === 'Space') {
         event.preventDefault();
         void controller.togglePlay();
@@ -235,6 +229,8 @@ export function App() {
     onSave: save,
     onExport: () => setExportOpen(true),
     onAbout: () => setAboutOpen(true),
+    onOpenSamples: () => setSamplesOpen(true),
+    onOpenTemplates: () => setTemplatesOpen(true),
   };
 
   const editingTrack = editingClipId ? state.project.tracks.find((t) => t.id === editingClipId) ?? null : null;
@@ -326,16 +322,7 @@ export function App() {
         <MobileStudio {...layoutProps} />
       )}
 
-      <div className="toasts">
-        {messages
-          .filter((message) => !expired.includes(message.id))
-          .slice(0, 3)
-          .map((message) => (
-            <div key={message.id} className={`toast ${message.tone}`}>
-              {message.text}
-            </div>
-          ))}
-      </div>
+      <Toasts controller={controller} />
 
       {dragging && (
         <div className="drag-overlay">

@@ -22,6 +22,16 @@ under which licence, and what the distribution does **not** include.
 | esbuild | MIT |
 | Playwright (playwright-core) | Apache-2.0 |
 
+## Bundled fonts
+
+| Component | Version | Licence | Used for |
+| --- | --- | --- | --- |
+| [Pretendard](https://github.com/orioncactus/pretendard) | 1.3.9 | SIL Open Font License 1.1 | Studio UI (WOFF2 variable font) and every title/lyric default in the preview and the exported MP4 (static OTF files registered by the render companion) |
+
+The font files live in `public/fonts/` together with `Pretendard-LICENSE.txt`.
+The OFL allows bundling and redistribution; the reserved font name is kept
+unchanged.
+
 ## External programs (NOT distributed with LJÓMA)
 
 **FFmpeg / FFprobe** — installed by the user, invoked as a separate process.

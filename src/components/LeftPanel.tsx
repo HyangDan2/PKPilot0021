@@ -166,7 +166,12 @@ export function LeftPanel({ controller, state, onOpenSamples, onOpenTemplates, o
             <span className="panel-title">Library</span>
             <span className="pill">{state.project.tracks.length}곡</span>
             {onOpenSamples && (
-              <button className="btn tiny ghost" onClick={onOpenSamples} title="샘플 오디오 · 샘플 배경 모달 열기">
+              <button
+                className="btn tiny ghost"
+                onClick={onOpenSamples}
+                title="샘플 오디오 · 샘플 배경 · 배경 영상 모달 열기"
+                data-testid="open-samples-panel"
+              >
                 <Icons.sparkle size={11} /> 샘플
               </button>
             )}

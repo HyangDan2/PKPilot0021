@@ -45,8 +45,16 @@ export interface SceneRenderInput {
 }
 
 export function layerActive(layer: Layer, time: number, duration: number): boolean {
-  const end = layer.end > layer.start ? layer.end : duration;
-  return time >= layer.start - 1e-6 && time < Math.max(end, layer.start + 1e-6);
+  // FIX-05 — layer ranges are half-open ([start, end)), which is right for
+  // switching between two layers at the same instant, but the very last instant
+  // of the timeline belongs to the scene: the transport lands on `duration`
+  // when the last sample ends, and an open-ended layer (end = 0, meaning "the
+  // whole timeline") used to fall out of its own range there, leaving an empty
+  // stage — the blackout after the final track. Evaluate that instant as the
+  // last representable one, so the background and every open layer stay.
+  const instant = duration > 0 ? Math.min(time, duration - 1e-6) : time;
+  const end = layer.end > layer.start ? layer.end : Math.max(duration, layer.start + 1e-6);
+  return instant >= layer.start - 1e-6 && instant < end;
 }
 
 export function resolveTokens(text: string, tokens: Record<string, string>): string {

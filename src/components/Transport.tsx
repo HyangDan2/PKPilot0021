@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { StudioController } from '../app/controller';
 import { formatTime, formatTimecode } from '../core/audio/timeline';
 import type { StudioState } from '../core/project/store';
-import { useEngineTime } from '../hooks/useStudio';
+import { useEngineTime, usePlayback } from '../hooks/useStudio';
 import { Icons } from './Icons';
 
 interface Props {
@@ -17,6 +17,9 @@ interface Props {
 
 export function Transport({ controller, state, compact = false }: Props) {
   const time = useEngineTime(controller, 12);
+  const playback = usePlayback(controller);
+  const loading = playback.state === 'loading';
+  const failed = playback.state === 'error' ? playback.error : null;
   const [volume, setVolume] = useState(1);
   const [muted, setMuted] = useState(false);
   const [volumeOpen, setVolumeOpen] = useState(false);
@@ -67,8 +70,10 @@ export function Transport({ controller, state, compact = false }: Props) {
           aria-label={state.playing ? '일시정지' : '재생'}
           aria-pressed={state.playing}
           data-testid="transport-play"
+          data-playback-state={playback.state}
+          aria-busy={loading}
         >
-          {state.playing ? <Icons.pause size={22} /> : <Icons.play size={22} />}
+          {loading ? <span className="spinner" /> : state.playing ? <Icons.pause size={22} /> : <Icons.play size={22} />}
         </button>
         <button className="tp-btn" onClick={() => controller.nextTrack()} title="다음 곡" aria-label="다음 곡" data-testid="track-next">
           <Icons.trackNext size={20} />
@@ -79,6 +84,15 @@ export function Transport({ controller, state, compact = false }: Props) {
           <span className="sep">/</span>
           <span className="total">{timeline.total ? formatTime(timeline.total) : '0:00'}</span>
         </span>
+
+        {failed && (
+          <span className="transport-error compact" role="alert" data-testid="transport-error">
+            <span>{failed}</span>
+            <button className="btn tiny" onClick={() => void controller.togglePlay()} data-testid="transport-retry">
+              다시 시도
+            </button>
+          </span>
+        )}
 
         <div className="vol" ref={volumeRef}>
           <button
@@ -129,8 +143,15 @@ export function Transport({ controller, state, compact = false }: Props) {
       <button className="tp-btn" onClick={() => controller.step(-5)} title="5초 뒤로">
         <Icons.back size={15} />
       </button>
-      <button className="tp-btn play" onClick={() => void controller.togglePlay()} title="재생 / 일시정지 (Space)" data-testid="transport-play">
-        {state.playing ? <Icons.pause size={15} /> : <Icons.play size={15} />}
+      <button
+        className="tp-btn play"
+        onClick={() => void controller.togglePlay()}
+        title="재생 / 일시정지 (Space)"
+        data-testid="transport-play"
+        data-playback-state={playback.state}
+        aria-busy={loading}
+      >
+        {loading ? <span className="spinner" /> : state.playing ? <Icons.pause size={15} /> : <Icons.play size={15} />}
       </button>
       <button
         className="tp-btn hide-mobile"
@@ -156,6 +177,15 @@ export function Transport({ controller, state, compact = false }: Props) {
       </span>
 
       <span className="pill hide-mobile">{active ? `${active.index + 1}/${timeline.clips.length}` : `0/${timeline.clips.length}`}</span>
+
+      {failed && (
+        <span className="transport-error" role="alert" data-testid="transport-error">
+          <span>{failed}</span>
+          <button className="btn tiny" onClick={() => void controller.togglePlay()} data-testid="transport-retry">
+            다시 시도
+          </button>
+        </span>
+      )}
 
       <div className="vol">
         <button

@@ -17,6 +17,8 @@ interface Props {
   onSave: () => void;
   onExport: () => void;
   onAbout: () => void;
+  onOpenSamples?: () => void;
+  onOpenTemplates?: () => void;
 }
 
 type Drawer = 'left' | 'right' | null;
@@ -28,7 +30,7 @@ type Drawer = 'left' | 'right' | null;
  * Inspector panels become drawers that open over the stage, so a 768–1199px
  * window never has to squeeze three columns into the screen.
  */
-export function TabletStudio({ controller, state, busy, onOpen, onSave, onExport, onAbout }: Props) {
+export function TabletStudio({ controller, state, busy, onOpen, onSave, onExport, onAbout, onOpenSamples }: Props) {
   const [drawer, setDrawer] = useState<Drawer>(null);
   const [collapsed, setCollapsed] = useState(false);
 
@@ -81,7 +83,7 @@ export function TabletStudio({ controller, state, busy, onOpen, onSave, onExport
             </button>
           </div>
           <div className="drawer-body">
-            <LeftPanel controller={controller} state={state} />
+            <LeftPanel controller={controller} state={state} onOpenSamples={onOpenSamples} />
           </div>
         </aside>
         <aside
