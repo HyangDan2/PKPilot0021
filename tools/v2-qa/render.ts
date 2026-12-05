@@ -370,6 +370,11 @@ export async function renderMontageVideo(file: string, options: VideoOptions): P
 
   function* generate(): Generator<Buffer> {
     const surface = canvasSurface(width, height);
+    // The scene is authored at the project's composition size (1920×1080 for
+    // 16:9); the clip is smaller, so the context is scaled once, exactly as the
+    // still renderer does. Without it every cell was drawn 1.5× too large.
+    const comp = compOf(options.aspect ?? '16:9');
+    surface.ctx.scale(width / comp.width, height / comp.height);
     const chains: Array<VisualizerFrame | null> = options.cells.map(() => null);
     for (let index = 0; index < count; index += 1) {
       const time = index / fps;

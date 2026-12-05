@@ -62,6 +62,13 @@ export type VisualizerPaletteId =
 /** V2 colour modes. `solid`/`gradient` reuse the Phase B field values. */
 export type VisualizerColorMode2 = 'solid' | 'gradient' | 'cycle';
 
+/**
+ * Where the AE overlay's centre line takes its colour from (V2.4.1 / FIX-03).
+ * `white` is the look every project saved before the option has, so an absent
+ * value must always mean `white`.
+ */
+export type VisualizerCoreColorMode = 'white' | 'palette';
+
 export type VisualizerBarDirection = 'inward' | 'outward' | 'both';
 
 export const GEOMETRY_IDS: VisualizerGeometryId[] = [
@@ -199,8 +206,15 @@ export const COLOR_MODE_IDS: VisualizerColorMode2[] = ['solid', 'gradient', 'cyc
 
 export const COLOR_MODE_LABELS: Record<VisualizerColorMode2, string> = {
   solid: 'Single Color',
-  gradient: 'Gradient',
+  gradient: 'Spatial Gradient',
   cycle: 'Dynamic Color Cycle',
+};
+
+export const CORE_COLOR_IDS: VisualizerCoreColorMode[] = ['white', 'palette'];
+
+export const CORE_COLOR_LABELS: Record<VisualizerCoreColorMode, string> = {
+  white: 'White (기본)',
+  palette: 'Follow Palette',
 };
 
 export const BAR_DIRECTION_IDS: VisualizerBarDirection[] = ['outward', 'inward', 'both'];
@@ -254,6 +268,11 @@ export function clampPalette(value: string | undefined): VisualizerPaletteId {
 
 export function clampColorMode(value: string | undefined): VisualizerColorMode2 {
   return value === 'solid' || value === 'cycle' || value === 'gradient' ? value : 'gradient';
+}
+
+/** Absent or unknown means `white` — the look every earlier project draws. */
+export function clampCoreColorMode(value: string | undefined): VisualizerCoreColorMode {
+  return value === 'palette' ? 'palette' : 'white';
 }
 
 export function clampDirection(value: string | undefined): VisualizerBarDirection {

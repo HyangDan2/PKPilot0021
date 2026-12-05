@@ -32,6 +32,8 @@ import {
   BAR_DIRECTION_LABELS,
   COLOR_MODE_IDS,
   COLOR_MODE_LABELS,
+  CORE_COLOR_IDS,
+  CORE_COLOR_LABELS,
   GEOMETRY_IDS,
   GEOMETRY_LABELS,
   GEOMETRY_NOTES,
@@ -48,6 +50,7 @@ import {
   cuttingEdgePresets,
   stylesFor,
   type VisualizerBarDirection,
+  type VisualizerCoreColorMode,
   type VisualizerMotionStyleId,
   type VisualizerPaletteId,
   type VisualizerRenderStyleId,
@@ -546,6 +549,7 @@ function VisualizerProps({
   // hidden instead of silently doing nothing.
   const ae = Boolean(data.shader && isSupportedShader(data.shader));
   const aeRing = ae && isAeRing(data.shader!);
+  const aeWave = ae && data.shader === 'ae-wave';
   const radial = geometry === 'circular' || geometry === 'elliptical';
   const supportsReflection = !ae && (geometry === 'perspective' || geometry === 'linear' || geometry === 'mirror');
   const supportsAsymmetry = ae
@@ -755,6 +759,27 @@ function VisualizerProps({
                 onChange={(value) => set({ cycleSpeed: value })}
               />
             )}
+            {ae && (
+              <>
+                <label className="mini-field wide">
+                  Core Color
+                  <select
+                    value={data.coreColorMode ?? 'white'}
+                    data-testid="visualizer-core-color-mode"
+                    onChange={(event) => set({ coreColorMode: event.target.value as VisualizerCoreColorMode })}
+                  >
+                    {CORE_COLOR_IDS.map((id) => (
+                      <option key={id} value={id}>
+                        {CORE_COLOR_LABELS[id]}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <div className="tiny-note">
+                  중심선 컬러 — White는 기존처럼 선명한 백색, Follow Palette는 지금 Color Mode를 중심선에도 씁니다. Glow는 이와 별개로 팔레트 색을 따릅니다.
+                </div>
+              </>
+            )}
           </Accordion>
 
           <Accordion title="조형 · 반사 · 피크 세부">
@@ -814,15 +839,18 @@ function VisualizerProps({
             )}
             <Slider label="Speed" value={data.speed ?? 1} min={0.25} max={2.5} step={0.05} onChange={(value) => set({ speed: value })} />
             <Slider label="Trail" value={data.trail ?? 0.2} min={0} max={1} step={0.02} onChange={(value) => set({ trail: value })} />
-            <Slider
-              label="Bar Count"
-              value={data.barCount}
-              min={8}
-              max={192}
-              step={4}
-              format={(value) => Math.round(value)}
-              onChange={(value) => set({ barCount: Math.round(value) })}
-            />
+            {!aeWave && (
+              <Slider
+                label="Bar Count"
+                value={data.barCount}
+                min={8}
+                max={192}
+                step={4}
+                format={(value) => Math.round(value)}
+                onChange={(value) => set({ barCount: Math.round(value) })}
+              />
+            )}
+            {aeWave && <div className="tiny-note">AE WAVE는 프리셋의 180샘플 3중 곡선을 그대로 씁니다 — Bar Count는 적용되지 않아 숨겼습니다.</div>}
             {!ae && showsUnits && (
               <Slider label="Bar Width" value={data.barWidth} min={0.1} max={1} step={0.02} onChange={(value) => set({ barWidth: value })} />
             )}

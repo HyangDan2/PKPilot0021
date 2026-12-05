@@ -321,6 +321,13 @@ export interface VisualizerConfig {
   asymmetry?: number;
   /** V2.3 WebGL2 optical shader mode (overrides geometric bars when set). */
   shader?: VisualizerShaderId;
+  /**
+   * V2.4.1 (FIX-03) — the colour of the AE overlay's centre line.
+   * Absent = `white`, the look every project saved before this option has.
+   * `palette` follows the layer's Colour Mode, so the overlay reads in colour
+   * even with the glow turned off.
+   */
+  coreColorMode?: 'white' | 'palette';
 }
 
 export type VisualizerShaderId =

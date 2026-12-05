@@ -95,16 +95,19 @@ export function visualizerContentRect(config: VisualizerConfig, rect: PixelRect)
   const slack = Math.max(1, short * 0.006) + halo;
 
   // V2.4 / FIX-03 — an AE overlay is laid out by `shader.ts`, not by a geometry;
-  // its envelope comes from that same layout (every unit at maximum reach), so
-  // the selection box is the graphic — no invented padding around a small ring,
-  // no hard-coded radius, and no peak drawn outside the box.
+  // its envelope comes from that same layout (every unit at maximum reach, the
+  // Trail echo copies, the Motion sway and the widest glow stroke), so the
+  // selection box is the graphic — no invented padding around a small ring, no
+  // hard-coded radius, and no peak drawn outside the box. The halo is already
+  // inside that envelope, so only a hairline of slack is added here.
   if (config.shader && isSupportedShader(config.shader)) {
     const env = aeEnvelope(config.shader, config, rect);
+    const edge = Math.max(1, short * 0.006);
     return {
-      x: env.left - slack,
-      y: env.top - slack,
-      w: Math.max(1, env.right - env.left + slack * 2),
-      h: Math.max(1, env.bottom - env.top + slack * 2),
+      x: env.left - edge,
+      y: env.top - edge,
+      w: Math.max(1, env.right - env.left + edge * 2),
+      h: Math.max(1, env.bottom - env.top + edge * 2),
     };
   }
 

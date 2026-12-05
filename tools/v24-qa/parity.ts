@@ -69,9 +69,11 @@ export async function main(outDir: string, port = 4190): Promise<{ file: string;
       window.__ljoma.pause();
       window.__ljoma.seek(at);
       window.__ljoma.renderAt(full.getContext('2d'), at);
-      return full.toDataURL('image/jpeg', 0.95);
+      // Lossless, so the number the report quotes is the encode's difference and
+      // not this capture's JPEG noise.
+      return full.toDataURL('image/png');
     }, time);
-    const file = path.join(frames, 'preview-parity.jpg');
+    const file = path.join(frames, 'preview-parity.png');
     await writeFile(file, Buffer.from(dataUrl.slice(dataUrl.indexOf(',') + 1), 'base64'));
     await context.close();
     console.log('parity frame →', file);

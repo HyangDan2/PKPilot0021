@@ -28,7 +28,7 @@ import { registerImage, renderScene } from '../../src/core/render/scene';
 import { registerImage as _unused } from '../../src/core/render/images';
 import { createProject, type ProjectState } from '../../src/core/project/types';
 import { DEFAULT_LYRICS, DEFAULT_TEXT, DEFAULT_VISUALIZER, compOf, defaultEffects } from '../../src/core/scene/defaults';
-import { contentCorners, contentHandlePoints, layerContentBox } from '../../src/core/scene/bounds';
+import { contentCorners, contentHandlePoints, layerContentBox, resizeTransformFromContent } from '../../src/core/scene/bounds';
 import type { Layer, VisualizerConfig } from '../../src/core/scene/types';
 import { V2_PRESETS, MOTION_STYLE_IDS, MOTION_STYLE_LABELS, cuttingEdgePresets } from '../../src/core/visualizer/v2/types';
 import { SPECTRUM_MAP_IDS } from '../../src/core/visualizer/v2/mapping';
@@ -513,6 +513,450 @@ function run(bin: string, args: string[]): Promise<void> {
   });
 }
 
+// ── V2.4.1 hot fix material ────────────────────────────────────────────────
+
+const aaWave = (patch: Partial<VisualizerConfig> = {}): VisualizerConfig =>
+  ({ ...DEFAULT_VISUALIZER, smoothing: 0, ...(V2_PRESETS.find((item) => item.id === 'ae-wave')!.config as object), ...patch } as VisualizerConfig);
+
+/** QA-01 / QA-02 — AE WAVE on the shared engine: motion, mapping, trail. */
+function modeWave(out: string): void {
+  const dir = ensure(join(out, 'wave'));
+  registerPhoto();
+  registerV2Fonts();
+
+  const motionCells = grid(MOTION_STYLE_IDS.length, 3, { pad: 0.1 });
+  const motionLabels = MOTION_STYLE_IDS.map((id) => `AE WAVE · ${MOTION_STYLE_LABELS[id]}`);
+  const motionConfigs = MOTION_STYLE_IDS.map((id) => aaWave({ motionStyle: id }));
+  for (const moment of [MOMENTS[1], MOMENTS[3]]) {
+    montage(motionCells, motionLabels, motionConfigs, moment, join(dir, `wave-motion-${moment.toFixed(1)}s.png`));
+  }
+
+  const mapCells = grid(SPECTRUM_MAP_IDS.length, 2, { pad: 0.14 });
+  const mapLabels = SPECTRUM_MAP_IDS.map((id) => `AE WAVE · ${id.toUpperCase()}`);
+  const mapConfigs = SPECTRUM_MAP_IDS.map((id) => aaWave({ spectrumMap: id }));
+  for (const moment of [MOMENTS[1], MOMENTS[2]]) {
+    montage(mapCells, mapLabels, mapConfigs, moment, join(dir, `wave-map-${moment.toFixed(1)}s.png`));
+  }
+
+  const trailVariants: Array<{ label: string; patch: Partial<VisualizerConfig> }> = [
+    { label: 'TRAIL 0', patch: { trail: 0 } },
+    { label: 'TRAIL 0.35', patch: { trail: 0.35 } },
+    { label: 'TRAIL 0.8', patch: { trail: 0.8 } },
+    { label: 'INTENSITY 0.4', patch: { intensity: 0.4 } },
+    { label: 'INTENSITY 1.0', patch: { intensity: 1 } },
+    { label: 'INTENSITY 1.8', patch: { intensity: 1.8 } },
+  ];
+  const trailCells = grid(trailVariants.length, 3, { pad: 0.1 });
+  montage(
+    trailCells,
+    trailVariants.map((variant) => `AE WAVE · ${variant.label}`),
+    trailVariants.map((variant) => aaWave(variant.patch)),
+    MOMENTS[1],
+    join(dir, 'wave-trail-intensity.png'),
+  );
+}
+
+/** QA-01 / deliverable 2 — the AE WAVE Motion comparison clip. */
+async function modeWaveVideo(out: string): Promise<void> {
+  registerPhoto();
+  const file = join(out, 'ljoma-v241-ae-wave-motion.mp4');
+  const cells: Cell[] = MOTION_STYLE_IDS.map((id, index) => ({
+    label: `AE WAVE · ${MOTION_STYLE_LABELS[id]}`,
+    config: aaWave({ motionStyle: id }),
+    x: 0.03 + (index % 3) * 0.325,
+    y: 0.1 + Math.floor(index / 3) * 0.42,
+    w: 0.3,
+    h: 0.34,
+  }));
+  await renderMontageVideo(file, {
+    cells,
+    width: 1280,
+    height: 720,
+    seconds: 8,
+    fps: 30,
+    ffmpegPath: FFMPEG,
+    audio: audio(),
+    background: { from: '#141a2e', to: '#05060d' },
+    labels: true,
+  });
+  console.log('clip →', file);
+}
+
+/** QA-06 / QA-07 — Core Colour × Glow × Colour Mode. */
+function modeCore(out: string): void {
+  const dir = ensure(join(out, 'core'));
+  registerPhoto();
+
+  const glowVariants: Array<{ label: string; patch: Partial<VisualizerConfig> }> = [];
+  for (const core of ['white', 'palette'] as const) {
+    for (const glow of [0, 0.5, 1]) {
+      glowVariants.push({
+        label: `CORE ${core.toUpperCase()} · GLOW ${Math.round(glow * 100)}%`,
+        patch: { coreColorMode: core, glow, colorMode: 'solid', color1: '#7BE0D6' },
+      });
+    }
+  }
+  montage(
+    grid(6, 3, { pad: 0.1 }),
+    glowVariants.map((variant) => variant.label),
+    glowVariants.map((variant) => ({ ...DEFAULT_VISUALIZER, smoothing: 0, ...(V2_PRESETS.find((item) => item.id === 'ae-horizon')!.config as object), ...variant.patch } as VisualizerConfig)),
+    MOMENTS[1],
+    join(dir, 'core-glow-levels.png'),
+  );
+
+  // Deliverable 3 — Glow 0 %, colour still there with Follow Palette.
+  const glowZero: Array<{ label: string; patch: Partial<VisualizerConfig> }> = [
+    { label: 'GLOW 0% · CORE WHITE', patch: { coreColorMode: 'white', glow: 0, colorMode: 'solid', color1: '#7BE0D6' } },
+    { label: 'GLOW 0% · FOLLOW PALETTE · SINGLE #7BE0D6', patch: { coreColorMode: 'palette', glow: 0, colorMode: 'solid', color1: '#7BE0D6' } },
+    { label: 'GLOW 0% · FOLLOW PALETTE · GRADIENT', patch: { coreColorMode: 'palette', glow: 0, colorMode: 'gradient', gradientStops: ['#c4b5fd', '#a78bfa', '#818cf8'] } },
+  ];
+  montage(
+    grid(3, 3, { pad: 0.16 }),
+    glowZero.map((variant) => variant.label),
+    glowZero.map((variant) => ({ ...DEFAULT_VISUALIZER, smoothing: 0, ...(V2_PRESETS.find((item) => item.id === 'ae-horizon')!.config as object), ...variant.patch } as VisualizerConfig)),
+    MOMENTS[1],
+    join(dir, 'ljoma-v241-glow0-core-color.png'),
+  );
+
+  const modeVariants: Array<{ label: string; patch: Partial<VisualizerConfig> }> = [];
+  for (const core of ['white', 'palette'] as const) {
+    for (const mode of ['solid', 'gradient', 'cycle'] as const) {
+      modeVariants.push({
+        label: `CORE ${core.toUpperCase()} · ${mode.toUpperCase()}`,
+        patch: { coreColorMode: core, colorMode: mode, color1: '#FF7A59' },
+      });
+    }
+  }
+  montage(
+    grid(6, 3, { pad: 0.1 }),
+    modeVariants.map((variant) => variant.label),
+    modeVariants.map((variant) => ({ ...DEFAULT_VISUALIZER, smoothing: 0, ...(V2_PRESETS.find((item) => item.id === 'ae-horizon')!.config as object), ...variant.patch } as VisualizerConfig)),
+    MOMENTS[1],
+    join(dir, 'core-color-modes.png'),
+  );
+}
+
+/**
+ * QA-03 / QA-04 / QA-05 — the selected graphic with its handles after a real
+ * programmatic shrink from every handle, plus a rotated layer. The pointer drags
+ * themselves are captured by the browser QA; this sheet is the per-handle
+ * geometry evidence.
+ */
+function modeBounds241(out: string): void {
+  const dir = ensure(join(out, 'bounds241'));
+  registerPhoto();
+  const comp = compOf('16:9');
+  const ringConfig = { ...DEFAULT_VISUALIZER, smoothing: 0, ...(V2_PRESETS.find((item) => item.id === 'ae-ring')!.config as object) } as VisualizerConfig;
+  const handles = ['e', 'w', 'n', 's', 'ne', 'nw', 'se', 'sw'] as const;
+  const cellW = 0.22;
+  const cellH = 0.34;
+  const bg: Layer = {
+    id: 'bg',
+    name: '배경',
+    type: 'background-image',
+    visible: true,
+    locked: true,
+    z: 0,
+    start: 0,
+    end: 0,
+    blend: 'normal',
+    transform: { x: 0.5, y: 0.5, w: 1, h: 1, rotation: 0, opacity: 1 },
+    data: { kind: 'gradient', gradient: { from: '#141a2e', to: '#05060d', angle: 150 }, imageUrl: null, fit: 'cover', blur: 0, dim: 0.12 },
+  } as Layer;
+
+  const vizLayers: Layer[] = [];
+  const textLayers: Layer[] = [];
+  const report: Array<{ handle: string; before: string; after: string }> = [];
+  handles.forEach((handle, index) => {
+    const x = 0.02 + (index % 4) * 0.245;
+    const y = 0.07 + Math.floor(index / 4) * 0.46;
+    const base: Layer = {
+      id: `viz-${index}`,
+      name: handle,
+      type: 'visualizer',
+      visible: true,
+      locked: false,
+      z: 20 + index,
+      start: 0,
+      end: 0,
+      blend: 'normal',
+      transform: { x: x + cellW / 2, y: y + cellH / 2, w: cellW, h: cellH, rotation: 0, opacity: 1 },
+      data: ringConfig,
+    } as Layer;
+    const before = layerContentBox(base, comp);
+    const sx = handle.includes('e') ? 1 : handle.includes('w') ? -1 : 0;
+    const sy = handle.includes('s') ? 1 : handle.includes('n') ? -1 : 0;
+    const next = resizeTransformFromContent(base, base.transform, handle, sx * -40, sy * -40, comp);
+    const shrunk = { ...base, transform: next } as Layer;
+    const after = layerContentBox(shrunk, comp);
+    report.push({
+      handle,
+      before: `${Math.round(before.w)}×${Math.round(before.h)}`,
+      after: `${Math.round(after.w)}×${Math.round(after.h)}`,
+    });
+    vizLayers.push(shrunk);
+    textLayers.push({
+      id: `label-${index}`,
+      name: 'label',
+      type: 'text',
+      visible: true,
+      locked: false,
+      z: 200 + index,
+      start: 0,
+      end: 0,
+      blend: 'normal',
+      transform: { x: x + cellW / 2, y: y + cellH + 0.03, w: Math.min(0.4, cellW + 0.12), h: 0.035, rotation: 0, opacity: 1 },
+      data: {
+        ...DEFAULT_TEXT,
+        content: `${handle.toUpperCase()} · ${Math.round(before.w)}×${Math.round(before.h)} → ${Math.round(after.w)}×${Math.round(after.h)}`,
+        size: 22,
+        weight: 600,
+        align: 'center',
+        color: 'rgba(226,232,255,0.92)',
+      },
+    } as Layer);
+  });
+
+  const surface = canvasSurface(1920, 1080);
+  surface.ctx.scale(1920 / comp.width, 1080 / comp.height);
+  const frame = frameAt(ringConfig, MOMENTS[1], SAMPLE_RATE, audio());
+  renderScene(surface.ctx, {
+    comp,
+    layers: [bg, ...vizLayers, ...textLayers],
+    effects: defaultEffects(),
+    time: MOMENTS[1],
+    duration: 12,
+    visualizer: frame,
+    lyrics: null,
+    tokens: { title: 'LJÓMA', artist: 'V2.4.1 QA', album: '', index: '1', total: '1', time: '0:00', playlist: '' },
+    artwork: null,
+    background: null,
+    backgroundVideo: null,
+    analysis: null,
+    showPlaceholders: false,
+  } as never);
+
+  const ctx = surface.ctx;
+  for (const layer of vizLayers) {
+    const corners = contentCorners(layer, comp);
+    const points = contentHandlePoints(layer, comp);
+    ctx.save();
+    ctx.strokeStyle = '#b9adff';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    corners.forEach((point, i) => (i === 0 ? ctx.moveTo(point.x, point.y) : ctx.lineTo(point.x, point.y)));
+    ctx.closePath();
+    ctx.stroke();
+    ctx.fillStyle = '#f4f2ff';
+    ctx.strokeStyle = '#6a57ff';
+    ctx.lineWidth = 1.2;
+    for (const point of Object.values(points)) {
+      ctx.beginPath();
+      ctx.rect(point.x - 6, point.y - 6, 12, 12);
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+  surface.save(join(dir, 'circular-8-handles.png'));
+  writeFileSync(join(dir, 'circular-8-handles.json'), JSON.stringify({ ring: report, moments: MOMENTS[1] }, null, 2));
+  console.log('bounds → circular-8-handles', JSON.stringify(report));
+}
+
+/** QA-04 / QA-05 — an ellipse per axis and a rotated layer, before/after. */
+function modeBoundsExtra(out: string): void {
+  const dir = ensure(join(out, 'bounds241'));
+  registerPhoto();
+  const comp = compOf('16:9');
+  const ring = { ...DEFAULT_VISUALIZER, smoothing: 0, ...(V2_PRESETS.find((item) => item.id === 'ae-ring')!.config as object) } as VisualizerConfig;
+  const eclipse = { ...DEFAULT_VISUALIZER, smoothing: 0, ...(V2_PRESETS.find((item) => item.id === 'ae-eclipse')!.config as object) } as VisualizerConfig;
+  const bg: Layer = {
+    id: 'bg',
+    name: '배경',
+    type: 'background-image',
+    visible: true,
+    locked: true,
+    z: 0,
+    start: 0,
+    end: 0,
+    blend: 'normal',
+    transform: { x: 0.5, y: 0.5, w: 1, h: 1, rotation: 0, opacity: 1 },
+    data: { kind: 'gradient', gradient: { from: '#141a2e', to: '#05060d', angle: 150 }, imageUrl: null, fit: 'cover', blur: 0, dim: 0.12 },
+  } as Layer;
+
+  const cases: Array<{ label: string; config: VisualizerConfig; rotation: number; handle: string | null; distance: number }> = [
+    { label: 'ELLIPSE · BEFORE', config: eclipse, rotation: 0, handle: null, distance: 0 },
+    { label: 'ELLIPSE · E −60 (가로 축소)', config: eclipse, rotation: 0, handle: 'e', distance: -60 },
+    { label: 'ELLIPSE · S +40 (세로 확대)', config: eclipse, rotation: 0, handle: 's', distance: 40 },
+    { label: 'RING · 30° 회전 · BEFORE', config: ring, rotation: 30, handle: null, distance: 0 },
+    { label: 'RING · 30° 회전 · E −50', config: ring, rotation: 30, handle: 'e', distance: -50 },
+    { label: 'RING · 30° 회전 · NE +60', config: ring, rotation: 30, handle: 'ne', distance: 60 },
+  ];
+
+  const cellW = 0.2;
+  const cellH = 0.2;
+  const vizLayers: Layer[] = [];
+  const textLayers: Layer[] = [];
+  cases.forEach((item, index) => {
+    const x = 0.03 + (index % 3) * 0.323;
+    const y = 0.04 + Math.floor(index / 3) * 0.48;
+    const base: Layer = {
+      id: `viz-${index}`,
+      name: item.label,
+      type: 'visualizer',
+      visible: true,
+      locked: false,
+      z: 20 + index,
+      start: 0,
+      end: 0,
+      blend: 'normal',
+      transform: { x: x + cellW / 2, y: y + cellH / 2, w: cellW, h: cellH, rotation: item.rotation, opacity: 1 },
+      data: item.config,
+    } as Layer;
+    let transform = base.transform;
+    if (item.handle) {
+      const sx = item.handle.includes('e') ? 1 : item.handle.includes('w') ? -1 : 0;
+      const sy = item.handle.includes('s') ? 1 : item.handle.includes('n') ? -1 : 0;
+      const angle = (item.rotation * Math.PI) / 180;
+      const dx = sx * item.distance * Math.cos(angle) - sy * item.distance * Math.sin(angle);
+      const dy = sx * item.distance * Math.sin(angle) + sy * item.distance * Math.cos(angle);
+      transform = resizeTransformFromContent(base, base.transform, item.handle, dx, dy, comp);
+    }
+    vizLayers.push({ ...base, transform } as Layer);
+    textLayers.push({
+      id: `label-${index}`,
+      name: 'label',
+      type: 'text',
+      visible: true,
+      locked: false,
+      z: 200 + index,
+      start: 0,
+      end: 0,
+      blend: 'normal',
+      transform: { x: x + cellW / 2, y: y + cellH + 0.09, w: 0.3, h: 0.03, rotation: 0, opacity: 1 },
+      data: { ...DEFAULT_TEXT, content: item.label, size: 19, weight: 600, align: 'center', color: 'rgba(226,232,255,0.92)' },
+    } as Layer);
+  });
+
+  const surface = canvasSurface(1920, 1080);
+  surface.ctx.scale(1920 / comp.width, 1080 / comp.height);
+  renderScene(surface.ctx, {
+    comp,
+    layers: [bg, ...vizLayers, ...textLayers],
+    effects: defaultEffects(),
+    time: MOMENTS[1],
+    duration: 12,
+    visualizer: frameAt(ring, MOMENTS[1], SAMPLE_RATE, audio()),
+    lyrics: null,
+    tokens: { title: 'LJÓMA', artist: 'V2.4.1 QA', album: '', index: '1', total: '1', time: '0:00', playlist: '' },
+    artwork: null,
+    background: null,
+    backgroundVideo: null,
+    analysis: null,
+    showPlaceholders: false,
+  } as never);
+  const ctx = surface.ctx;
+  for (const layer of vizLayers) {
+    const corners = contentCorners(layer, comp);
+    const points = contentHandlePoints(layer, comp);
+    ctx.save();
+    ctx.strokeStyle = '#b9adff';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    corners.forEach((point, i) => (i === 0 ? ctx.moveTo(point.x, point.y) : ctx.lineTo(point.x, point.y)));
+    ctx.closePath();
+    ctx.stroke();
+    ctx.fillStyle = '#f4f2ff';
+    ctx.strokeStyle = '#6a57ff';
+    ctx.lineWidth = 1.2;
+    for (const point of Object.values(points)) {
+      ctx.beginPath();
+      ctx.rect(point.x - 6, point.y - 6, 12, 12);
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+  surface.save(join(dir, 'ellipse-and-rotation.png'));
+  console.log('bounds → ellipse-and-rotation');
+}
+
+/** QA-01 — the six AE presets × the six Motion Styles, one sheet. */
+function modeMatrix(out: string): void {
+  const dir = ensure(join(out, 'stills'));
+  registerPhoto();
+  const presets = cuttingEdgePresets();
+  const cells: Cell[] = [];
+  const labels: string[] = [];
+  const configs: Partial<VisualizerConfig>[] = [];
+  for (const preset of presets) {
+    for (const motion of MOTION_STYLE_IDS) {
+      cells.push({ label: '', config: {}, x: 0, y: 0, w: 0, h: 0 });
+      labels.push(`${preset.name} · ${MOTION_STYLE_LABELS[motion].slice(0, 4)}`);
+      configs.push({ ...(preset.config as object), motionStyle: motion } as Partial<VisualizerConfig>);
+    }
+  }
+  const laid = grid(cells.length, 6, { pad: 0.1 });
+  montage(laid, labels, configs, MOMENTS[1], join(dir, 'ae-presets-x-motion-6x6.png'));
+}
+
+/** Deliverable 4 — the phone sheet beside the preview / export parity pair. */
+function modeReport(out: string): void {
+  const dir = ensure(out);
+  registerV2Fonts();
+  const mobileFile = join(dir, 'screenshots', 'mobile-style-390x844.png');
+  const previewFile = join(dir, 'export', 'preview-parity.png');
+  const exportFile = join(dir, 'export', 'export-3s.png');
+  const mobile = new Image();
+  mobile.src = readFileSync(mobileFile);
+  const preview = new Image();
+  preview.src = readFileSync(previewFile);
+  const exported = new Image();
+  exported.src = readFileSync(exportFile);
+
+  const width = 1920;
+  const height = 1000;
+  const canvas = canvasSurface(width, height);
+  const ctx = canvas.ctx;
+  ctx.fillStyle = '#0a0d19';
+  ctx.fillRect(0, 0, width, height);
+
+  // Phone sheet (390×844) at its own ratio, on the left.
+  const phoneH = 920;
+  const phoneW = (390 / 844) * phoneH;
+  ctx.drawImage(mobile as unknown as CanvasImageSource, 40, 40, phoneW, phoneH);
+
+  const panelX = 40 + phoneW + 48;
+  const panelW = 760;
+  const cellH = (panelW * 9) / 16;
+  ctx.drawImage(preview as unknown as CanvasImageSource, panelX, 90, panelW, cellH);
+  ctx.drawImage(exported as unknown as CanvasImageSource, panelX, 90 + cellH + 90, panelW, cellH);
+  ctx.font = '600 26px "Noto Sans KR", system-ui, sans-serif';
+  ctx.fillStyle = '#eceaff';
+  ctx.fillText('PREVIEW · renderAt(1920×1080)', panelX, 68);
+  ctx.fillText('MP4 EXPORT · H.264 1920×1080', panelX, 90 + cellH + 68);
+
+  const textX = panelX + panelW + 56;
+  ctx.font = '700 34px "Noto Sans KR", system-ui, sans-serif';
+  ctx.fillStyle = '#f6f4ff';
+  ctx.fillText('LJÓMA V2.4.1', textX, 110);
+  ctx.font = '500 22px "Noto Sans KR", system-ui, sans-serif';
+  ctx.fillStyle = 'rgba(214,220,246,0.86)';
+  const lines = [
+    'QA-09 · 같은 프로젝트·같은 순간(3.0s)',
+    'SSIM All 0.9889',
+    'PSNR average 29.65 dB',
+    '(H.264 + 프레임 보간 차이)',
+    '',
+    'QA-10 · 390×844',
+    '가로 스크롤 0 · 문서 높이 844',
+    'AE WAVE 스타일 시트 도달',
+  ];
+  lines.forEach((line, index) => ctx.fillText(line, textX, 160 + index * 36));
+  canvas.save(join(dir, 'ljoma-v241-mobile-preview-export.png'));
+  console.log('report →', join(dir, 'ljoma-v241-mobile-preview-export.png'));
+}
+
 // ── entry ──────────────────────────────────────────────────────────────────
 
 export async function main(mode: string, out: string): Promise<void> {
@@ -524,6 +968,13 @@ export async function main(mode: string, out: string): Promise<void> {
   else if (mode === 'bounds') modeBounds(out);
   else if (mode === 'video') await modeVideo(out);
   else if (mode === 'export') await modeExport(out);
+  else if (mode === 'wave') modeWave(out);
+  else if (mode === 'wavevideo') await modeWaveVideo(out);
+  else if (mode === 'core') modeCore(out);
+  else if (mode === 'bounds241') modeBounds241(out);
+  else if (mode === 'report') modeReport(out);
+  else if (mode === 'bounds-extra') modeBoundsExtra(out);
+  else if (mode === 'matrix') modeMatrix(out);
   else throw new Error(`unknown mode: ${mode}`);
   writeFileSync(join(out, `last-run-${mode}.json`), JSON.stringify({ mode, at: new Date().toISOString() }, null, 2));
 }

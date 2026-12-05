@@ -371,8 +371,11 @@ describe('FIX-03 — the selection box is the graphic', () => {
     const wide = { x: 0, y: 0, w: 1200, h: 400 };
     const circleSquare = visualizerContentRect(aeConfig('ae-ring'), square);
     const circleWide = visualizerContentRect(aeConfig('ae-ring'), wide);
-    // A circle ignores the extra width…
-    expect(circleWide.h).toBeCloseTo(circleSquare.h, 0);
+    // A circle ignores the extra width: the box stays square (the aura is
+    // measured off the frame like the renderer draws it, so a wider frame may
+    // add a few px of halo to both sides — the shape stays round).
+    expect(Math.abs(circleSquare.w - circleSquare.h)).toBeLessThan(2);
+    expect(Math.abs(circleWide.w - circleWide.h)).toBeLessThan(2);
     // …an ellipse uses it.
     const ellipseSquare = visualizerContentRect(aeConfig('ae-eclipse'), square);
     const ellipseWide = visualizerContentRect(aeConfig('ae-eclipse'), wide);

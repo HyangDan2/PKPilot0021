@@ -163,13 +163,18 @@ export function contentRotationHandleAt(
  * True when the graphic is limited by the box's short side, so it can only be
  * scaled uniformly: a true-circle ring, the liquid blob and the tunnel keep their
  * proportions whatever the box's other axis says.
+ *
+ * The probe compares against a relative threshold: a 5 % wider layer moves a
+ * short-side-bound graphic by fractions of a pixel only (its halo is measured
+ * off the frame), while it moves a responsive graphic by a few percent of
+ * itself. A fixed half-pixel threshold mistook that halo drift for a response.
  */
 export function contentIsMinBound(layer: Layer, comp: CompSize, transform: LayerTransform = layer.transform): boolean {
   const base = layerContentBox(layer, comp, transform);
   const wider = layerContentBox(layer, comp, { ...transform, w: transform.w * 1.05 });
   const taller = layerContentBox(layer, comp, { ...transform, h: transform.h * 1.05 });
-  const grewW = Math.abs(wider.w - base.w) > 0.5;
-  const grewH = Math.abs(taller.h - base.h) > 0.5;
+  const grewW = Math.abs(wider.w - base.w) > Math.max(0.5, base.w * 0.01);
+  const grewH = Math.abs(taller.h - base.h) > Math.max(0.5, base.h * 0.01);
   return !grewW || !grewH;
 }
 
@@ -224,7 +229,16 @@ export function resizeTransformFromContent(
     // axis then cannot grow it, and the handle scales the whole shape instead.
     const start = at(1);
     const startSlope = (at(probe) - start) / ((probe - 1) * value);
-    if (Math.abs(startSlope) * value < 1e-3) return want / Math.max(0.5, start);
+    // Is this axis even connected to the graphic? A 100 % wider layer must move
+    // the graphic's own box by a noticeable amount (a percent of it) before the
+    // axis is treated as driving the size. A true circle on a wide layer moves
+    // by a pixel or two only because its halo is measured off the frame, and
+    // feeding that into Newton made a side drag collapse the ring.
+    // A 100 % change of this axis must move the graphic's own box by a real
+    // fraction of itself (15 %). A true circle on a wide layer moves by ~2 %
+    // only because its halo is measured off the frame, and feeding that into
+    // Newton made a side drag collapse the ring instead of resizing it.
+    if (Math.abs(startSlope) * value < Math.max(0.5, start * 0.15)) return want / Math.max(0.5, start);
     // Otherwise the envelope is the maximum over the shape's units, so it is
     // only piecewise linear in the transform; local Newton steps land on the
     // scale whose graphic is exactly the requested size.
@@ -234,28 +248,61 @@ export function resizeTransformFromContent(
       if (Math.abs(got - want) < 0.25) break;
       const next = scale * probe;
       const slope = (at(next) - got) / ((next - scale) * value);
-      scale = Math.max(0.01, scale + (want - got) / (Math.abs(slope) < 1e-6 ? 1 : slope * value));
+      scale = Math.min(MAX_SCALE, Math.max(0.02, scale + (want - got) / (Math.abs(slope) < 1e-6 ? 1 : slope * value)));
     }
     return scale;
   };
 
   let sx = 1;
   let sy = 1;
-  if (options.keepAspect) {
+  /**
+   * The one scale a uniformly-bound graphic takes from this drag.
+   *
+   * A true-circle ring has a single size: whichever axis the handle drives, the
+   * shape follows it. Taking the larger of the two scales (the old behaviour)
+   * meant a side handle could grow the ring but never shrink it, because the
+   * axis the handle does not touch stayed at 1 and always won the comparison
+   * (V2.4.1 / FIX-02). The dragged axis decides instead; when a corner drives
+   * both, the axis that moved further from its original size wins — so a corner
+   * drag inwards shrinks and a corner drag outwards grows, whichever way the
+   * pointer went.
+   */
+  const drivenScale = (horizontal: number, vertical: number): number => {
+    const active: number[] = [];
+    if (east || west) active.push(horizontal);
+    if (south || north) active.push(vertical);
+    if (!active.length) return 1;
+    let pick = active[0];
+    for (const value of active) {
+      if (Math.abs(value - 1) > Math.abs(pick - 1)) pick = value;
+    }
+    return pick;
+  };
+
+  const minBound = contentIsMinBound(layer, comp, t);
+  if (minBound) {
+    /**
+     * One size for both axes, taken from the dragged axis as a plain ratio.
+     *
+     * A short-side-bound graphic (a true circle) grows exactly as much as the
+     * pointer moved relative to its own size, so the handle follows the finger;
+     * asking `scaleFor` to hit a pixel width is wrong here, because the circle's
+     * size stops following one axis before the requested width is reached and
+     * the solver would overshoot. The old code then took `Math.max` of the two
+     * scales, which is why a side handle could never shrink it (V2.4.1 / FIX-02).
+     */
+    const uniform = Math.min(MAX_SCALE, Math.max(0.01, drivenScale(cw / base.w, ch / base.h)));
+    sx = uniform;
+    sy = uniform;
+  } else if (options.keepAspect) {
     // One scale for both axes: the ratio the layer had is the ratio it keeps.
-    const driven = handle.length === 2 ? Math.max(cw / base.w, ch / base.h) : east || west ? cw / base.w : ch / base.h;
+    const driven = drivenScale(cw / base.w, ch / base.h);
     const wantW = base.w * Math.max(MIN_PX / base.w, driven);
     sx = scaleFor('w', wantW);
     sy = sx;
   } else {
     sx = east || west ? scaleFor('w', cw) : 1;
     sy = south || north ? scaleFor('h', ch) : 1;
-  }
-  if (contentIsMinBound(layer, comp, t)) {
-    // One scale for both axes, or the graphic would deform in a way it cannot.
-    const uniform = Math.max(sx, sy);
-    sx = uniform;
-    sy = uniform;
   }
   sx = Math.min(MAX_SCALE, sx);
   sy = Math.min(MAX_SCALE, sy);
