@@ -881,6 +881,25 @@ function modeBoundsExtra(out: string): void {
   console.log('bounds → ellipse-and-rotation');
 }
 
+/** QA-01 — the six AE presets × the six Motion Styles, one sheet. */
+function modeMatrix(out: string): void {
+  const dir = ensure(join(out, 'stills'));
+  registerPhoto();
+  const presets = cuttingEdgePresets();
+  const cells: Cell[] = [];
+  const labels: string[] = [];
+  const configs: Partial<VisualizerConfig>[] = [];
+  for (const preset of presets) {
+    for (const motion of MOTION_STYLE_IDS) {
+      cells.push({ label: '', config: {}, x: 0, y: 0, w: 0, h: 0 });
+      labels.push(`${preset.name} · ${MOTION_STYLE_LABELS[motion].slice(0, 4)}`);
+      configs.push({ ...(preset.config as object), motionStyle: motion } as Partial<VisualizerConfig>);
+    }
+  }
+  const laid = grid(cells.length, 6, { pad: 0.1 });
+  montage(laid, labels, configs, MOMENTS[1], join(dir, 'ae-presets-x-motion-6x6.png'));
+}
+
 /** Deliverable 4 — the phone sheet beside the preview / export parity pair. */
 function modeReport(out: string): void {
   const dir = ensure(out);
@@ -955,6 +974,7 @@ export async function main(mode: string, out: string): Promise<void> {
   else if (mode === 'bounds241') modeBounds241(out);
   else if (mode === 'report') modeReport(out);
   else if (mode === 'bounds-extra') modeBoundsExtra(out);
+  else if (mode === 'matrix') modeMatrix(out);
   else throw new Error(`unknown mode: ${mode}`);
   writeFileSync(join(out, `last-run-${mode}.json`), JSON.stringify({ mode, at: new Date().toISOString() }, null, 2));
 }
