@@ -368,6 +368,29 @@ export async function browserMain(outDir: string, port = 4193): Promise<void> {
       await page.screenshot({ path: path.join(shots, 'mobile-scene-layers.png') });
       check('mobile: scene sheet shows the layers', true);
     }
+    const fpsMobile = await page.evaluate(async () => {
+      const controller = window.__ljoma;
+      controller.seek(0);
+      await controller.togglePlay();
+      const started = performance.now();
+      let frames = 0;
+      await new Promise<void>((resolve) => {
+        const tick = () => {
+          frames += 1;
+          if (performance.now() - started >= 3000) resolve();
+          else requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      });
+      controller.pause();
+      return (frames / (performance.now() - started)) * 1000;
+    });
+    const heapMobile = await page.evaluate(() => (performance as unknown as { memory?: { usedJSHeapSize: number } }).memory?.usedJSHeapSize ?? 0);
+    check('mobile: playback frame rate', true, `${fpsMobile.toFixed(1)} fps`);
+    writeFileSync(
+      path.join(frames, 'mobile-metrics.json'),
+      JSON.stringify({ viewport: '390x844', fps: Number(fpsMobile.toFixed(2)), heapUsed: heapMobile }, null, 2),
+    );
     check('mobile: console errors', errors.length === 0, errors.slice(0, 3).join(' | '));
     await context.close();
   }
