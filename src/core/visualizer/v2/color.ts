@@ -10,13 +10,14 @@
  */
 
 import type { VisualizerConfig } from '../../scene/types';
-import type { VisualizerColorMode2, VisualizerGeometryId } from './types';
-import { PALETTES, clampColorMode, clampPalette } from './types';
+import type { VisualizerColorMode2, VisualizerCoreColorMode, VisualizerGeometryId } from './types';
+import { PALETTES, clampColorMode, clampCoreColorMode, clampPalette } from './types';
 
 type Ctx = CanvasRenderingContext2D;
 export type Paint = string | CanvasGradient;
 
 const HEX = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i;
+const clamp01 = (value: number) => Math.max(0, Math.min(1, value));
 
 export function isHexColor(value: unknown): value is string {
   return typeof value === 'string' && HEX.test(value.trim());
@@ -81,6 +82,62 @@ export function rampOffset(config: Pick<VisualizerConfig, 'colorMode' | 'cycleSp
   if (colorMode2(config) !== 'cycle') return 0;
   const speed = Math.max(0, Math.min(2, config.cycleSpeed ?? 0.2));
   return time * speed;
+}
+
+/**
+ * Colour of one point along a shared shape (V2.4.1 / FIX-03).
+ *
+ * `solid`       one custom colour everywhere;
+ * `gradient`    the palette (or the user's own stops) laid along the shape, with
+ *               `gradientAngle` tilting the axis of a row;
+ * `cycle`       the same ramp sliding through itself at `cycleSpeed`.
+ * This is the ramp every consumer shares — the AE aura, the AE core when it
+ * follows the palette, and the geometric V2 shapes' paint.
+ */
+export function rampColorAt(config: VisualizerConfig, u: number, time: number): string {
+  const mode = colorMode2(config);
+  if (mode === 'solid' && isHexColor(config.color1)) return config.color1;
+  const stops = coreStops(config);
+  const offset = rampOffset(config, time);
+  // A linear ramp laid at `gradientAngle` projects the position onto that axis:
+  // 0° runs left→right (identity), 90° runs bottom→top, 180° reverses.
+  const angle = ((config.gradientAngle ?? 0) * Math.PI) / 180;
+  const span = Math.abs(Math.cos(angle)) >= Math.abs(Math.sin(angle)) ? Math.cos(angle) : Math.sin(angle);
+  const projected = clamp01(0.5 + (u - 0.5) * (span >= 0 ? 1 : -1) * Math.abs(span));
+  // A gradient spans the ramp once (first stop on one end, last on the other);
+  // a cycle slides that same span through the ramp, so the colours keep moving.
+  if (mode === 'cycle') return sampleRamp(stops, offset + projected);
+  return sampleRampSpan(stops, projected);
+}
+
+/** Where the centre line's own colour comes from (V2.4.1 / FIX-03). */
+export function coreColorMode(config: Pick<VisualizerConfig, 'coreColorMode'>): VisualizerCoreColorMode {
+  return clampCoreColorMode(config.coreColorMode);
+}
+
+/**
+ * Colour of the drawn unit's core line.
+ *
+ * `white`   the existing look and the default of every project that predates
+ *           the option: a bright white centre inside the coloured aura;
+ * `palette` the same Colour Mode the aura uses, laid along the shape, so the
+ *           overlay reads in one colour even with no glow at all.
+ */
+export function coreColorFor(config: VisualizerConfig, u: number, time: number): string {
+  if (coreColorMode(config) === 'white') return '#FFFFFF';
+  return rampColorAt(config, u, time);
+}
+
+/**
+ * Colour of the glow / aura at `u`.
+ *
+ * The aura follows the Colour Mode and is never taken from the core: setting the
+ * core to White keeps a coloured halo, and following the palette keeps the halo
+ * coloured when the core does the same. Glow amount only decides how wide and
+ * how strong it is drawn — at 0 the coloured core is still there.
+ */
+export function glowColorAt(config: VisualizerConfig, u: number, time: number): string {
+  return rampColorAt(config, u, time);
 }
 
 /** One flat colour for stroked/filled units that must not vary inside a shape. */

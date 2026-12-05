@@ -162,6 +162,9 @@ export function repairVisualizer(raw: unknown): VisualizerConfig {
     // Absent stays absent: the layout then follows the geometry (WO-06).
     spectrumMap: isSpectrumMap(data.spectrumMap) ? data.spectrumMap : undefined,
     gradientStops: stops.length >= 2 ? stops : undefined,
+    // V2.4.1 (FIX-03) — an old project carries no core colour and must keep
+    // drawing its white centre line; only a real value is kept.
+    coreColorMode: data.coreColorMode === 'palette' ? 'palette' : undefined,
   };
 }
 

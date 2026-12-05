@@ -30,8 +30,8 @@
 
 import type { VisualizerConfig, VisualizerShaderId } from '../../scene/types';
 import type { VisualizerFrame } from '../frame';
-import { colorMode2, coreStops, hexToRgba, isHexColor, rampOffset, sampleRamp, sampleRampSpan } from './color';
-import { MOTION_PROFILES } from './motion';
+import { coreColorFor, coreColorMode, glowColorAt, hexToRgba, rampColorAt } from './color';
+import { MOTION_PROFILES, motionProfile } from './motion';
 import { MAX_UNIT_REACH, unitReach } from './reach';
 
 export interface ShaderRect {
@@ -369,37 +369,30 @@ export function displayAmplitude(value: number): number {
 // ── colour ────────────────────────────────────────────────────────────────
 
 /**
- * Colour of one unit along the shape (V2.4 / FIX-04).
+ * Colour of one unit along the shape (V2.4 / FIX-04, shared since V2.4.1).
  *
  * `solid`       the user's own colour everywhere;
  * `gradient`    the palette (or the user's stops) laid along the shape, with
  *               `gradientAngle` tilting the axis of a row;
  * `cycle`       the same ramp sliding through itself at `cycleSpeed`.
- * The white hot core is added by the renderer on top, so a custom single colour
- * never has to carry the peak brightness itself.
+ * The core line takes this colour only in `Follow Palette` mode; the aura always
+ * does (`color.ts`), which is what keeps the two independent (FIX-03).
  */
 export function aeColorAt(config: VisualizerConfig, u: number, time: number): string {
-  const mode = colorMode2(config);
-  if (mode === 'solid' && isHexColor(config.color1)) return config.color1;
-  const stops = coreStops(config);
-  const offset = rampOffset(config, time);
-  // A linear ramp laid at `gradientAngle` projects the position onto that axis:
-  // 0° runs left→right (identity), 90° runs bottom→top, 180° reverses.
-  const angle = ((config.gradientAngle ?? 0) * Math.PI) / 180;
-  const span = Math.abs(Math.cos(angle)) >= Math.abs(Math.sin(angle)) ? Math.cos(angle) : Math.sin(angle);
-  const projected = clamp01(0.5 + (u - 0.5) * (span >= 0 ? 1 : -1) * Math.abs(span));
-  // A gradient spans the ramp once (first stop on one end, last on the other);
-  // a cycle slides that same span through the ramp, so the colours keep moving.
-  if (mode === 'cycle') return sampleRamp(stops, offset + projected);
-  return sampleRampSpan(stops, projected);
+  return rampColorAt(config, u, time);
 }
 
 // ── drawing ───────────────────────────────────────────────────────────────
 
 /**
  * Strokes the units in colour buckets: a wide optical aura, a tight halo and a
- * pure-white hot core. Bucketing keeps the per-unit gradient while drawing a
+ * centre line that is either the classic white hot core or the palette itself
+ * (V2.4.1 / FIX-03). Bucketing keeps the per-unit gradient while drawing a
  * handful of batched paths instead of one shadowed stroke per unit.
+ *
+ * The aura always takes its colour from the ramp, whatever the core does: White
+ * core + coloured halo and palette core + coloured halo are both valid looks,
+ * and turning the glow off leaves the coloured core untouched.
  */
 function strokeUnits(
   ctx: Ctx,
@@ -436,7 +429,7 @@ function strokeUnits(
     for (let b = 0; b < buckets; b += 1) {
       const units = groups[b];
       if (!units.length) continue;
-      const colour = aeColorAt(config, (b + 0.5) / buckets, time);
+      const colour = glowColorAt(config, (b + 0.5) / buckets, time);
       ctx.strokeStyle = hexToRgba(colour, 0.4 * glow);
       ctx.shadowColor = hexToRgba(colour, 0.85 * glow);
       path(units);
@@ -451,7 +444,7 @@ function strokeUnits(
     for (let b = 0; b < buckets; b += 1) {
       const units = groups[b];
       if (!units.length) continue;
-      const colour = aeColorAt(config, (b + 0.5) / buckets, time);
+      const colour = glowColorAt(config, (b + 0.5) / buckets, time);
       ctx.strokeStyle = hexToRgba(colour, 0.62 * Math.min(1, glow + 0.25));
       ctx.shadowColor = hexToRgba(colour, 0.8 * glow);
       path(units);
@@ -460,70 +453,174 @@ function strokeUnits(
     ctx.restore();
   }
 
-  // Pass 3 — razor-sharp pure white hot core, always on top of its own glow.
-  ctx.strokeStyle = 'rgba(255,255,255,0.97)';
+  // Pass 3 — the centre line, always on top of its own glow and never blurred.
   ctx.lineWidth = width;
   ctx.shadowBlur = 0;
-  path(layout.units);
-  ctx.stroke();
+  if (coreColorMode(config) === 'white') {
+    ctx.strokeStyle = 'rgba(255,255,255,0.97)';
+    path(layout.units);
+    ctx.stroke();
+  } else {
+    for (let b = 0; b < buckets; b += 1) {
+      const units = groups[b];
+      if (!units.length) continue;
+      ctx.strokeStyle = hexToRgba(coreColorFor(config, (b + 0.5) / buckets, time), 0.97);
+      path(units);
+      ctx.stroke();
+    }
+  }
   ctx.restore();
 }
 
-function drawAnalogWave(ctx: Ctx, frame: VisualizerFrame, config: VisualizerConfig, rect: ShaderRect): void {
-  const glow = clamp01(config.glow ?? 0.65);
+// ── AE WAVE (Analog Lines) ────────────────────────────────────────────────
+
+/**
+ * The AE WAVE design: three harmonics across the layer, 180 samples each.
+ *
+ * The sample count is part of the look (a smooth analog line needs far more
+ * points than the spectrum has bins), so `barCount` does not drive it and the
+ * Inspector hides that slider for this overlay.
+ */
+export const AE_WAVE_POINTS = 180;
+
+/** Largest harmonic the wave may draw, as a multiple of its curve height. */
+const WAVE_REACH = 1.55;
+
+interface WavePoint {
+  x: number;
+  y: number;
+  /** Position along the layer, 0…1. */
+  u: number;
+}
+
+/** A row sample with no wrap: the right edge is the last bin, not the first. */
+function sampleRow(field: Float32Array, u: number): number {
+  const n = field.length;
+  if (!n) return 0;
+  const scaled = clamp01(u) * (n - 1);
+  const index = Math.floor(scaled);
+  const frac = scaled - index;
+  const next = Math.min(n - 1, index + 1);
+  return (field[index] ?? 0) * (1 - frac) + (field[next] ?? 0) * frac;
+}
+
+/**
+ * After Effects Analog Lines — three flowing analog curves.
+ *
+ * V2.4.1 / FIX-01: the curves are drawn from the *prepared* field that `draw.ts`
+ * hands in (analysed bars → Motion Style → Spectrum Map), the way every other
+ * AE overlay is, instead of reading `frame.bars` behind the pipeline's back.
+ * Motion, Spectrum Map, Intensity, Speed and the colour ramp therefore reach the
+ * wave exactly as they reach the rings and rows, while the multi-curve design
+ * (three harmonics, pastel echoes, white or palette centre line) is unchanged.
+ */
+function drawAnalogWave(
+  ctx: Ctx,
+  frame: VisualizerFrame,
+  config: VisualizerConfig,
+  rect: ShaderRect,
+  field: Float32Array,
+): void {
+  const glow = clamp01(config.glow ?? 0.62);
   const intensity = clamp(config.intensity ?? 1, 0.2, 2.5);
   const speed = clamp(config.speed ?? 1, 0.05, 4);
-  const t = frame.time * speed;
-  const wave = frame.wave;
-  const bars = frame.bars;
-  const scale = rect.w / 1280;
+  const scale = Math.max(0.35, Math.max(rect.w, rect.h) / 1280);
   const cy = rect.y + rect.h / 2;
-  const pts = 180;
+  const t = frame.time * speed;
   const time = frame.time;
+  const wave = frame.wave;
+  const coreWidth = Math.max(1.2, 2.2 * scale);
+  const buckets = 12;
+
+  const curves: WavePoint[][] = [];
+  for (let k = 0; k < 3; k += 1) {
+    const points: WavePoint[] = [];
+    for (let i = 0; i <= AE_WAVE_POINTS; i += 1) {
+      const u = i / AE_WAVE_POINTS;
+      const env = Math.pow(Math.sin(u * Math.PI), 1.35);
+      // Intensity is applied here, once, on the shared field — the same place the
+      // other AE overlays apply it.
+      const value = Math.min(1.6, sampleRow(field, u) * intensity);
+      // The oscilloscope trace stays a texture under the spectrum: it never
+      // carries the amplitude on its own, so a quiet mix stays quiet.
+      const sample =
+        wave && wave.length > 0 ? (wave[Math.min(wave.length - 1, Math.floor(u * (wave.length - 1)))] ?? 0) : 0;
+      const harmonic = clamp(
+        Math.sin(u * Math.PI * (6 + k * 3) - t * (2.2 + k * 0.6)) * (0.25 + value * 0.95) +
+          sample * (k === 0 ? 1.15 : 0.65) * (0.35 + 0.65 * Math.min(1, value)),
+        -WAVE_REACH,
+        WAVE_REACH,
+      );
+      const amp = rect.h * (0.32 - k * 0.07) * env;
+      points.push({ x: rect.x + u * rect.w, y: cy + harmonic * amp, u });
+    }
+    curves.push(points);
+  }
 
   ctx.save();
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
-  for (let k = 2; k >= 0; k -= 1) {
-    ctx.beginPath();
-    for (let i = 0; i <= pts; i += 1) {
-      const u = i / pts;
-      const env = Math.pow(Math.sin(u * Math.PI), 1.35);
-      const x = rect.x + u * rect.w;
-      const wSample = wave && wave.length > 0 ? (wave[Math.floor(u * (wave.length - 1))] ?? 0) : 0;
-      const bSample = bars && bars.length > 0 ? (bars[Math.floor(Math.pow(u, 0.8) * (bars.length - 1))] ?? 0) : 0;
-      const harmonic =
-        Math.sin(u * Math.PI * (6 + k * 3) - t * (2.2 + k * 0.6)) * (0.25 + bSample * 0.95) +
-        wSample * (k === 0 ? 1.15 : 0.65);
-      const amp = rect.h * (0.32 - k * 0.07) * env * intensity;
-      const y = cy + harmonic * amp;
-      if (i === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
-    }
-
-    if (k === 0) {
-      if (glow > 0.02) {
-        ctx.save();
+  /** Strokes one curve in colour buckets, so the ramp runs along the line. */
+  const strokeCurve = (
+    points: WavePoint[],
+    width: number,
+    colourAt: (u: number) => string,
+    alpha: number,
+    withGlow: boolean,
+  ) => {
+    ctx.lineWidth = width;
+    for (let b = 0; b < buckets; b += 1) {
+      const from = b / buckets;
+      const to = (b + 1) / buckets;
+      const colour = colourAt((from + to) / 2);
+      ctx.strokeStyle = hexToRgba(colour, alpha);
+      if (withGlow) {
         ctx.globalCompositeOperation = 'screen';
-        const colour = aeColorAt(config, 0.5, time);
-        ctx.strokeStyle = hexToRgba(colour, 0.55 * glow);
-        ctx.lineWidth = Math.max(2.4, 5.5 * scale);
         ctx.shadowColor = hexToRgba(colour, 0.9 * glow);
         ctx.shadowBlur = Math.max(4, 14 * scale * glow);
-        ctx.stroke();
-        ctx.restore();
+      } else {
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.shadowColor = 'transparent';
+        ctx.shadowBlur = 0;
       }
-      ctx.strokeStyle = 'rgba(255,255,255,0.96)';
-      ctx.lineWidth = Math.max(1.2, 2.2 * scale);
-      ctx.shadowBlur = 0;
-      ctx.stroke();
-    } else {
-      ctx.strokeStyle = hexToRgba(aeColorAt(config, k === 1 ? 0.3 : 0.75, time), 0.42 - k * 0.1);
-      ctx.lineWidth = Math.max(0.9, (1.5 - k * 0.25) * scale);
-      ctx.shadowBlur = 0;
+      ctx.beginPath();
+      for (let i = 0; i < points.length; i += 1) {
+        const point = points[i];
+        // A boundary point belongs to both neighbours, so the line has no gap
+        // at a bucket edge.
+        if (point.u < from || point.u > to) continue;
+        if (i === 0 || points[i - 1].u < from) ctx.moveTo(point.x, point.y);
+        else ctx.lineTo(point.x, point.y);
+      }
       ctx.stroke();
     }
+  };
+
+  // The echoes are part of the design: two quieter pastel lines behind the main.
+  for (let k = 2; k >= 1; k -= 1) {
+    strokeCurve(curves[k], Math.max(0.9, (1.5 - k * 0.25) * scale), (u) => aeColorAt(config, u, time), 0.42 - k * 0.1, false);
+  }
+
+  if (glow > 0.02) {
+    ctx.save();
+    strokeCurve(curves[0], Math.max(2.4, 5.5 * scale), (u) => glowColorAt(config, u, time), 0.55 * glow, true);
+    ctx.restore();
+  }
+
+  // The centre line: crisp, never blurred, white by default or the palette when
+  // the layer follows it (FIX-03). With Glow at 0 the coloured line still reads.
+  if (coreColorMode(config) === 'white') {
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.shadowColor = 'transparent';
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = 'rgba(255,255,255,0.96)';
+    ctx.lineWidth = coreWidth;
+    ctx.beginPath();
+    curves[0].forEach((point, index) => (index === 0 ? ctx.moveTo(point.x, point.y) : ctx.lineTo(point.x, point.y)));
+    ctx.stroke();
+  } else {
+    strokeCurve(curves[0], coreWidth, (u) => coreColorFor(config, u, time), 0.97, false);
   }
   ctx.restore();
 }
@@ -547,18 +644,21 @@ export interface AeDrawInput {
 
 /**
  * Main entry point for V2.4 After Effects Audio Spectrum transparent overlays.
+ *
+ * Every overlay — the wave included since V2.4.1 — draws the prepared field it
+ * is handed and shares the same whole-shape motion / echo transform, so Motion
+ * Style, Speed, Trail, colour and the Spectrum Map reach all six identically.
  */
 export function drawShaderVisualizer(input: AeDrawInput): void {
   const { ctx, frame, config, rect, shader, field } = input;
   if (rect.w <= 0 || rect.h <= 0) return;
-  if (shader === 'ae-wave') {
-    drawAnalogWave(ctx, frame, config, rect);
-    return;
-  }
   if (!field.length) return;
 
-  const values = aeUnitValues(shader, config, field, aeUnitCount(shader, config));
-  const layout = aeLayout(shader, config, rect, (index) => values[index] ?? 0);
+  const isWave = shader === 'ae-wave';
+  const values = isWave ? null : aeUnitValues(shader, config, field, aeUnitCount(shader, config));
+  // The wave keeps its own sample count (a smooth analog line needs more points
+  // than the spectrum has bins); its layout only supplies the centre and width.
+  const layout = aeLayout(shader, config, rect, (index) => (values ? values[index] ?? 0 : MAX_UNIT_REACH));
   // The aura is measured off the frame like the original effect: a 1080p layer
   // gets the wide AE glow, a small one a proportionally smaller halo.
   const scale = Math.max(rect.w, rect.h) / 1280;
@@ -572,7 +672,8 @@ export function drawShaderVisualizer(input: AeDrawInput): void {
     if (passScale !== 1) ctx.scale(passScale, passScale);
   }
   ctx.translate(-layout.cx, -layout.cy);
-  strokeUnits(ctx, layout, config, time, config.glow ?? 0.62, scale);
+  if (isWave) drawAnalogWave(ctx, frame, config, rect, field);
+  else strokeUnits(ctx, layout, config, time, config.glow ?? 0.62, scale);
   ctx.restore();
 }
 
@@ -586,18 +687,70 @@ export interface AeEnvelope {
 }
 
 /**
+ * The echo passes Trail adds, in the same numbers `draw.ts` draws them with.
+ * The selection box needs the outermost copy, not only the main shape.
+ */
+function echoMetrics(config: VisualizerConfig): { layers: number; scale: number; swayFactor: number; rotation: number } {
+  const trail = clamp01(config.trail ?? motionProfile(config).trail);
+  const layers = clamp(Math.round(trail * 3), 0, 3);
+  return {
+    layers,
+    scale: 1 + layers * 0.015 + trail * 0.01 * layers,
+    swayFactor: 1 + layers * 0.2,
+    rotation: (layers * Math.PI) / 110,
+  };
+}
+
+/** Half of the widest aura stroke plus its shadow, in px. */
+function auraPad(width: number, glowAmount: number, scale: number): number {
+  const glow = clamp01(glowAmount);
+  const wide = glow > 0.02 ? (width * (2.5 + glow * 1.1)) / 2 + 22 * scale * glow : 0;
+  return Math.max(width / 2, wide);
+}
+
+/**
  * The area the AE overlay paints at full swing, relative to the layer centre —
- * the same layout the renderer uses, with every unit at its maximum reach, so
- * the selection box and its handles sit on the graphic and nothing it draws is
- * left outside the box.
+ * the same layout the renderer uses, with every unit at its maximum reach, the
+ * echo passes of Trail, the whole-shape sway of the Motion Style and the widest
+ * glow stroke, so the selection box and its handles sit on the graphic and
+ * nothing it draws is left outside the box.
  */
 export function aeEnvelope(shader: VisualizerShaderId, config: VisualizerConfig, rect: ShaderRect): AeEnvelope {
   const width = rect.w;
   const height = rect.h;
   const layout = aeLayout(shader, config, rect, () => MAX_UNIT_REACH);
-  const halfStroke = Math.max(1, layout.width / 2);
   const profile = MOTION_PROFILES[config.motionStyle ?? 'serene'] ?? MOTION_PROFILES.serene;
-  const rotate = layout.tilt + Math.abs(profile.spin);
+  const echo = echoMetrics(config);
+  const scale = Math.max(width, height) / 1280;
+  const short = Math.min(width, height);
+  const sway = Math.abs(profile.sway) * short * echo.swayFactor;
+  const glow = config.glow ?? 0.62;
+
+  // The wave is a full-width row of three harmonics; its tallest excursion is
+  // the main harmonic at its clamped reach, plus the same sway / echo / glow the
+  // other overlays carry.
+  if (shader === 'ae-wave') {
+    const pad = Math.max(
+      Math.max(1.2, 2.2 * scale) / 2,
+      glow > 0.02 ? Math.max(2.4, 5.5 * scale) / 2 + Math.max(4, 14 * scale * glow) : 0,
+    );
+    const rotate = Math.abs(profile.spin) + echo.rotation;
+    const cos = Math.cos(rotate);
+    const sin = Math.sin(rotate);
+    const hx = (width / 2) * echo.scale;
+    const hy = height * 0.32 * WAVE_REACH * echo.scale;
+    const rx = hx * cos + hy * sin;
+    const ry = hx * sin + hy * cos;
+    return {
+      left: -(rx + pad + sway),
+      right: rx + pad + sway,
+      top: -(ry + pad + sway),
+      bottom: ry + pad + sway,
+    };
+  }
+
+  const pad = auraPad(layout.width, glow, scale);
+  const rotate = layout.tilt + Math.abs(profile.spin) + echo.rotation;
   const cos = Math.cos(rotate);
   const sin = Math.sin(rotate);
   const cx = rect.x + rect.w / 2;
@@ -615,18 +768,19 @@ export function aeEnvelope(shader: VisualizerShaderId, config: VisualizerConfig,
       const ly = y - cy;
       const rx = lx * cos - ly * sin;
       const ry = lx * sin + ly * cos;
-      left = Math.min(left, rx - halfStroke);
-      right = Math.max(right, rx + halfStroke);
-      top = Math.min(top, ry - halfStroke);
-      bottom = Math.max(bottom, ry + halfStroke);
+      left = Math.min(left, rx);
+      right = Math.max(right, rx);
+      top = Math.min(top, ry);
+      bottom = Math.max(bottom, ry);
     }
   }
-  // The whole shape can sway with its motion style; the box must follow that
-  // far edge too, or a swaying ring would leave its handles behind.
-  const sway = Math.abs(profile.sway) * Math.min(width, height);
-  left -= sway;
-  right += sway;
-  top -= sway;
-  bottom += sway;
-  return { left, right, top, bottom };
+  // The echo copies grow from the same centre and the whole shape can sway with
+  // its motion style; the box must follow both far edges too, or a trailing,
+  // swaying ring would leave its handles behind.
+  return {
+    left: left * echo.scale - pad - sway,
+    right: right * echo.scale + pad + sway,
+    top: top * echo.scale - pad - sway,
+    bottom: bottom * echo.scale + pad + sway,
+  };
 }

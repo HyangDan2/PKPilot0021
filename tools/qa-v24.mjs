@@ -38,7 +38,13 @@ await build({
   entryPoints: [
     path.join(
       root,
-      mode === 'browser' ? 'tools/v24-qa/browser.ts' : mode === 'parity' ? 'tools/v24-qa/parity.ts' : 'tools/v24-qa/main.ts',
+      mode === 'browser'
+        ? 'tools/v24-qa/browser.ts'
+        : mode === 'browser241'
+          ? 'tools/v24-qa/browser241.ts'
+          : mode === 'parity'
+            ? 'tools/v24-qa/parity.ts'
+            : 'tools/v24-qa/main.ts',
     ),
   ],
   bundle: true,
@@ -53,5 +59,6 @@ await build({
 
 const module = await import(pathToFileURL(bundle).href);
 if (mode === 'browser') await module.main(out, Number(readArg('port', '4189')));
+  else if (mode === 'browser241') await module.main(out, Number(readArg('port', '4191')));
 else if (mode === 'parity') await module.main(out, Number(readArg('port', '4190')));
 else await module.main(mode, out);
