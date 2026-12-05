@@ -53,7 +53,14 @@ export const BLEND_MODES: BlendMode[] = [
   'color-dodge',
 ];
 
-export type LayerType = 'background-image' | 'background-video' | 'album-artwork' | 'visualizer' | 'text' | 'lyrics';
+export type LayerType =
+  | 'background-image'
+  | 'background-video'
+  | 'album-artwork'
+  | 'visualizer'
+  | 'text'
+  | 'lyrics'
+  | 'vfx';
 
 export const LAYER_TYPE_LABEL: Record<LayerType, string> = {
   'background-image': '배경 이미지',
@@ -62,6 +69,7 @@ export const LAYER_TYPE_LABEL: Record<LayerType, string> = {
   visualizer: '비주얼라이저',
   text: '텍스트',
   lyrics: '가사',
+  vfx: 'VFX',
 };
 
 /** Common transform, expressed in composition fractions. */
@@ -328,6 +336,27 @@ export interface VisualizerConfig {
    * even with the glow turned off.
    */
   coreColorMode?: 'white' | 'palette';
+
+  // ── V3 colour rendering (Gate 1 / TRACK 1) ────────────────────────────────
+  // One more optional axis on top of the V2 engine: when `colorRender` is
+  // absent the layer draws exactly the picture it drew before V3, so every
+  // saved project and every existing preset is untouched.
+  /** Which of the four colour rendering modes paints the units. */
+  colorRender?: 'chromatic-spectrum' | 'gradient-sweep' | 'energy-chromatic' | 'iridescent';
+  /** Chroma of the rendered colour 0…1. */
+  colorSaturation?: number;
+  /** Colour field span / band count 0…2. */
+  colorSpread?: number;
+  /** Cycles per second of the travelling colour field 0…2. */
+  colorSpeed?: number;
+  /** How much the FFT amplitude lifts brightness and chroma 0…1. */
+  colorAudioReactivity?: number;
+  /** Direction of the travelling band. */
+  colorDirection?: 'forward' | 'reverse' | 'pingpong';
+  /** User's own core colour (hex). Absent = `coreColorMode`. */
+  coreColor?: string;
+  /** Bloom multiplier independent of the geometry's own glow 0…2. */
+  glowIntensity?: number;
 }
 
 export type VisualizerShaderId =
@@ -418,7 +447,44 @@ export interface LyricsLayer extends LayerBase {
   data: LyricsData;
 }
 
-export type Layer = BackgroundLayer | BackgroundVideoLayer | ArtworkLayer | VisualizerLayer | TextLayer | LyricsLayer;
+// ── VFX layers (Gate 1 / TRACK 2, Phase 1) ─────────────────────────────────
+// A VFX layer is an independent layer like any other: it has a z position (so
+// the default stack Title → Foreground VFX → Visualizer → Ambient VFX →
+// Background is just an order of z values), a transform, a timeline range, an
+// opacity and a blend mode. Its own data only says *which* effect and how much.
+
+export type VfxKind = 'stardust' | 'lens-flare' | 'aurora-mist';
+
+export interface VfxData {
+  kind: VfxKind;
+  /** Overall strength 0…2. */
+  intensity: number;
+  /** How many particles / ghosts / bands 0…1. */
+  density: number;
+  /** Drift / rotation speed 0…3. */
+  speed: number;
+  /** Size multiplier 0.2…3. */
+  scale: number;
+  /** Drift / flare axis in degrees 0…360. */
+  direction: number;
+  /** Primary colour. */
+  color: string;
+  /** Secondary colour (aurora mist, lens flare ghosts). */
+  color2: string;
+  /** Follow the analysed bass/treble. */
+  audioReactive: boolean;
+  /** Audio sensitivity 0…2. */
+  sensitivity: number;
+  /** Deterministic seed — the same seed and time always draw the same field. */
+  seed: number;
+}
+
+export interface VfxLayer extends LayerBase {
+  type: 'vfx';
+  data: VfxData;
+}
+
+export type Layer = BackgroundLayer | BackgroundVideoLayer | ArtworkLayer | VisualizerLayer | TextLayer | LyricsLayer | VfxLayer;
 
 export function isVisualizerLayer(layer: Layer): layer is VisualizerLayer {
   return layer.type === 'visualizer';
@@ -442,6 +508,10 @@ export function isBackgroundVideoLayer(layer: Layer): layer is BackgroundVideoLa
 
 export function isArtworkLayer(layer: Layer): layer is ArtworkLayer {
   return layer.type === 'album-artwork';
+}
+
+export function isVfxLayer(layer: Layer): layer is VfxLayer {
+  return layer.type === 'vfx';
 }
 
 // ── visual effects engine (B-05) ───────────────────────────────────────────

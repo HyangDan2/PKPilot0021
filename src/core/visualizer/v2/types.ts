@@ -293,10 +293,10 @@ export interface VisualizerV2Preset {
   note: string;
   config: Partial<VisualizerConfig>;
   /**
-   * `cutting-edge` marks the V2.2 editorial designs (KINETIX / OPAL / ECLIPSE);
-   * `premium` marks the four V2.1 reference designs (PURE / SILK / PRISM / NOVA).
+   * `creative` marks the V3 colour-rendering reference designs (CHROMA /
+   * SPECTRA / PULSE / IRIS).
    */
-  group?: 'cutting-edge' | 'premium' | 'classic';
+  group?: 'cutting-edge' | 'premium' | 'classic' | 'creative';
 }
 
 const preset = (
@@ -307,7 +307,7 @@ const preset = (
   motionStyle: VisualizerMotionStyleId,
   palette: VisualizerPaletteId,
   config: Partial<VisualizerConfig> = {},
-  group: 'cutting-edge' | 'premium' | 'classic' = 'classic',
+  group: 'cutting-edge' | 'premium' | 'classic' | 'creative' = 'classic',
   /**
    * The palette name in the four-word note. A preset that carries its own
    * low-chroma stops still names a palette (the fallback), but the note should
@@ -342,6 +342,138 @@ const preset = (
 });
 
 export const V2_PRESETS: VisualizerV2Preset[] = [
+  // ── V3 colour rendering reference designs (Gate 1 / TRACK 1) ──────────────
+  // Four looks, one per colour rendering mode. Geometry, render style and motion
+  // stay on the existing axes; what makes each of these a *design* is where the
+  // colour comes from.
+  preset(
+    'chroma',
+    'CHROMA',
+    'circular',
+    'fine-bar',
+    'serene',
+    'opal',
+    {
+      radius: 0.78,
+      barCount: 192,
+      barWidth: 0.62,
+      barSpacing: 0.2,
+      lineThickness: 0.42,
+      direction: 'outward',
+      intensity: 1.0,
+      speed: 0.6,
+      glow: 0.22,
+      trail: 0.04,
+      layerCount: 1,
+      smoothness: 0.24,
+      colorMode: 'gradient',
+      colorRender: 'chromatic-spectrum',
+      colorSaturation: 0.9,
+      colorSpread: 1,
+      colorSpeed: 0.35,
+      colorAudioReactivity: 0.5,
+      colorDirection: 'forward',
+      glowIntensity: 1.1,
+    },
+    'creative',
+    'Full-spectrum ring',
+  ),
+  preset(
+    'spectra',
+    'SPECTRA',
+    'ribbon',
+    'thin-wave',
+    'dreamy',
+    'aurora',
+    {
+      barCount: 200,
+      intensity: 1.0,
+      speed: 0.7,
+      glow: 0.28,
+      trail: 0.08,
+      layerCount: 3,
+      lineThickness: 0.32,
+      smoothness: 0.7,
+      direction: 'outward',
+      colorMode: 'gradient',
+      gradientStops: ['#4dffc8', '#8f7bff', '#ff7bd5'],
+      colorRender: 'gradient-sweep',
+      colorSaturation: 0.85,
+      colorSpread: 1.2,
+      colorSpeed: 0.5,
+      colorAudioReactivity: 0.6,
+      colorDirection: 'forward',
+      glowIntensity: 1,
+    },
+    'creative',
+    'Travelling colour wave',
+  ),
+  preset(
+    'pulse',
+    'PULSE',
+    'elliptical',
+    'rounded-bar',
+    'powerful',
+    'inferno',
+    {
+      radius: 0.6,
+      barCount: 144,
+      barWidth: 0.42,
+      barSpacing: 0.3,
+      cornerRadius: 1,
+      lineThickness: 0.4,
+      direction: 'outward',
+      intensity: 1.15,
+      speed: 1.0,
+      glow: 0.35,
+      trail: 0.06,
+      layerCount: 1,
+      smoothness: 0.2,
+      colorMode: 'gradient',
+      gradientStops: ['#ffcf6b', '#ff5f7e', '#8f7bff'],
+      colorRender: 'energy-chromatic',
+      colorSaturation: 0.9,
+      colorSpread: 0.9,
+      colorSpeed: 0.2,
+      colorAudioReactivity: 1,
+      glowIntensity: 1.15,
+    },
+    'creative',
+    'FFT-driven colour',
+  ),
+  preset(
+    'iris',
+    'IRIS',
+    'circular',
+    'spike',
+    'dramatic',
+    'champagne',
+    {
+      radius: 0.7,
+      barCount: 208,
+      barWidth: 0.6,
+      barSpacing: 0.18,
+      lineThickness: 0.4,
+      direction: 'both',
+      intensity: 0.98,
+      speed: 0.7,
+      glow: 0.3,
+      trail: 0.05,
+      layerCount: 1,
+      smoothness: 0.25,
+      colorMode: 'gradient',
+      gradientStops: ['#ffb8a2', '#e5b2ff', '#8eece2'],
+      colorRender: 'iridescent',
+      colorSaturation: 0.72,
+      colorSpread: 1.1,
+      colorSpeed: 0.3,
+      colorAudioReactivity: 0.35,
+      glowIntensity: 1.05,
+    },
+    'creative',
+    'Holographic optics',
+  ),
+
   // ── V2.4 After Effects Audio Spectrum Transparent Overlays ────────────
   preset(
     'ae-horizon',
@@ -804,6 +936,13 @@ export function cuttingEdgePresets(): VisualizerV2Preset[] {
   return CUTTING_EDGE_PRESET_IDS.map((id) => v2PresetById(id)).filter((item): item is VisualizerV2Preset => Boolean(item));
 }
 
+/** V3 colour rendering reference designs (Gate 1). */
+export const CREATIVE_PRESET_IDS = ['chroma', 'spectra', 'pulse', 'iris'] as const;
+
+export function creativePresets(): VisualizerV2Preset[] {
+  return CREATIVE_PRESET_IDS.map((id) => v2PresetById(id)).filter((item): item is VisualizerV2Preset => Boolean(item));
+}
+
 /** The four V2.1 reference designs, in the order the work order lists them. */
 export const PREMIUM_PRESET_IDS = ['pure', 'silk', 'prism', 'nova'] as const;
 
@@ -812,7 +951,7 @@ export function premiumPresets(): VisualizerV2Preset[] {
 }
 
 export function classicPresets(): VisualizerV2Preset[] {
-  return V2_PRESETS.filter((item) => item.group !== 'premium' && item.group !== 'cutting-edge');
+  return V2_PRESETS.filter((item) => item.group !== 'premium' && item.group !== 'cutting-edge' && item.group !== 'creative');
 }
 
 /** Fields the V2 inspector writes; used to seed a legacy layer when V2 is enabled. */

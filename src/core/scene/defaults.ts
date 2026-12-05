@@ -13,9 +13,12 @@ import {
   type TextLayer,
   type VisualizerConfig,
   type VisualizerLayer,
+  type VfxKind,
+  type VfxLayer,
 } from './types';
 import { evaluateTransform } from './animation';
 import { isBackgroundType, orderLayers } from './order';
+import { VFX_KIND_LABELS, makeVfxData } from '../vfx/types';
 
 export interface CompSize {
   width: number;
@@ -257,6 +260,42 @@ export function createVisualizerLayer(comp: CompSize, patch: Partial<VisualizerL
   };
 }
 
+/**
+ * Where a new VFX layer lands in the default composite order:
+ * Title/Lyrics (30…40) → Foreground VFX (20…22) → Visualizer (5) →
+ * Ambient VFX (4) → Background (0…1). The numbers are only a starting point —
+ * a VFX layer's z is editable like every other layer's.
+ */
+export const DEFAULT_VFX_Z: Record<VfxKind, number> = {
+  'aurora-mist': 4,
+  stardust: 20,
+  'lens-flare': 22,
+};
+
+export function createVfxLayer(
+  kind: VfxKind,
+  comp: CompSize,
+  existing: Layer[] = [],
+  patch: Partial<VfxLayer> = {},
+): VfxLayer {
+  const offset = existing.filter((layer) => layer.type === 'vfx').length;
+  void comp;
+  return {
+    id: `layer-vfx-${kind}`,
+    name: `${VFX_KIND_LABELS[kind]}${offset > 0 ? ` ${offset + 1}` : ''}`,
+    type: 'vfx',
+    visible: true,
+    locked: false,
+    z: DEFAULT_VFX_Z[kind],
+    start: 0,
+    end: 0,
+    blend: kind === 'aurora-mist' ? 'screen' : 'lighter',
+    transform: { x: 0.5, y: 0.5, w: 1, h: 1, rotation: 0, opacity: 1 },
+    data: makeVfxData(kind, patch.data ?? {}),
+    ...patch,
+  };
+}
+
 export function createTextLayer(comp: CompSize, patch: Partial<TextLayer> = {}): TextLayer {
   const portrait = comp.width < comp.height;
   return {
@@ -348,7 +387,12 @@ let layerSeq = 0;
 /** New layer of a type, placed clear of the existing ones. */
 export function createLayer(type: Layer['type'], aspect: AspectId, existing: Layer[] = []): Layer {
   layerSeq += 1;
-  const base = createDefaultLayers(aspect).find((layer) => layer.type === type) ?? createBackgroundVideoLayer(compOf(aspect));
+  const comp = compOf(aspect);
+  if (type === 'vfx') {
+    const vfx = createVfxLayer('stardust', comp, existing);
+    return { ...vfx, id: `layer-vfx-${Date.now().toString(36)}-${layerSeq}`, animation: {} } as Layer;
+  }
+  const base = createDefaultLayers(aspect).find((layer) => layer.type === type) ?? createBackgroundVideoLayer(comp);
   const offset = existing.filter((layer) => layer.type === type).length;
   // FIX-06 — a background is pinned to the canvas and to the bottom of the
   // painter order: it never takes a top z from the layers above it, and adding
@@ -402,6 +446,7 @@ export const LAYER_COLOR: Record<Layer['type'], string> = {
   visualizer: '#3fe6d0',
   text: '#ffcf6b',
   lyrics: '#ff8fb1',
+  vfx: '#c4b5fd',
 };
 
 /** Layer transform at a moment, animation folded in. */

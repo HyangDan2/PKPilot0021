@@ -6,7 +6,7 @@ import { PREVIEW_END_MODE, afterPlaybackEnd } from '../core/audio/playbackPolicy
 import { Autosaver, autosaveStorage, loadProject } from '../core/project/autosave';
 import { ProjectStore, type StudioState } from '../core/project/store';
 import { createProject, parseProject, serializeProject, type ProjectState } from '../core/project/types';
-import { createLayer, compOf, createBackgroundVideoLayer } from '../core/scene/defaults';
+import { createLayer, compOf, createBackgroundVideoLayer, createVfxLayer } from '../core/scene/defaults';
 import { SCENE_PRESETS } from '../core/scene/presets';
 import {
   SAMPLE_PROJECT,
@@ -18,7 +18,7 @@ import {
   type SampleBackground,
   type SampleVideo,
 } from '../core/samples';
-import type { AspectId, EffectGroupId, EffectsConfig, FrameRate, Layer, LayerAnimation, TransformKey, VisualizerConfig } from '../core/scene/types';
+import type { AspectId, EffectGroupId, EffectsConfig, FrameRate, Layer, LayerAnimation, TransformKey, VisualizerConfig, VfxKind } from '../core/scene/types';
 import { evaluateTransform, moveKeyframe, removeKeyframe, updateKeyframe, upsertKeyframe } from '../core/scene/animation';
 import {
   applyCustomTemplate as buildFromCustomTemplate,
@@ -811,6 +811,21 @@ export class StudioController {
   addLayer(type: Layer['type']): void {
     const project = this.store.project;
     const layer = createLayer(type, project.aspect, project.layers);
+    this.store.commit((next) => ({ ...next, layers: [...next.layers, layer] }));
+    this.store.select([layer.id]);
+  }
+
+  /**
+   * Adds a VFX layer of a kind (Gate 1 / TRACK 2). The layer lands in the
+   * default composite order for its kind — foreground effects above the
+   * visualizer, ambient ones beneath it — and is selected so the Inspector
+   * opens on its own controls.
+   */
+  addVfxLayer(kind: VfxKind): void {
+    const project = this.store.project;
+    const layer = createVfxLayer(kind, compOf(project.aspect), project.layers, {
+      id: `layer-vfx-${kind}-${Date.now().toString(36)}`,
+    });
     this.store.commit((next) => ({ ...next, layers: [...next.layers, layer] }));
     this.store.select([layer.id]);
   }

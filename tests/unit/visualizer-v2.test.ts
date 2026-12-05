@@ -379,6 +379,10 @@ describe('visualizer v2 — dynamic colour', () => {
 describe('visualizer v2 — presets', () => {
   it('ships the six AE Audio Spectrum designs, four V2.1 premium designs, and eight classic looks', () => {
     expect(V2_PRESETS.map((preset) => preset.name)).toEqual([
+      'CHROMA',
+      'SPECTRA',
+      'PULSE',
+      'IRIS',
       'AE HORIZON',
       'AE CENTER',
       'AE RING',

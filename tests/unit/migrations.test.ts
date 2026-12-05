@@ -44,19 +44,20 @@ function legacyProject(): Record<string, unknown> {
 }
 
 describe('schema versioning', () => {
-  it('reports the current schema as 3', () => {
-    expect(PROJECT_SCHEMA_VERSION).toBe(3);
-    expect(CURRENT_SCHEMA_VERSION).toBe(3);
+  it('reports the current schema as 4', () => {
+    expect(PROJECT_SCHEMA_VERSION).toBe(4);
+    expect(CURRENT_SCHEMA_VERSION).toBe(4);
   });
 
   it('migrates a v1 project to the current schema and fills the new defaults', () => {
     const report = parseProject(JSON.stringify(legacyProject()));
     expect(report.project).not.toBeNull();
     const project = report.project!;
-    expect(project.schemaVersion).toBe(3);
+    expect(project.schemaVersion).toBe(4);
     expect(report.migratedFrom).toBe(1);
     expect(report.migrations?.some((step) => step.includes('v1 → v2'))).toBe(true);
     expect(report.migrations?.some((step) => step.includes('v2 → v3'))).toBe(true);
+    expect(report.migrations?.some((step) => step.includes('v3 → v4'))).toBe(true);
     expect(project.effects.seed).toBeTypeOf('number');
     expect(project.effects.grain.enabled).toBe(false);
     const visualizer = project.layers.find((layer) => layer.type === 'visualizer')!;
@@ -83,7 +84,7 @@ describe('schema versioning', () => {
     const { project, report } = migrateProject(legacy);
     expect(report.from).toBe(0);
     expect(report.steps[0]).toContain('v0 → v1');
-    expect(project?.schemaVersion).toBe(3);
+    expect(project?.schemaVersion).toBe(4);
   });
 
   it('refuses a newer schema instead of half-reading it', () => {

@@ -17,6 +17,7 @@ import type { VisualizerFrame } from '../frame';
 import { appendSmoothLoop, roundedRect, smoothClosedPath, smoothPath } from '../path';
 import { drawMultiPassBloom } from './bloom';
 import { colorMode2, coreStops, haloColorFor, hexToRgba, mixHex, paintForV2, rampOffset, sampleRamp, solidColor, type Paint } from './color';
+import { glowIntensityOf, unitColorizer, type UnitColorFn } from '../v3/colorRender';
 import { drawShaderVisualizer, isAeRing, isSupportedShader } from './shader';
 import { modulateBars, motionProfile, shapeShift } from './motion';
 import {
@@ -216,6 +217,64 @@ function sampleAt(values: Float32Array, u: number): number {
   return values[index] * (1 - frac) + values[next] * frac;
 }
 
+// ── per-unit colour (V3 colour rendering) ──────────────────────────────────
+
+/**
+ * Colour of one unit when the layer carries a V3 colour mode, else `null`.
+ *
+ * When it is `null` the drawing code keeps using the single gradient paint it
+ * always used, so an existing project is painted byte for byte as before. When
+ * it returns a colour, the unit is painted with that colour on its own — which
+ * is what makes every bar/dot a different shade while neighbours stay close.
+ */
+function unitShade(colorAt: UnitColorFn | null | undefined, u: number, energy: number): string | null {
+  if (!colorAt) return null;
+  return colorAt(u, energy);
+}
+
+/** A linear gradient whose stops are the per-unit colours (continuous shapes). */
+function rowGradient(ctx: Ctx, rect: PixelRect, colorAt: UnitColorFn, values: Float32Array): CanvasGradient | null {
+  if (typeof ctx.createLinearGradient !== 'function') return null;
+  const gradient = ctx.createLinearGradient(rect.x, 0, rect.x + rect.w, 0);
+  const steps = 24;
+  for (let i = 0; i <= steps; i += 1) {
+    const u = i / steps;
+    gradient.addColorStop(u, colorAt(u, sampleAt(values, u)));
+  }
+  return gradient;
+}
+
+/**
+ * Strokes points as individual coloured segments, so a continuous curve can
+ * carry a spatial colour field without being split into visible gaps.
+ */
+function strokePathColored(
+  ctx: Ctx,
+  points: Array<[number, number]>,
+  colorAt: UnitColorFn,
+  energies: (u: number) => number,
+  closed: boolean,
+): void {
+  const count = points.length;
+  if (count < 2) return;
+  const lineWidth = ctx.lineWidth;
+  const lineCap = ctx.lineCap;
+  ctx.lineCap = 'round';
+  const segments = closed ? count : count - 1;
+  for (let i = 0; i < segments; i += 1) {
+    const a = points[i];
+    const b = points[(i + 1) % count];
+    const u = (i + 0.5) / count;
+    ctx.strokeStyle = colorAt(u, energies(u));
+    ctx.beginPath();
+    ctx.moveTo(a[0], a[1]);
+    ctx.lineTo(b[0], b[1]);
+    ctx.stroke();
+  }
+  ctx.lineWidth = lineWidth;
+  ctx.lineCap = lineCap;
+}
+
 // ── horizontal geometries: linear & mirror ─────────────────────────────────
 
 function drawRow(
@@ -225,6 +284,7 @@ function drawRow(
   rect: PixelRect,
   paint: Paint,
   mirrored: boolean,
+  colorAt: UnitColorFn | null = null,
 ): void {
   const count = values.length;
   if (!count) return;
@@ -263,6 +323,10 @@ function drawRow(
         bottomEdge.push([x, bottom]);
       }
     }
+    if (colorAt) {
+      const gradient = rowGradient(ctx, rect, colorAt, values);
+      if (gradient) ctx.fillStyle = gradient;
+    }
     smoothPath(ctx, top);
     const head = bottomEdge.slice().reverse();
     for (const [x, y] of head) ctx.lineTo(x, y);
@@ -278,6 +342,8 @@ function drawRow(
       const value = unitReach(clamp(values[i], 0, 1.3));
       const x = xAt(i) + unitW / 2;
       const length = value * (mirrored ? span / 2 : span);
+      const shade = unitShade(colorAt, i / count, values[i]);
+      if (shade) ctx.strokeStyle = shade;
       ctx.beginPath();
       if (mirrored) {
         ctx.moveTo(x, center - length);
@@ -304,6 +370,8 @@ function drawRow(
       const x = xAt(i) + unitW / 2;
       const length = value * (mirrored ? span / 2 : span);
       const radius = Math.max(1, unitW * (0.34 + energy * 0.55));
+      const shade = unitShade(colorAt, i / count, energy);
+      if (shade) ctx.fillStyle = shade;
       ctx.beginPath();
       if (mirrored) {
         ctx.arc(x, center - length, radius, 0, TAU);
@@ -330,6 +398,8 @@ function drawRow(
       const value = unitReach(clamp(values[i], 0, 1.3));
       const x = xAt(i);
       const lit = Math.round(clamp01(value) * cells);
+      const shade = unitShade(colorAt, i / count, values[i]);
+      if (shade) ctx.fillStyle = shade;
       for (let cell = 0; cell < cells; cell += 1) {
         ctx.globalAlpha = alpha * (cell < lit ? 1 : 0.12);
         ctx.fillRect(x, bottom - (cell + 1) * (cellH + cellGap), unitW, Math.max(1, cellH));
@@ -366,6 +436,11 @@ function drawRow(
     for (let i = 0; i < count; i += 1) {
       const value = unitReach(clamp(values[i], 0, 1.3));
       const x = xAt(i) + unitW / 2;
+      const shade = unitShade(colorAt, i / count, values[i]);
+      if (shade) {
+        ctx.strokeStyle = shade;
+        ctx.fillStyle = shade;
+      }
       // A small always-on base keeps the row legible in quiet passages, which
       // is the restrained look the reference asks for (PURE).
       const length = Math.max(hair, (0.16 + 0.84 * value) * (mirrored ? span / 2 : span));
@@ -389,6 +464,8 @@ function drawRow(
     // so the loudest hit is drawn instead of being flattened at the edge. The
     // selection bounds cover that protrusion.
     const value = unitReach(clamp(values[i], 0, 1.3));
+    const shade = unitShade(colorAt, i / count, values[i]);
+    if (shade) ctx.fillStyle = shade;
     const x = xAt(i);
     const length = value * (mirrored ? span / 2 : span);
     const radius = s.cornerRadius * unitW * 0.5;
@@ -425,6 +502,7 @@ function drawRing(
   time: number,
   speed: number,
   strands: number,
+  colorAt: UnitColorFn | null = null,
 ): void {
   const count = values.length;
   if (!count) return;
@@ -450,6 +528,23 @@ function drawRing(
       outer.push([unit.x + unit.nx * outAmount, unit.y + unit.ny * outAmount]);
       inner.push([unit.x - unit.nx * inAmount, unit.y - unit.ny * inAmount]);
     }
+    if (colorAt) {
+      // A per-unit colour on a continuous band: the band is the union of the
+      // quads between neighbouring units, so filling each quad with its own
+      // unit colour keeps the contour and the colour continuous at the seam.
+      for (let i = 0; i < count; i += 1) {
+        const j = (i + 1) % count;
+        ctx.fillStyle = colorAt(i / count, values[i]);
+        ctx.beginPath();
+        ctx.moveTo(outer[i][0], outer[i][1]);
+        ctx.lineTo(outer[j][0], outer[j][1]);
+        ctx.lineTo(inner[j][0], inner[j][1]);
+        ctx.lineTo(inner[i][0], inner[i][1]);
+        ctx.closePath();
+        ctx.fill();
+      }
+      return;
+    }
     // One contour: smooth outer loop, then the inner edge back to the start.
     ctx.beginPath();
     appendSmoothLoop(ctx, outer);
@@ -465,6 +560,8 @@ function drawRing(
     for (let i = 0; i < count; i += 1) {
       const unit = units[i];
       const value = unitReach(clamp(values[i], 0, 1.3));
+      const shade = unitShade(colorAt, i / count, values[i]);
+      if (shade) ctx.strokeStyle = shade;
       const outLength = value * unit.outLen;
       const inLength = value * unit.inLen;
       ctx.beginPath();
@@ -487,6 +584,8 @@ function drawRing(
     for (let i = 0; i < count; i += 1) {
       const unit = units[i];
       const value = unitReach(clamp(values[i], 0, 1.3));
+      const shade = unitShade(colorAt, i / count, values[i]);
+      if (shade) ctx.fillStyle = shade;
       const length = value * (direction === 'inward' ? unit.inLen : unit.outLen);
       const radius = Math.max(1, halfWidth * (0.55 + value * 0.7));
       const dx = direction === 'inward' ? -unit.nx : unit.nx;
@@ -505,6 +604,8 @@ function drawRing(
     for (let i = 0; i < count; i += 1) {
       const unit = units[i];
       const energy = clamp(values[i], 0, 1.3);
+      const shade = unitShade(colorAt, i / count, energy);
+      if (shade) ctx.fillStyle = shade;
       const length = unitReach(energy) * (direction === 'inward' ? unit.inLen : unit.outLen);
       const cells = clamp(Math.round(Math.max(3, length) / Math.max(4, halfWidth * 1.6)), 3, 14);
       const rotation = Math.atan2(unit.ny, unit.nx) + (direction === 'inward' ? Math.PI : 0);
@@ -525,6 +626,8 @@ function drawRing(
     for (let i = 0; i < count; i += 1) {
       const unit = units[i];
       const value = unitReach(clamp(values[i], 0, 1.3));
+      const shade = unitShade(colorAt, i / count, values[i]);
+      if (shade) ctx.fillStyle = shade;
       const rotation = Math.atan2(unit.ny, unit.nx);
       radialFrame(ctx, unit.x, unit.y, rotation, () => {
         if (direction === 'outward') {
@@ -559,6 +662,11 @@ function drawRing(
     for (let i = 0; i < count; i += 1) {
       const unit = units[i];
       const value = unitReach(clamp(values[i], 0, 1.3));
+      const shade = unitShade(colorAt, i / count, values[i]);
+      if (shade) {
+        ctx.strokeStyle = shade;
+        ctx.fillStyle = shade;
+      }
       const inward = direction === 'inward';
       const reach = inward ? unit.inLen : unit.outLen;
       const nx = inward ? -unit.nx : unit.nx;
@@ -653,8 +761,12 @@ function drawRing(
       }
       ctx.globalAlpha = alpha * (0.18 + 0.48 * Math.sin(Math.PI * (0.28 + t * 0.72)));
       ctx.lineWidth = Math.max(0.6, hair);
-      smoothClosedPath(ctx, points);
-      ctx.stroke();
+      if (colorAt) {
+        strokePathColored(ctx, points, colorAt, (u) => sampleAt(values, u), true);
+      } else {
+        smoothClosedPath(ctx, points);
+        ctx.stroke();
+      }
     }
     ctx.globalAlpha = alpha;
     return;
@@ -664,6 +776,8 @@ function drawRing(
   for (let i = 0; i < count; i += 1) {
     const unit = units[i];
     const value = unitReach(clamp(values[i], 0, 1.3));
+    const shade = unitShade(colorAt, i / count, values[i]);
+    if (shade) ctx.fillStyle = shade;
     const tipX = direction === 'inward' ? -unit.nx : unit.nx;
     const tipY = direction === 'inward' ? -unit.ny : unit.ny;
     const length = value * (direction === 'inward' ? unit.inLen : unit.outLen);
@@ -705,6 +819,7 @@ function drawRibbon(
   time: number,
   speed: number,
   strands: number,
+  colorAt: UnitColorFn | null = null,
 ): void {
   const count = Math.max(12, values.length);
   const center = rect.y + rect.h / 2;
@@ -731,6 +846,10 @@ function drawRibbon(
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   if (s.style === 'filled-wave') {
+    if (colorAt) {
+      const gradient = rowGradient(ctx, rect, colorAt, values);
+      if (gradient) ctx.fillStyle = gradient;
+    }
     smoothPath(ctx, top);
     const back = bottom.slice().reverse();
     for (const [x, y] of back) ctx.lineTo(x, y);
@@ -776,8 +895,11 @@ function drawRibbon(
       }
       ctx.lineWidth = Math.max(0.55, rect.h * 0.0021 * (0.55 + 0.75 * weight) * (0.6 + s.lineThickness * 1.4));
       ctx.globalAlpha = alpha * (0.12 + 0.4 * weight);
-      smoothPath(ctx, points);
-      ctx.stroke();
+      if (colorAt) strokePathColored(ctx, points, colorAt, (u) => sampleAt(values, u), false);
+      else {
+        smoothPath(ctx, points);
+        ctx.stroke();
+      }
     }
     ctx.globalAlpha = alpha;
     return;
@@ -799,6 +921,7 @@ function drawLiquid(
   time: number,
   speed: number,
   strands: number,
+  colorAt: UnitColorFn | null = null,
 ): void {
   const count = clamp(Math.round(values.length), 24, 160);
   const cx = rect.x + rect.w / 2;
@@ -856,8 +979,11 @@ function drawLiquid(
       }
       ctx.globalAlpha = alpha * (0.2 + 0.5 * weight);
       ctx.lineWidth = Math.max(0.6, Math.min(rect.w, rect.h) * 0.0022 * (0.7 + weight) * (0.6 + s.lineThickness * 1.4));
-      smoothClosedPath(ctx, contour);
-      ctx.stroke();
+      if (colorAt) strokePathColored(ctx, contour, colorAt, (u) => sampleAt(values, u), true);
+      else {
+        smoothClosedPath(ctx, contour);
+        ctx.stroke();
+      }
     }
     ctx.globalAlpha = alpha;
     return;
@@ -878,6 +1004,7 @@ function drawTunnel(
   paint: Paint,
   time: number,
   speed: number,
+  colorAt: UnitColorFn | null = null,
 ): void {
   const cx = rect.x + rect.w / 2;
   const cy = rect.y + rect.h / 2;
@@ -914,14 +1041,19 @@ function drawTunnel(
         const value = clamp(sampleAt(values, u), 0, 1.3);
         const r = radius * (1 + 0.16 * (value - 0.42));
         const size = Math.max(1, extent * 0.012 * (0.5 + value * 1.6) * (0.5 + depth));
+        const shade = unitShade(colorAt, u, value);
+        if (shade) ctx.fillStyle = shade;
         ctx.beginPath();
         ctx.arc(cx + Math.cos(angle) * r, cy + Math.sin(angle) * r, size, 0, TAU);
         ctx.fill();
       }
     } else if (s.style === 'line') {
       ctx.lineWidth = Math.max(1, extent * 0.012 * (0.5 + s.lineThickness * 2) * (0.6 + depth));
-      smoothClosedPath(ctx, points);
-      ctx.stroke();
+      if (colorAt) strokePathColored(ctx, points, colorAt, (u) => sampleAt(values, u), true);
+      else {
+        smoothClosedPath(ctx, points);
+        ctx.stroke();
+      }
     } else {
       ctx.beginPath();
       appendSmoothLoop(ctx, points);
@@ -1128,6 +1260,7 @@ function drawArc(
   time: number,
   speed: number,
   strands: number,
+  colorAt: UnitColorFn | null = null,
 ): void {
   // Sculptural density: wide overlapping ribbons instead of skinny comb ticks.
   const count = clamp(Math.round(values.length * 0.62), 20, 56);
@@ -1216,10 +1349,16 @@ function drawArc(
       const cx = (x0 + x1) * 0.5 - Math.cos(tilt) * bend * 0.45;
       const cy = (spineY + y1) * 0.5 - Math.sin(tilt) * bend * 0.35;
 
-      const color =
-        colorMode2(config) === 'solid' ? solidColor(config, time) : sampleRamp(stops, offset + u * 0.92 + (isBack ? 0.08 : 0));
-      const accent =
-        colorMode2(config) === 'solid' ? mixHex(color, '#ffffff', 0.35) : sampleRamp(stops, offset + u * 0.92 + 0.18);
+      const color = colorAt
+        ? colorAt(u, raw)
+        : colorMode2(config) === 'solid'
+          ? solidColor(config, time)
+          : sampleRamp(stops, offset + u * 0.92 + (isBack ? 0.08 : 0));
+      const accent = colorAt
+        ? mixHex(colorAt(u, raw), '#ffffff', 0.35)
+        : colorMode2(config) === 'solid'
+          ? mixHex(color, '#ffffff', 0.35)
+          : sampleRamp(stops, offset + u * 0.92 + 0.18);
 
       // Wide overlapping frosted glass sheets on the left, tapering to gossamer needles on the right.
       const widthScale = (1 - u * 0.76) * (0.7 + 0.65 * s.barWidth);
@@ -1276,6 +1415,7 @@ function drawPerspective(
   rect: PixelRect,
   config: VisualizerConfig,
   time: number,
+  colorAt: UnitColorFn | null = null,
 ): void {
   // Architectural prism count: substantial 3D columns with real bevel width, never a toothpick comb.
   const count = clamp(Math.round(values.length * 0.56), 18, 48);
@@ -1334,8 +1474,11 @@ function drawPerspective(
     const tx = bx + leanX;
     const ty = by - height;
 
-    const color =
-      colorMode2(config) === 'solid' ? solidColor(config, time) : sampleRamp(stops, offset + u * 0.95);
+    const color = colorAt
+      ? colorAt(u, raw)
+      : colorMode2(config) === 'solid'
+        ? solidColor(config, time)
+        : sampleRamp(stops, offset + u * 0.95);
     const depthAlpha = baseAlpha * (0.2 + 0.8 * pScale);
 
     // 1. Diffused glossy floor light pool + silky perspective reflection.
@@ -1445,6 +1588,12 @@ export function drawVisualizerV2(ctx: Ctx, frame: VisualizerFrame, config: Visua
   const short = Math.min(rect.w, rect.h);
   const baseAlpha = ctx.globalAlpha;
   const time = frame.time;
+  // V3 — one colour function per frame for the whole layer, or `null` when the
+  // layer has no colour rendering mode and the single paint is used as before.
+  const colorAt = unitColorizer(config, time);
+  // A colour rendering mode paints the halo in its own field too: a white shadow
+  // over a rainbow of hairlines would repaint the whole shape white (V3).
+  const haloColour = colorAt ? mixHex(colorAt(0.5, 0.55), '#FFFFFF', 0.2) : haloColorFor(config, frame.time);
 
   // Echoes are the trail, so the trail amount alone decides how many copies
   // there are; `layerCount` is the strand/layer depth of the shape itself.
@@ -1527,26 +1676,28 @@ export function drawVisualizerV2(ctx: Ctx, frame: VisualizerFrame, config: Visua
     targetCtx.fillStyle = paintLayer;
     targetCtx.strokeStyle = paintLayer;
     if (geometry === 'linear' || geometry === 'mirror') {
-      drawRow(targetCtx, values, settings, local, paintLayer, geometry === 'mirror');
+      drawRow(targetCtx, values, settings, local, paintLayer, geometry === 'mirror', colorAt);
     } else if (geometry === 'circular' || geometry === 'elliptical') {
-      drawRing(targetCtx, values, settings, local, paintLayer, frame.time, speed, strands);
+      drawRing(targetCtx, values, settings, local, paintLayer, frame.time, speed, strands, colorAt);
     } else if (geometry === 'ribbon') {
-      drawRibbon(targetCtx, values, settings, local, paintLayer, frame.time, speed, strands);
+      drawRibbon(targetCtx, values, settings, local, paintLayer, frame.time, speed, strands, colorAt);
     } else if (geometry === 'liquid') {
-      drawLiquid(targetCtx, values, settings, local, paintLayer, frame.time, speed, strands);
+      drawLiquid(targetCtx, values, settings, local, paintLayer, frame.time, speed, strands, colorAt);
     } else if (geometry === 'arc') {
-      drawArc(targetCtx, values, settings, local, config, frame.time, speed, strands);
+      drawArc(targetCtx, values, settings, local, config, frame.time, speed, strands, colorAt);
     } else if (geometry === 'perspective') {
-      drawPerspective(targetCtx, values, settings, local, config, frame.time);
+      drawPerspective(targetCtx, values, settings, local, config, frame.time, colorAt);
     } else {
-      drawTunnel(targetCtx, values, settings, local, paintLayer, frame.time, speed);
+      drawTunnel(targetCtx, values, settings, local, paintLayer, frame.time, speed, colorAt);
     }
     targetCtx.restore();
   };
 
   // V2.2 — Multi-pass additive bloom (1/2 + 1/4 offscreen blur composited with
   // 'lighter') with seamless fallback to single-pass shadowBlur in headless tests.
-  const glowAmount = clamp01(config.glow ?? 0);
+  // V3 — the colour system's own Glow Intensity multiplies the geometry's glow,
+  // so bloom can be tuned without touching the shape's settings.
+  const glowAmount = clamp01((config.glow ?? 0) * glowIntensityOf(config));
   if (glowAmount > 0.001) {
     const usedMultiPass = drawMultiPassBloom(
       ctx,
@@ -1556,13 +1707,13 @@ export function drawVisualizerV2(ctx: Ctx, frame: VisualizerFrame, config: Visua
         w: rect.w,
         h: rect.h,
         amount: glowAmount,
-        haloColor: haloColorFor(config, frame.time),
+        haloColor: haloColour,
       },
       (scratch) => drawClockOn(scratch, 0, 0, 1),
     );
     if (!usedMultiPass) {
       ctx.save();
-      ctx.shadowColor = haloColorFor(config, frame.time);
+      ctx.shadowColor = haloColour;
       ctx.shadowBlur = glowAmount * clamp(Math.min(rect.w, rect.h) * 0.06, 6, 42);
       ctx.globalAlpha = baseAlpha * 0.45;
       drawClockOn(ctx, 0, 0, 1);

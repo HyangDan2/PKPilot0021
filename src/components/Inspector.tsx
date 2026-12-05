@@ -13,6 +13,8 @@ import {
   type Layer,
   type BackgroundData,
   type BackgroundVideoData,
+  type VfxData,
+  type VfxKind,
 } from '../core/scene/types';
 import type { StudioState } from '../core/project/store';
 import {
@@ -58,6 +60,18 @@ import {
 import { AnimationPanel } from './AnimationPanel';
 import { ColorField, Slider } from './controls';
 import { Icons } from './Icons';
+import {
+  COLOR_DIRECTION_IDS,
+  COLOR_DIRECTION_LABELS,
+  COLOR_RENDER_BADGES,
+  COLOR_RENDER_IDS,
+  COLOR_RENDER_LABELS,
+  COLOR_RENDER_NOTES,
+  colorRenderSettings,
+  type ColorRenderDirection,
+} from '../core/visualizer/v3/colorRender';
+import { creativePresets } from '../core/visualizer/v2/types';
+import { VFX_KIND_IDS, VFX_KIND_LABELS, VFX_KIND_NOTES, makeVfxData, vfxSupports, type VfxControlId } from '../core/vfx/types';
 import { VisualizerPresetModal } from './modals/VisualizerPresetModal';
 
 interface Props {
@@ -168,6 +182,7 @@ function FullInspector({
   onOpenEffects?: () => void;
 }) {
   const [tab, setTab] = useState<InspectorTab>('style');
+  const [vfxMenu, setVfxMenu] = useState(false);
   const selected = state.project.layers.find((layer) => layer.id === state.selection[0]) ?? null;
   const timeline = controller.timeline();
   const comp = compOf(state.project.aspect);
@@ -212,8 +227,34 @@ function FullInspector({
             <button className="btn icon tiny" title="앨범 아트워크 레이어 추가" onClick={() => controller.addLayer('album-artwork')}>
               <Icons.image size={12} />
             </button>
+            <button
+              className="btn icon tiny"
+              title="VFX 레이어 추가 (Stardust / Lens Flare / Aurora Mist)"
+              data-testid="vfx-add-toggle"
+              onClick={() => setVfxMenu((open) => !open)}
+            >
+              <Icons.spark size={12} />
+            </button>
           </span>
         </div>
+        {vfxMenu && (
+          <div className="field-row" style={{ padding: '4px 12px 6px' }} data-testid="vfx-add-menu">
+            {VFX_KIND_IDS.map((kind) => (
+              <button
+                key={kind}
+                className="btn tiny"
+                title={VFX_KIND_NOTES[kind]}
+                data-testid={`vfx-add-${kind}`}
+                onClick={() => {
+                  controller.addVfxLayer(kind);
+                  setVfxMenu(false);
+                }}
+              >
+                {VFX_KIND_LABELS[kind]}
+              </button>
+            ))}
+          </div>
+        )}
         <div className="layer-list">
           {[...state.project.layers]
             .sort((a, b) => b.z - a.z)
@@ -352,6 +393,24 @@ function FullInspector({
                   <Icons.sparkle size={13} /> 전역 이펙트 설정 열기…
                 </button>
               )}
+              <div className="section-head" style={{ marginTop: 6 }}>
+                VFX Layer
+              </div>
+              <div className="field-row" data-testid="scene-vfx-add">
+                {VFX_KIND_IDS.map((kind) => (
+                  <button
+                    key={kind}
+                    className="btn tiny"
+                    title={VFX_KIND_NOTES[kind]}
+                    onClick={() => controller.addVfxLayer(kind)}
+                  >
+                    {VFX_KIND_LABELS[kind]}
+                  </button>
+                ))}
+              </div>
+              <div className="tiny-note">
+                VFX는 독립 레이어입니다 — 합성 순서는 z로 정해지고 기본값은 제목·가사 → 전경 VFX → 비주얼라이저 → 앰비언트 VFX → 고정 배경입니다.
+              </div>
               <div className="tiny-note">
                 위 Layers에서 레이어를 클릭하면 스타일·배치·모션을 바로 편집할 수 있습니다.
               </div>
@@ -369,6 +428,7 @@ function FullInspector({
             {selected.type === 'album-artwork' && <ArtworkProps layer={selected} controller={controller} patch={patchData} />}
             {selected.type === 'background-image' && <BackgroundProps layer={selected} controller={controller} patch={patchData} />}
             {selected.type === 'background-video' && <BackgroundVideoProps layer={selected} controller={controller} patch={patchData} />}
+            {selected.type === 'vfx' && <VfxProps layer={selected} controller={controller} patch={patchData} />}
           </>
         )}
 
@@ -562,6 +622,7 @@ function VisualizerProps({
     style === 'line' || style === 'filled-wave' || style === 'fine-bar' || style === 'spike' || style === 'thin-wave';
 
   const quickPresets = cuttingEdgePresets().slice(0, 6);
+  const colorRender = colorRenderSettings(data);
 
   return (
     <>
@@ -599,6 +660,23 @@ function VisualizerProps({
                       className={`btn tiny preset-btn${active ? ' active' : ''}`}
                       title={preset.note}
                       data-testid={`v2-preset-${preset.id}`}
+                      onClick={() => set({ ...preset.config, preset: data.preset === 'off' ? 'linear' : data.preset })}
+                    >
+                      {preset.name}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="preset-grid quick-preset-grid" data-testid="v2-preset-group-creative">
+                {creativePresets().map((preset) => {
+                  const active = Boolean(data.colorRender) && data.colorRender === preset.config.colorRender;
+                  return (
+                    <button
+                      key={preset.id}
+                      className={`btn tiny preset-btn${active ? ' active' : ''}`}
+                      title={preset.note}
+                      data-testid={`v3-preset-${preset.id}`}
                       onClick={() => set({ ...preset.config, preset: data.preset === 'off' ? 'linear' : data.preset })}
                     >
                       {preset.name}
@@ -782,6 +860,115 @@ function VisualizerProps({
             )}
           </Accordion>
 
+          <Accordion
+            title="Color Rendering (V3)"
+            badge={colorRender ? COLOR_RENDER_BADGES[colorRender.mode] : 'Off'}
+            defaultOpen={Boolean(data.colorRender)}
+          >
+            <label className="mini-field wide">
+              Color Rendering Mode
+              <select
+                value={data.colorRender ?? ''}
+                data-testid="visualizer-color-render"
+                onChange={(event) => {
+                  const value = event.target.value;
+                  if (!value) {
+                    set({ colorRender: undefined });
+                    return;
+                  }
+                  set({ colorRender: value as VisualizerConfig['colorRender'] });
+                }}
+              >
+                <option value="">Off · 팔레트 기본</option>
+                {COLOR_RENDER_IDS.map((id) => (
+                  <option key={id} value={id} title={COLOR_RENDER_NOTES[id]}>
+                    {COLOR_RENDER_LABELS[id]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {colorRender && (
+              <>
+                <div className="tiny-note">{COLOR_RENDER_NOTES[colorRender.mode]}</div>
+                <Slider
+                  label="Saturation"
+                  value={colorRender.saturation}
+                  min={0}
+                  max={1}
+                  step={0.02}
+                  testId="color-saturation"
+                  onChange={(value) => set({ colorSaturation: value })}
+                />
+                <Slider
+                  label="Color Spread"
+                  value={colorRender.spread}
+                  min={0}
+                  max={2}
+                  step={0.02}
+                  testId="color-spread"
+                  onChange={(value) => set({ colorSpread: value })}
+                />
+                {colorRender.mode !== 'energy-chromatic' && colorRender.mode !== 'chromatic-spectrum' && (
+                  <Slider
+                    label="Color Speed"
+                    value={colorRender.speed}
+                    min={0}
+                    max={2}
+                    step={0.02}
+                    testId="color-speed"
+                    onChange={(value) => set({ colorSpeed: value })}
+                  />
+                )}
+                {colorRender.mode === 'gradient-sweep' && (
+                  <label className="mini-field wide">
+                    Color Direction
+                    <select
+                      value={colorRender.direction}
+                      data-testid="color-direction"
+                      onChange={(event) => set({ colorDirection: event.target.value as ColorRenderDirection })}
+                    >
+                      {COLOR_DIRECTION_IDS.map((id) => (
+                        <option key={id} value={id}>
+                          {COLOR_DIRECTION_LABELS[id]}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                {colorRender.mode !== 'energy-chromatic' && (
+                  <Slider
+                    label="Audio Reactivity"
+                    value={colorRender.reactivity}
+                    min={0}
+                    max={1}
+                    step={0.02}
+                    testId="color-audio-reactivity"
+                    onChange={(value) => set({ colorAudioReactivity: value })}
+                  />
+                )}
+                <Slider
+                  label="Glow Intensity (Color)"
+                  value={colorRender.glowIntensity}
+                  min={0}
+                  max={2}
+                  step={0.02}
+                  testId="color-glow-intensity"
+                  onChange={(value) => set({ glowIntensity: value })}
+                />
+                {ae && (
+                  <ColorField
+                    label="Core Color"
+                    value={data.coreColor ?? '#ffffff'}
+                    onChange={(value) => set({ coreColor: value })}
+                  />
+                )}
+                <div className="tiny-note">
+                  색상 소스는 위 Color Mode·Stop과 독립입니다. 사용자 지정 색은 Stop/팔레트를 그대로 쓰고, Glow Intensity만 따로 조절합니다.
+                </div>
+              </>
+            )}
+          </Accordion>
+
           <Accordion title="조형 · 반사 · 피크 세부">
             <div className="field-grid">
               {(!ae || aeRing) && (
@@ -950,6 +1137,122 @@ function VisualizerProps({
           onClose={() => setPresetModalOpen(false)}
         />
       )}
+    </>
+  );
+}
+
+function VfxProps({
+  layer,
+  controller,
+  patch,
+}: {
+  layer: Extract<Layer, { type: 'vfx' }>;
+  controller: StudioController;
+  patch: Patch;
+}) {
+  const data = layer.data as VfxData;
+  const kind = data.kind;
+  const supports = (control: VfxControlId) => vfxSupports(kind, control);
+  const set = (next: Partial<VfxData>) => patch(layer, next as Record<string, unknown>);
+  const setLayer = (next: Partial<Layer>) => controller.updateLayer(layer.id, next);
+  return (
+    <>
+      <div className="section">
+        <div className="section-head">
+          VFX
+          <span className="pill" style={{ marginLeft: 'auto' }}>
+            {VFX_KIND_LABELS[kind]}
+          </span>
+        </div>
+        <div className="section-body">
+          <label className="mini-field wide">
+            Effect
+            <select
+              value={kind}
+              data-testid="vfx-kind"
+              onChange={(event) => patch(layer, makeVfxData(event.target.value as VfxKind, data) as unknown as Record<string, unknown>)}
+            >
+              {VFX_KIND_IDS.map((id) => (
+                <option key={id} value={id} title={VFX_KIND_NOTES[id]}>
+                  {VFX_KIND_LABELS[id]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="tiny-note">{VFX_KIND_NOTES[kind]}</div>
+          {supports('intensity') && (
+            <Slider label="Intensity" value={data.intensity} min={0} max={2} step={0.02} testId="vfx-intensity" onChange={(value) => set({ intensity: value })} />
+          )}
+          {supports('density') && (
+            <Slider label="Density" value={data.density} min={0} max={1} step={0.02} testId="vfx-density" onChange={(value) => set({ density: value })} />
+          )}
+          {supports('speed') && (
+            <Slider label="Speed" value={data.speed} min={0} max={3} step={0.02} testId="vfx-speed" onChange={(value) => set({ speed: value })} />
+          )}
+          {supports('scale') && (
+            <Slider label="Scale" value={data.scale} min={0.2} max={3} step={0.02} testId="vfx-scale" onChange={(value) => set({ scale: value })} />
+          )}
+          {supports('direction') && (
+            <Slider
+              label="Direction (°)"
+              value={data.direction}
+              min={0}
+              max={360}
+              step={1}
+              format={(value) => Math.round(value)}
+              testId="vfx-direction"
+              onChange={(value) => set({ direction: value })}
+            />
+          )}
+          {supports('color') && <ColorField label="Color" value={data.color} onChange={(value) => set({ color: value })} />}
+          {supports('color2') && <ColorField label="Accent Color" value={data.color2} onChange={(value) => set({ color2: value })} />}
+          {supports('opacity') && (
+            <Slider
+              label="Opacity"
+              value={layer.transform.opacity}
+              min={0}
+              max={1}
+              step={0.02}
+              testId="vfx-opacity"
+              onChange={(value) => setLayer({ transform: { ...layer.transform, opacity: value } })}
+            />
+          )}
+          {supports('blend') && (
+            <label className="mini-field wide">
+              Blend Mode
+              <select value={layer.blend} data-testid="vfx-blend" onChange={(event) => setLayer({ blend: event.target.value as Layer['blend'] })}>
+                {BLEND_MODES.map((mode) => (
+                  <option key={mode} value={mode}>
+                    {mode}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {supports('audioReactive') && (
+            <label className="switch">
+              <span>Audio Reactive</span>
+              <input
+                type="checkbox"
+                checked={data.audioReactive}
+                data-testid="vfx-audio-reactive"
+                onChange={(event) => set({ audioReactive: event.target.checked })}
+              />
+            </label>
+          )}
+          {supports('sensitivity') && data.audioReactive && (
+            <Slider
+              label="Sensitivity"
+              value={data.sensitivity}
+              min={0}
+              max={2}
+              step={0.02}
+              testId="vfx-sensitivity"
+              onChange={(value) => set({ sensitivity: value })}
+            />
+          )}
+        </div>
+      </div>
     </>
   );
 }

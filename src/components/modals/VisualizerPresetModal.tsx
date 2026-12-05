@@ -5,6 +5,7 @@ import { drawVisualizerV2 } from '../../core/visualizer/v2/draw';
 import {
   PALETTES,
   classicPresets,
+  creativePresets,
   cuttingEdgePresets,
   premiumPresets,
   type VisualizerV2Preset,
@@ -77,12 +78,13 @@ function PresetCanvasThumb({ preset }: { preset: VisualizerV2Preset }) {
   return <canvas ref={ref} width={320} height={180} className="viz-card-canvas" />;
 }
 
-type Category = 'all' | 'cutting-edge' | 'premium' | 'classic';
+type Category = 'all' | 'creative' | 'cutting-edge' | 'premium' | 'classic';
 
 export function VisualizerPresetModal({ current, onApply, onClose }: Props) {
   const [category, setCategory] = useState<Category>('all');
   const groups = useMemo(
     () => [
+      { id: 'creative' as const, label: 'V3 Color Rendering · Reference', items: creativePresets() },
       { id: 'cutting-edge' as const, label: 'AE Audio Spectrum · 투명 오버레이', items: cuttingEdgePresets() },
       { id: 'premium' as const, label: 'Premium Reference', items: premiumPresets() },
       { id: 'classic' as const, label: 'Classic', items: classicPresets() },
@@ -107,6 +109,7 @@ export function VisualizerPresetModal({ current, onApply, onClose }: Props) {
       testId="visualizer-preset-modal"
       tabs={[
         { id: 'all', label: '전체', badge: groups.reduce((s, g) => s + g.items.length, 0) },
+        { id: 'creative', label: 'V3 Color', badge: creativePresets().length },
         { id: 'cutting-edge', label: 'AE Spectrum', badge: cuttingEdgePresets().length },
         { id: 'premium', label: 'Premium', badge: premiumPresets().length },
         { id: 'classic', label: 'Classic', badge: classicPresets().length },
