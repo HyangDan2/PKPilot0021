@@ -101,8 +101,8 @@ export async function main(outDir: string, port = 4191): Promise<{ checks: Check
   const consoleErrors: string[] = [];
   const report = { handles: [] as Array<Record<string, unknown>>, screenshots: [] as string[], mobile: {} as Record<string, unknown> };
 
-  async function openStudio(viewport: { width: number; height: number }, layers: unknown[]) {
-    const context = await browser.newContext({ viewport, deviceScaleFactor: 1 });
+  async function openStudio(viewport: { width: number; height: number }, layers: unknown[], touch = false) {
+    const context = await browser.newContext({ viewport, deviceScaleFactor: 1, hasTouch: touch, isMobile: touch });
     const page = await context.newPage();
     page.on('console', (message) => {
       if (message.type() === 'error') consoleErrors.push(message.text());
@@ -384,10 +384,11 @@ export async function main(outDir: string, port = 4191): Promise<{ checks: Check
     await context.close();
 
     // ── mobile 390×844 ──────────────────────────────────────────────────────
-    const mobile = await openStudio({ width: 390, height: 844 }, [
-      background,
-      visualizer({ ...(preset('ae-wave').config as object) }, { x: 0.06, y: 0.32, w: 0.88, h: 0.3 }),
-    ]);
+    const mobile = await openStudio(
+      { width: 390, height: 844 },
+      [background, visualizer({ ...(preset('ae-wave').config as object) }, { x: 0.06, y: 0.32, w: 0.88, h: 0.3 })],
+      true,
+    );
     await mobile.page.waitForTimeout(500);
     const scroll = await mobile.page.evaluate(() => ({
       doc: document.documentElement.scrollHeight,
@@ -413,6 +414,58 @@ export async function main(outDir: string, port = 4191): Promise<{ checks: Check
     });
     report.mobile = mobileState;
     check('the phone shows the AE WAVE style sheet', mobileState.shader === 'ae-wave', JSON.stringify(mobileState));
+
+    // QA-10 — a finger on the handle resizes too (the touch grab radius is much
+    // wider than the mouse one, so this exercises a different code path).
+    const mobileLayer = (await mobile.page.evaluate(() => {
+      const viz = window.__ljoma.project.layers.find((item: { type: string }) => item.type === 'visualizer');
+      return viz ? JSON.parse(JSON.stringify(viz)) : null;
+    })) as Layer | null;
+    if (mobileLayer) {
+      await mobile.page.evaluate(() => {
+        const viz = window.__ljoma.project.layers.find((item: { type: string }) => item.type === 'visualizer');
+        if (viz) window.__ljoma.selectLayer(viz.id);
+      });
+      await mobile.page.waitForTimeout(300);
+      const mobileCanvas = await mobile.page.evaluate(() => {
+        const canvas = document.querySelector('[data-testid="preview-overlay"]') as HTMLCanvasElement;
+        const r = canvas.getBoundingClientRect();
+        return { x: r.x, y: r.y, w: r.width, h: r.height };
+      });
+      const beforeTouch = layerContentBox(mobileLayer, comp);
+      const handle = contentHandlePoints(mobileLayer, comp, mobileLayer.transform).e;
+      const startX = mobileCanvas.x + (handle.x / comp.width) * mobileCanvas.w;
+      const startY = mobileCanvas.y + (handle.y / comp.height) * mobileCanvas.h;
+      const cdp = await mobile.context.newCDPSession(mobile.page);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: startX, y: startY }] });
+      for (let step = 1; step <= 6; step += 1) {
+        await cdp.send('Input.dispatchTouchEvent', {
+          type: 'touchMove',
+          touchPoints: [{ x: startX + step * 6, y: startY }],
+        });
+        await mobile.page.waitForTimeout(40);
+      }
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await mobile.page.waitForTimeout(200);
+      const afterTouchLayer = (await mobile.page.evaluate(() => {
+        const viz = window.__ljoma.project.layers.find((item: { type: string }) => item.type === 'visualizer');
+        return viz ? JSON.parse(JSON.stringify(viz.transform)) : null;
+      })) as Layer['transform'] | null;
+      const afterTouch = afterTouchLayer ? layerContentBox({ ...mobileLayer, transform: afterTouchLayer } as Layer, comp) : beforeTouch;
+      // The wave is a row, not a circle: the dragged axis grows and the other
+      // follows the same transform without collapsing.
+      check(
+        'a finger drags a handle and resizes the graphic',
+        afterTouch.w > beforeTouch.w + 5 && afterTouch.h >= beforeTouch.h - 1,
+        `${Math.round(beforeTouch.w)}×${Math.round(beforeTouch.h)} → ${Math.round(afterTouch.w)}×${Math.round(afterTouch.h)}`,
+      );
+      // Put the layer back so the preview frame below is the sheet's own state.
+      await mobile.page.evaluate((transform) => {
+        const viz = window.__ljoma.project.layers.find((item: { type: string }) => item.type === 'visualizer');
+        if (viz) window.__ljoma.updateLayer(viz.id, { transform });
+      }, mobileLayer.transform);
+      report.mobile = { ...(report.mobile as object), touch: { before: beforeTouch.w, after: afterTouch.w } };
+    }
 
     const waveFrame = path.join(shots, 'mobile-frame-390x844.png');
     const dataUrl = await mobile.page.evaluate((at) => {
