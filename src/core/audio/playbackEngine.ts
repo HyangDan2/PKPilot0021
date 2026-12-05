@@ -12,7 +12,41 @@ export interface EngineClip {
   gain: GainSpec;
 }
 
-export type EngineState = 'idle' | 'playing' | 'paused';
+/**
+ * The transport has one state at any moment (FIX-05).
+ *
+ *   idle    nothing loaded, or a project with no audio
+ *   loading a play request is being prepared (context resume, buffers)
+ *   ready   loaded, stopped at a position
+ *   playing the clock is running
+ *   paused  stopped by the person, keeps the position
+ *   ended   the last sample of the timeline was played to its end
+ *   error   playback could not start/continue; `error` says why
+ *
+ * The previous engine only knew playing/not-playing, so a suspended
+ * AudioContext, a missing buffer and the end of the timeline were all reported
+ * as "paused" — the Play button silently did nothing and the stage went black
+ * at the end. Every transition below is explicit and observable.
+ */
+export type EngineState = 'idle' | 'loading' | 'ready' | 'playing' | 'paused' | 'ended' | 'error';
+
+/** Why a play request failed, in the words the transport shows. */
+export type EngineErrorCode = 'empty' | 'unsupported' | 'suspended' | 'schedule';
+
+export const ENGINE_ERROR_TEXT: Record<EngineErrorCode, string> = {
+  empty: '재생할 음원이 없습니다. Media에서 음원을 추가하세요.',
+  unsupported: '이 브라우저에서는 오디오 재생을 사용할 수 없습니다.',
+  suspended: '브라우저가 소리를 잠갔습니다. 화면을 한 번 누른 뒤 다시 시도하세요.',
+  schedule: '오디오 출력을 준비하지 못했습니다. 다시 시도하세요.',
+};
+
+export interface EngineStatus {
+  state: EngineState;
+  /** Human-readable reason when `state` is `error`. */
+  error: string | null;
+  /** Seconds of the timeline; 0 when the project has no audio. */
+  duration: number;
+}
 
 /**
  * Web Audio playback of the project timeline.
@@ -40,8 +74,13 @@ export class PlaybackEngine {
   private freqBytes = new Uint8Array(0);
   private timeBytes = new Uint8Array(0);
   private factory: () => AudioContext;
+  /** Guards async resumes: a pause/unload during `resume()` wins. */
+  private token = 0;
+  private stateValue: EngineState = 'idle';
+  private errorValue: string | null = null;
+
   onEnded: (() => void) | null = null;
-  onState: ((state: EngineState) => void) | null = null;
+  onState: ((status: EngineStatus) => void) | null = null;
 
   constructor(factory?: () => AudioContext) {
     this.factory =
@@ -57,16 +96,41 @@ export class PlaybackEngine {
   }
 
   get state(): EngineState {
-    if (!this.playing) return this.anchorTimeline > 0 ? 'paused' : 'idle';
-    return 'playing';
+    return this.stateValue;
+  }
+
+  get error(): string | null {
+    return this.errorValue;
   }
 
   get isPlaying(): boolean {
-    return this.playing;
+    return this.stateValue === 'playing';
   }
 
   get duration(): number {
     return this.total;
+  }
+
+  status(): EngineStatus {
+    return { state: this.stateValue, error: this.errorValue, duration: this.total };
+  }
+
+  private setState(state: EngineState, error: string | null = null): void {
+    if (state === this.stateValue && error === this.errorValue) return;
+    this.stateValue = state;
+    this.errorValue = error;
+    this.onState?.(this.status());
+  }
+
+  private fail(code: EngineErrorCode): false {
+    this.playing = false;
+    this.stopNodes();
+    if (this.endTimer) {
+      clearTimeout(this.endTimer);
+      this.endTimer = null;
+    }
+    this.setState('error', ENGINE_ERROR_TEXT[code]);
+    return false;
   }
 
   /** Creates the context on first use; must be reached from a user gesture. */
@@ -95,43 +159,75 @@ export class PlaybackEngine {
     this.timeBytes = new Uint8Array(this.analyser.fftSize);
   }
 
+  /**
+   * Installs a new timeline. The caller decides what happens to the transport
+   * (a playlist edit pauses and resumes); this only guarantees that no node
+   * from the previous timeline survives and that the state reflects the clips.
+   */
   load(clips: EngineClip[], total: number): void {
+    this.token += 1;
     this.stopNodes();
+    if (this.endTimer) {
+      clearTimeout(this.endTimer);
+      this.endTimer = null;
+    }
+    this.playing = false;
     this.clips = clips.filter((clip) => clip.end > clip.start + 0.001 && clip.buffer.duration > 0);
     this.total = Math.max(0, total);
     if (this.anchorTimeline > this.total) this.anchorTimeline = this.total;
+    this.setState(this.total > 0 ? (this.anchorTimeline > 0 ? 'paused' : 'ready') : 'idle');
   }
 
+  /**
+   * Starts (or resumes) playback. Returns false when the transport could not
+   * start, and leaves `state`/`error` describing why — the Play button is never
+   * silently dead (FIX-10).
+   */
   async play(from?: number): Promise<boolean> {
+    if (this.total <= 0 || !this.clips.length) return this.fail('empty');
+    this.token += 1;
+    const token = this.token;
+    this.setState('loading');
+
     const ctx = this.ensure();
-    if (!ctx) return false;
-    if (ctx.state === 'suspended') {
-      try {
-        await ctx.resume();
-      } catch {
-        return false;
-      }
+    if (!ctx) return this.fail('unsupported');
+    try {
+      // iOS also reports 'interrupted' (a call, Siri) which resume() clears.
+      if (ctx.state !== 'running') await ctx.resume();
+    } catch {
+      return this.fail('suspended');
     }
-    const start = Math.max(0, Math.min(this.total, from ?? this.anchorTimeline));
-    if (this.total <= 0) return false;
-    if (start >= this.total - 0.01) this.anchorTimeline = 0;
+    if (token !== this.token) return false;
+    if (ctx.state !== 'running') return this.fail('suspended');
+
+    let start = Math.max(0, Math.min(this.total, from ?? this.anchorTimeline));
+    // At the very end, Play means "from the top" on every player people know.
+    if (start >= this.total - 0.02) start = 0;
+
     this.stopNodes();
     this.playing = true;
-    this.scheduleFrom(this.anchorTimeline === this.total ? 0 : start);
-    this.onState?.('playing');
+    try {
+      this.scheduleFrom(start);
+    } catch {
+      this.playing = false;
+      return this.fail('schedule');
+    }
+    this.setState('playing');
     this.armEndTimer();
     return true;
   }
 
   pause(): void {
-    if (this.playing) this.anchorTimeline = this.time();
+    this.token += 1;
+    if (this.stateValue === 'playing') this.anchorTimeline = this.time();
     this.playing = false;
     this.stopNodes();
     if (this.endTimer) {
       clearTimeout(this.endTimer);
       this.endTimer = null;
     }
-    this.onState?.('paused');
+    if (this.stateValue === 'idle' || this.stateValue === 'error') return;
+    this.setState(this.anchorTimeline > 0 ? 'paused' : 'ready');
   }
 
   toggle(): Promise<boolean> {
@@ -143,20 +239,24 @@ export class PlaybackEngine {
   }
 
   seek(time: number): void {
-    const target = Math.max(0, Math.min(this.total, time));
+    const target = Math.max(0, Math.min(this.total, Number.isFinite(time) ? time : 0));
     if (this.playing) {
       this.stopNodes();
       this.anchorTimeline = target;
       this.scheduleFrom(target);
       this.armEndTimer();
-    } else {
-      this.anchorTimeline = target;
+      return;
+    }
+    this.anchorTimeline = target;
+    if (this.stateValue === 'ended' || this.stateValue === 'error') {
+      this.setState(this.total > 0 ? 'ready' : 'idle');
     }
   }
 
   stop(): void {
     this.pause();
     this.anchorTimeline = 0;
+    if (this.total > 0) this.setState('ready');
   }
 
   time(): number {
@@ -255,16 +355,20 @@ export class PlaybackEngine {
   private armEndTimer(): void {
     if (this.endTimer) clearTimeout(this.endTimer);
     const remaining = Math.max(0, this.total - this.anchorTimeline);
+    const token = this.token;
     this.endTimer = setTimeout(() => {
+      this.endTimer = null;
+      if (token !== this.token) return;
       this.anchorTimeline = this.total;
       this.playing = false;
       this.stopNodes();
-      this.onState?.('idle');
+      this.setState('ended');
       this.onEnded?.();
     }, remaining * 1000 + 120);
   }
 
   dispose(): void {
+    this.token += 1;
     this.pause();
     this.stopNodes();
     try {
@@ -277,5 +381,7 @@ export class PlaybackEngine {
     this.ctx = null;
     this.master = null;
     this.analyser = null;
+    this.stateValue = 'idle';
+    this.errorValue = null;
   }
 }

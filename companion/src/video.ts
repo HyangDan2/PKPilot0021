@@ -26,6 +26,8 @@
 
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { companionPublicDir } from './config';
 import { Canvas } from 'skia-canvas';
 import { sourceFrameIndex } from '../../src/core/render/videoTiming';
 import { runProcess } from './ffmpeg';
@@ -96,6 +98,12 @@ export function materializeBackgroundVideo(source: string | null | undefined, op
     writeFileSync(target, bytes);
     return target;
   }
+  // FIX-06 — a bundled sample clip is stored as the app-relative URL
+  // (`/PKPilot0021/samples/videos/aurora-motion.mp4`); the companion ships with
+  // the same file inside public/samples/videos, so it opens that copy instead of
+  // failing "not found in the media folder".
+  const bundled = bundledSampleVideo(source);
+  if (bundled) return bundled;
   const name = source.split(/[\\/]/).pop() ?? '';
   if (!name || name === '.' || name === '..') throw new VideoSourceError('the background video file name is not usable', 'video-path');
   const direct = `${options.mediaDirectory}/${name}`;
@@ -106,6 +114,14 @@ export function materializeBackgroundVideo(source: string | null | undefined, op
     if (source.startsWith(`${options.mediaDirectory}/`) && !relative.includes('..')) return source;
   }
   throw new VideoSourceError(`the background video "${name}" was not found in the media folder`, 'video-missing');
+}
+
+/** The bundled clip a sample URL names, when this install carries it. */
+export function bundledSampleVideo(source: string): string | null {
+  const match = /(?:^|\/)samples\/videos\/([A-Za-z0-9._-]+\.(?:mp4|webm|mov|m4v|ogv))$/i.exec(source);
+  if (!match) return null;
+  const file = join(companionPublicDir(join('samples', 'videos')), match[1]);
+  return existsSync(file) ? file : null;
 }
 
 // ── probing ────────────────────────────────────────────────────────────────

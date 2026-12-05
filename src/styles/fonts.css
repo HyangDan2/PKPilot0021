@@ -1,0 +1,51 @@
+/*
+ * UI typeface (FIX-09).
+ *
+ * Pretendard ships inside the app (`public/fonts/`), not from a CDN: the Studio
+ * must look the same offline and on the GitHub Pages sub-path, and the render
+ * companion registers the matching OTF files (`public/fonts/*.otf`) so a title
+ * or lyric line is the same face in the preview and in the exported MP4.
+ *
+ * Licence: SIL Open Font License 1.1 — see public/fonts/Pretendard-LICENSE.txt
+ * and THIRD_PARTY_NOTICES.md.
+ */
+
+@font-face {
+  font-family: 'Pretendard Variable';
+  src: url('../../public/fonts/PretendardVariable.woff2') format('woff2-variations');
+  font-weight: 45 920;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Pretendard';
+  src: url('../../public/fonts/Pretendard-Regular.otf') format('opentype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Pretendard';
+  src: url('../../public/fonts/Pretendard-Medium.otf') format('opentype');
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Pretendard';
+  src: url('../../public/fonts/Pretendard-SemiBold.otf') format('opentype');
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Pretendard';
+  src: url('../../public/fonts/Pretendard-Bold.otf') format('opentype');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}

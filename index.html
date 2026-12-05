@@ -24,6 +24,14 @@
     <meta property="og:locale" content="ko_KR" />
     <meta name="twitter:card" content="summary" />
     <link rel="icon" type="image/svg+xml" href="/PKPilot0021/favicon.svg" />
+    <!-- FIX-09 — the UI face is bundled, not pulled from a CDN. -->
+    <link
+      rel="preload"
+      href="/PKPilot0021/fonts/PretendardVariable.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin="anonymous"
+    />
     <!-- WO-02: apply the saved theme before the first paint, so a reload never
          flashes the other theme. The Studio keeps it in localStorage. -->
     <script>

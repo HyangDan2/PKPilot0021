@@ -1,7 +1,8 @@
 import { buildTimeline, clipAt, type Timeline, type TimelineClip } from '../core/audio/timeline';
 import { clipSpan, clampClipNumbers, type TrackClip } from '../core/audio/types';
 import { computePeaks, normalizationFactors } from '../core/audio/peaks';
-import { PlaybackEngine, type EngineClip } from '../core/audio/playbackEngine';
+import { PlaybackEngine, ENGINE_ERROR_TEXT, type EngineClip, type EngineStatus } from '../core/audio/playbackEngine';
+import { PREVIEW_END_MODE, afterPlaybackEnd } from '../core/audio/playbackPolicy';
 import { Autosaver, autosaveStorage, loadProject } from '../core/project/autosave';
 import { ProjectStore, type StudioState } from '../core/project/store';
 import { createProject, parseProject, serializeProject, type ProjectState } from '../core/project/types';
@@ -15,6 +16,7 @@ import {
   sampleUrl,
   type SampleAudio,
   type SampleBackground,
+  type SampleVideo,
 } from '../core/samples';
 import type { AspectId, EffectGroupId, EffectsConfig, FrameRate, Layer, LayerAnimation, TransformKey, VisualizerConfig } from '../core/scene/types';
 import { evaluateTransform, moveKeyframe, removeKeyframe, updateKeyframe, upsertKeyframe } from '../core/scene/animation';
@@ -88,6 +90,9 @@ export class StudioController {
   private messages: StudioMessage[] = [];
   private messageSeq = 0;
   private messageListeners = new Set<() => void>();
+  private playbackListeners = new Set<() => void>();
+  /** Guards a late rebuild: only the newest one may restart playback. */
+  private rebuildSeq = 0;
   private busy = 0;
   private busyListeners = new Set<() => void>();
   private audioListeners = new Set<() => void>();
@@ -104,13 +109,20 @@ export class StudioController {
     };
     this.store.onCommit = (next) => this.autosaver.schedule(next);
     this.engine = new PlaybackEngine();
+    // FIX-05 — the preview transport returns to 00:00 and stops. The scene is
+    // evaluated at 0 again, so the background and every open-ended layer stay
+    // visible instead of showing an empty stage (the old "blackout").
     this.engine.onEnded = () => {
+      const outcome = afterPlaybackEnd(PREVIEW_END_MODE, this.engine.duration);
+      this.engine.seek(outcome.playhead);
       this.store.setPlaying(false);
-      this.store.setPlayhead(this.engine.duration);
+      this.store.setPlayhead(outcome.playhead);
       this.audioChanged();
+      this.playbackChanged();
     };
-    this.engine.onState = (state) => {
-      this.store.setPlaying(state === 'playing');
+    this.engine.onState = (status) => {
+      this.store.setPlaying(status.state === 'playing');
+      this.playbackChanged();
     };
     if (project.tracks.length) {
       // A restored project knows its clips but not its audio files.
@@ -133,6 +145,20 @@ export class StudioController {
     return this.messages;
   }
 
+  /** FIX-10 — the transport renders the engine's loading/error state. */
+  onPlayback(listener: () => void): () => void {
+    this.playbackListeners.add(listener);
+    return () => this.playbackListeners.delete(listener);
+  }
+
+  getPlayback(): EngineStatus {
+    return this.engine.status();
+  }
+
+  private playbackChanged(): void {
+    this.playbackListeners.forEach((listener) => listener());
+  }
+
   onBusy(listener: () => void): () => void {
     this.busyListeners.add(listener);
     return () => this.busyListeners.delete(listener);
@@ -153,6 +179,10 @@ export class StudioController {
   }
 
   message(tone: StudioMessage['tone'], text: string): void {
+    // FIX-04 — the same sentence, raised again, must not stack up: the toast
+    // queue refreshes it in place. Say nothing when it is already the newest.
+    const latest = this.messages[0];
+    if (latest && latest.tone === tone && latest.text === text) return;
     this.messageSeq += 1;
     this.messages = [{ id: this.messageSeq, tone, text }, ...this.messages].slice(0, 4);
     this.messageListeners.forEach((listener) => listener());
@@ -321,7 +351,11 @@ export class StudioController {
         report.failed.push({ name: file.name, error: 'decode' });
         continue;
       }
+      // FIX-10 — two files can carry the same metadata id (a duplicated export,
+      // the same sample added twice). The project keys tracks by id, so a
+      // collision used to merge two rows into one; keep every import distinct.
       const clip = this.clipFromMedia(file, loaded, existing.get(loaded.meta.id));
+      clip.id = this.uniqueClipId(clip.id);
       const lrcText = lyrics.get(baseName(file.name).toLowerCase()) ?? null;
       const entry: MediaEntry = {
         file,
@@ -352,6 +386,15 @@ export class StudioController {
     }
     if (!added.length && audioFiles.length) this.message('error', '가져온 음원이 없습니다. 지원 형식을 확인하세요.');
     return report;
+  }
+
+  private uniqueClipId(base: string): string {
+    if (!this.media.has(base) && !this.store.project.tracks.some((track) => track.id === base)) return base;
+    let index = 2;
+    while (this.media.has(`${base}-${index}`) || this.store.project.tracks.some((track) => track.id === `${base}-${index}`)) {
+      index += 1;
+    }
+    return `${base}-${index}`;
   }
 
   private clipFromMedia(file: File, loaded: LoadedMedia, previous?: TrackClip): TrackClip {
@@ -514,6 +557,84 @@ export class StudioController {
       );
       return { ...project, layers };
     });
+    return true;
+  }
+
+  /**
+   * FIX-06 — applies one of the bundled motion backgrounds.
+   *
+   * The layer is the project's single background-video layer: fixed to the
+   * canvas (locked, z 1), filling it with `cover` and centred, looping, muted.
+   * The file keeps its relative `samples/videos/…` URL, so the project JSON
+   * stays small and the clip is only downloaded when it is chosen (the picker
+   * shows a poster still instead). Re-opening a project re-registers it.
+   */
+  async applySampleVideo(sample: SampleVideo, options: { quiet?: boolean } = {}): Promise<boolean> {
+    const url = sampleUrl(sample.file);
+    const video = ensureVideo(url);
+    if (!video) {
+      this.message('error', `${sample.name} 배경 영상을 열 수 없습니다.`);
+      return false;
+    }
+    const existing = this.store.project.layers.find((layer) => layer.type === 'background-video');
+    this.store.commit((project) => {
+      if (existing) {
+        return {
+          ...project,
+          layers: project.layers.map((layer) =>
+            layer.id === existing.id && layer.type === 'background-video'
+              ? {
+                  ...layer,
+                  visible: true,
+                  locked: true,
+                  name: `배경 영상 · ${sample.name}`,
+                  data: {
+                    ...layer.data,
+                    videoUrl: url,
+                    fileName: `${sample.name}.mp4`,
+                    fit: 'cover' as const,
+                    offsetX: 0,
+                    offsetY: 0,
+                    zoom: 1,
+                    dim: 0,
+                    blur: 0,
+                    brightness: 1,
+                    loop: true,
+                    muted: true,
+                    playbackRate: 1,
+                    trimStart: 0,
+                    trimEnd: 0,
+                    syncOffset: 0,
+                  },
+                }
+              : layer,
+          ),
+        };
+      }
+      const layer = createBackgroundVideoLayer(compOf(project.aspect));
+      return {
+        ...project,
+        layers: [
+          {
+            ...layer,
+            id: `layer-video-${Date.now().toString(36)}`,
+            name: `배경 영상 · ${sample.name}`,
+            visible: true,
+            locked: true,
+            data: {
+              ...layer.data,
+              videoUrl: url,
+              fileName: `${sample.name}.mp4`,
+              fit: 'cover',
+              loop: true,
+              muted: true,
+            },
+          },
+          ...project.layers.filter((item) => item.type !== 'background-video'),
+        ],
+      };
+    });
+    if (!options.quiet) this.message('info', `${sample.name} 배경 영상을 적용했습니다. (고정 · 채우기 · 반복 · 음소거)`);
     return true;
   }
 
@@ -1002,10 +1123,21 @@ export class StudioController {
     const wasPlaying = this.engine.isPlaying;
     const time = wasPlaying ? this.engine.time() : this.store.getSnapshot().playhead;
     if (wasPlaying) this.engine.pause();
+    this.rebuildSeq += 1;
+    const seq = this.rebuildSeq;
     this.engine.load(clips, timeline.total);
     this.syncQueue(time);
-    if (wasPlaying && options.keepTime !== false) void this.engine.play(Math.min(time, timeline.total));
-    else this.engine.seek(Math.min(time, timeline.total));
+    const target = Math.min(time, timeline.total);
+    if (wasPlaying && options.keepTime !== false) {
+      // FIX-10 — an import finishing while the transport runs used to restart
+      // twice (once per decode); only the newest rebuild may resume, and a
+      // refused resume is reported instead of leaving a silent Play button.
+      void this.engine.play(target).then((ok) => {
+        if (!ok && seq === this.rebuildSeq) this.message('warn', this.engine.error ?? ENGINE_ERROR_TEXT.schedule);
+      });
+    } else {
+      this.engine.seek(target);
+    }
     this.recomputeNormalization();
     this.audioChanged();
   }
@@ -1023,11 +1155,16 @@ export class StudioController {
       return;
     }
     if (this.engine.duration <= 0) {
-      this.message('warn', '먼저 음원을 가져오세요.');
+      this.message('warn', ENGINE_ERROR_TEXT.empty);
       return;
     }
-    const ok = await this.engine.play(this.store.getSnapshot().playhead);
-    if (!ok) this.message('warn', '재생을 시작할 수 없습니다. 화면을 한 번 클릭한 뒤 다시 시도하세요.');
+    const playhead = this.store.getSnapshot().playhead;
+    const ok = await this.engine.play(playhead);
+    if (!ok) {
+      // FIX-10 — never a dead button: say why, and leave the transport with a
+      // retry affordance (Transport renders engine.error with 다시 시도).
+      this.message('error', this.engine.error ?? '재생을 시작할 수 없습니다.');
+    }
   }
 
   pause(): void {
@@ -1115,11 +1252,16 @@ export class StudioController {
    * between clips) it falls back to the sample-accurate FFT of the same moment,
    * which is also what the offline renderer will use. Never random.
    */
-  frameAt(time: number): VisualizerFrame {
+  frameAt(requested: number): VisualizerFrame {
     const config = this.visualizerConfig();
     const timeline = this.timeline();
+    // FIX-05 — the last instant of the timeline is a frame, not a gap: clip
+    // lookup is half-open, so evaluating exactly at `total` found no audible
+    // clip and the visualizer fell to silence (part of the end-of-play
+    // blackout). Keep the analysis one microsecond inside the last frame.
+    const time = timeline.total > 0 ? Math.min(requested, Math.max(0, timeline.total - 1e-3)) : requested;
     const progress = timeline.total > 0 ? time / timeline.total : 0;
-    if (!config) return silentFrame(progress, time);
+    if (!config) return silentFrame(progress, requested);
 
     const offline = this.offlineFrameAt(time, config, progress);
 
@@ -1271,11 +1413,17 @@ export class StudioController {
   }
 
   undo(): void {
-    if (this.store.undo()) this.rebuildAudio({ keepTime: true });
+    if (!this.store.undo()) return;
+    // FIX-08 — an undone background swap must show its picture/clip again: the
+    // restored layer refers to media the loader may not have seen yet.
+    this.registerLayerMedia(this.store.project.layers);
+    this.rebuildAudio({ keepTime: true });
   }
 
   redo(): void {
-    if (this.store.redo()) this.rebuildAudio({ keepTime: true });
+    if (!this.store.redo()) return;
+    this.registerLayerMedia(this.store.project.layers);
+    this.rebuildAudio({ keepTime: true });
   }
 
   flushAutosave(): void {

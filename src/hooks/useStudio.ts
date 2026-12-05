@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { StudioController, StudioMessage } from '../app/controller';
 import type { StudioState } from '../core/project/store';
+import type { EngineStatus } from '../core/audio/playbackEngine';
 
 export function useStudio(controller: StudioController): StudioState {
   return useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot);
@@ -43,6 +44,17 @@ export function useEngineTime(controller: StudioController, fps = 20): number {
     return () => cancelAnimationFrame(raf);
   }, [controller, fps]);
   return time;
+}
+
+/** FIX-10 — the transport's view of the engine (loading / playing / error). */
+export function usePlayback(controller: StudioController): EngineStatus {
+  const [status, setStatus] = useState(() => controller.getPlayback());
+  useEffect(() => {
+    const off = controller.onPlayback(() => setStatus(controller.getPlayback()));
+    setStatus(controller.getPlayback());
+    return off;
+  }, [controller]);
+  return status;
 }
 
 export function usePersistentNumber(key: string, initial: number): [number, (value: number) => void] {

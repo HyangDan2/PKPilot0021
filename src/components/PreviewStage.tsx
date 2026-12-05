@@ -44,16 +44,26 @@ interface DragState {
   current: LayerTransform;
   /** A drag only starts moving the layer once the pointer has really moved. */
   moved: boolean;
+  /** The one pointer that owns this gesture (a second finger is ignored). */
+  pointerId: number;
+  /** Screen position of pointer-down, for the CSS-pixel drag threshold. */
+  startClient: { x: number; y: number };
+  captured: boolean;
 }
 
 /** Rotation grip distance above the graphic, in screen px. */
 const ROTATE_GRIP_PX = 34;
-const TOUCH_GRIP_PX = 48;
 /** How close a pointer must be to a handle, in screen px. */
 const GRAB_PX = 12;
 const TOUCH_GRAB_PX = 26;
-/** Screen px a pointer must travel before a press becomes a move. */
-const DRAG_SLOP_PX = 3;
+/**
+ * FIX-07 — a press only becomes a drag once the finger has travelled this many
+ * CSS pixels. The old slop was 3 px (measured in composition pixels, so even
+ * less on a small phone), and the layer was already grabbed on pointer-down:
+ * the tap that was meant to select nudged the graphic, and a shaky thumb moved
+ * it by a visible amount.
+ */
+const DRAG_THRESHOLD_CSS_PX = 10;
 
 const isTouchLike = (pointerType?: string) => pointerType === 'touch' || pointerType === 'pen';
 
@@ -159,16 +169,42 @@ export function PreviewStage({ controller, state, mode = 'desktop' }: Props) {
 
   /** Handle grab radius in composition px for this pointer. */
   const grabRadius = (pointerType?: string) => (isTouchLike(pointerType) ? TOUCH_GRAB_PX : GRAB_PX) / scale;
-  const gripOffset = (pointerType?: string) => (isTouchLike(pointerType) ? TOUCH_GRIP_PX : ROTATE_GRIP_PX) / scale;
+  /**
+   * FIX-07 — the rotation grip is always reachable: its distance above the
+   * graphic shrinks when the graphic sits near the top of the canvas, so a
+   * layer that is high up still has a grip inside the stage instead of a
+   * handle drawn (and hit-tested) off the canvas.
+   */
+  const gripOffset = (layer: Layer, transform: LayerTransform) => {
+    const top = contentHandlePoints(layer, comp, transform).n;
+    const margin = 6 / scale;
+    return Math.max(10 / scale, Math.min(ROTATE_GRIP_PX / scale, top.y - margin));
+  };
 
   const onPointerDown = (event: React.PointerEvent<HTMLCanvasElement>) => {
     if (event.button !== 0) return;
+    if (isTouchLike(event.pointerType) && event.isPrimary === false) return;
+    // One gesture at a time: a second finger must never take the layer away
+    // from a drag that is really in progress. A gesture that never reported
+    // its pointer-up (a palm the browser dropped, a cut-short touch sequence)
+    // is stale and must not block the canvas for the rest of the session.
+    if (dragRef.current) {
+      if (dragRef.current.captured) return;
+      dragRef.current = null;
+    }
+
     const point = toComp(event);
     const tolerance = grabRadius(event.pointerType);
+    const wasSelected = selectedLayer ? state.selection[0] === selectedLayer.id : false;
 
-    if (selectedLayer && !selectedLayer.locked && selectedTransform) {
-      // WO-07 — the handles sit on the graphic, not on the layer box, so what
-      // you grab is what you see. Touch gets a much wider grab radius.
+    // Handles first, and resize before rotate, so the edge handle under a
+    // thumb is never mistaken for the rotation grip above it.
+    if (selectedLayer && !selectedLayer.locked && selectedTransform && wasSelected) {
+      const handle = contentHandleAt(selectedLayer, comp, point, tolerance, selectedTransform);
+      if (handle) {
+        startDrag(event, { kind: 'resize', handle }, selectedLayer, point, 0, selectedTransform);
+        return;
+      }
       if (
         contentRotationHandleAt(
           selectedLayer,
@@ -176,7 +212,7 @@ export function PreviewStage({ controller, state, mode = 'desktop' }: Props) {
           point,
           tolerance + 4 / scale,
           selectedTransform,
-          gripOffset(event.pointerType),
+          gripOffset(selectedLayer, selectedTransform),
         )
       ) {
         startDrag(
@@ -189,21 +225,20 @@ export function PreviewStage({ controller, state, mode = 'desktop' }: Props) {
         );
         return;
       }
-      const handle = contentHandleAt(selectedLayer, comp, point, tolerance, selectedTransform);
-      if (handle) {
-        startDrag(event, { kind: 'resize', handle }, selectedLayer, point, 0, selectedTransform);
-        return;
-      }
     }
+
     const hit = layerAt(state.project.layers, comp, point);
-    if (hit) {
-      controller.selectLayer(hit.id);
-      if (!hit.locked) {
-        startDrag(event, { kind: 'move' }, hit, point, 0, evaluateTransform(hit, controller.currentTime()));
-      }
-    } else {
+    if (!hit) {
       controller.selectLayer(null);
+      return;
     }
+
+    // FIX-07 — the touch that selects a layer selects it and nothing else.
+    // Moving starts with the next gesture, once the layer is selected.
+    controller.selectLayer(hit.id);
+    if (!wasSelected) return;
+    if (hit.locked) return;
+    startDrag(event, { kind: 'move' }, hit, point, 0, evaluateTransform(hit, controller.currentTime()));
   };
 
   const startDrag = (
@@ -223,11 +258,10 @@ export function PreviewStage({ controller, state, mode = 'desktop' }: Props) {
       startAngle,
       current: origin,
       moved: false,
+      pointerId: event.pointerId,
+      startClient: { x: event.clientX, y: event.clientY },
+      captured: false,
     };
-    const target = event.target as HTMLCanvasElement;
-    target.setPointerCapture(event.pointerId);
-    // A finger that lands on the canvas must move the layer, not the page.
-    event.preventDefault();
   };
 
   const onPointerMove = (event: React.PointerEvent<HTMLCanvasElement>) => {
@@ -242,7 +276,7 @@ export function PreviewStage({ controller, state, mode = 'desktop' }: Props) {
             point,
             grabRadius(event.pointerType) + 4 / scale,
             selectedTransform,
-            gripOffset(event.pointerType),
+            gripOffset(selectedLayer, selectedTransform),
           )
         ) {
           setCursor('grab');
@@ -257,14 +291,25 @@ export function PreviewStage({ controller, state, mode = 'desktop' }: Props) {
       }
       return;
     }
+    if (drag.pointerId !== event.pointerId) return;
+
+    if (!drag.moved) {
+      // Below the threshold this is still a tap: no capture, no transform.
+      const travelled = Math.hypot(event.clientX - drag.startClient.x, event.clientY - drag.startClient.y);
+      if (travelled < DRAG_THRESHOLD_CSS_PX) return;
+      drag.moved = true;
+      if (drag.mode.kind === 'none') return;
+      try {
+        (event.currentTarget as HTMLCanvasElement).setPointerCapture(event.pointerId);
+        drag.captured = true;
+      } catch {
+        /* the pointer may already be gone */
+      }
+      event.preventDefault();
+    }
+
     const dx = point.x - drag.start.x;
     const dy = point.y - drag.start.y;
-    if (!drag.moved) {
-      // Ignore the first pixel or two so a tap (or a shaky finger) selects and
-      // does not nudge the layer.
-      if (Math.hypot(dx, dy) < DRAG_SLOP_PX / scale) return;
-      drag.moved = true;
-    }
     let next: LayerTransform;
     if (drag.mode.kind === 'move') {
       next = moveTransform(drag.origin, dx, dy, comp);
@@ -286,11 +331,38 @@ export function PreviewStage({ controller, state, mode = 'desktop' }: Props) {
     controller.setLayerTransform(drag.layerId, next, false);
   };
 
-  const endDrag = () => {
+  /** Ends a gesture with exactly one history entry — or none at all. */
+  const endDrag = (event?: React.PointerEvent<HTMLCanvasElement>, cancelled = false) => {
     const drag = dragRef.current;
-    dragRef.current = null;
     if (!drag) return;
-    if (drag.mode.kind !== 'none' && sameTransform(drag.origin, drag.current)) return;
+    // A confirmed drag (pointer captured) only ends with its own pointer; an
+    // unconfirmed one is dropped by any up/cancel so stale state cannot keep
+    // swallowing the next touch.
+    if (event && drag.captured && drag.pointerId !== event.pointerId) return;
+    dragRef.current = null;
+    if (event && drag.pointerId !== event.pointerId && drag.moved) {
+      // Let the committed transform stand: the pointer that owned the gesture
+      // never reported, so its live preview is the final value.
+      controller.commitLayerTransform(drag.layerId, drag.origin, drag.current);
+      return;
+    }
+    if (drag.captured && event) {
+      try {
+        (event.currentTarget as HTMLCanvasElement).releasePointerCapture(event.pointerId);
+      } catch {
+        /* already released */
+      }
+    }
+    if (cancelled) {
+      // A cancelled gesture is not an edit: put the pre-drag transform back
+      // without writing history (FIX-08 — cancelled drags are never recorded).
+      if (drag.moved && drag.mode.kind !== 'none') {
+        controller.setLayerTransform(drag.layerId, drag.origin, false);
+      }
+      return;
+    }
+    if (drag.mode.kind === 'none' || !drag.moved) return;
+    if (sameTransform(drag.origin, drag.current)) return;
     controller.commitLayerTransform(drag.layerId, drag.origin, drag.current);
   };
 
@@ -305,6 +377,41 @@ export function PreviewStage({ controller, state, mode = 'desktop' }: Props) {
 
   useEffect(() => {
     (window as unknown as { __ljomaToggleFullscreen?: () => void }).__ljomaToggleFullscreen = () => void toggleFullscreen();
+  });
+
+  // QA surface: the handles this component actually hit-tests, in screen
+  // coordinates, so an end-to-end run can put a real mouse/finger on them
+  // instead of guessing where a ring was drawn. Read-only.
+  useEffect(() => {
+    const surface = window as unknown as {
+      __ljomaStage?: {
+        handles: () => { handles: Record<string, { x: number; y: number }>; rotate: { x: number; y: number }; box: { x: number; y: number; w: number; h: number } } | null;
+      };
+    };
+    surface.__ljomaStage = {
+      handles: () => {
+        const layer = state.project.layers.find((item) => item.id === state.selection[0]);
+        const canvas = overlayRef.current;
+        if (!layer || !canvas) return null;
+        const rect = canvas.getBoundingClientRect();
+        const transform = evaluateTransform(layer, controller.currentTime());
+        const points = contentHandlePoints(layer, comp, transform);
+        const toScreen = (point: { x: number; y: number }) => ({
+          x: rect.left + (point.x / comp.width) * rect.width,
+          y: rect.top + (point.y / comp.height) * rect.height,
+        });
+        const gtop = points.n;
+        const gc = Math.max(10 / scale, Math.min(ROTATE_GRIP_PX / scale, gtop.y - 6 / scale));
+        const grip = contentRotationHandlePoint(layer, comp, transform, gc);
+        const handles: Record<string, { x: number; y: number }> = {};
+        for (const [id, point] of Object.entries(points)) handles[id] = toScreen(point);
+        return {
+          handles,
+          rotate: toScreen(grip),
+          box: { x: rect.left, y: rect.top, w: rect.width, h: rect.height },
+        };
+      },
+    };
   });
 
   return (
@@ -358,7 +465,31 @@ export function PreviewStage({ controller, state, mode = 'desktop' }: Props) {
             </button>
           ))}
         </div>
-        <span className="hide-mobile" style={{ fontSize: 10, color: 'var(--muted)', letterSpacing: '0.08em' }}>FPS</span>
+        <span className="hide-mobile" style={{ fontSize: 10, color: 'var(--muted)', letterSpacing: '0.02em' }}>FPS</span>
+        {/* FIX-08 — undo/redo sit on the preview toolbar on every layout, with
+            their availability shown by the same store state the shortcuts use. */}
+        <div className="seg preview-history" role="group" aria-label="실행 취소 / 다시 실행">
+          <button
+            className="btn icon"
+            onClick={() => controller.undo()}
+            disabled={!state.canUndo}
+            title="실행 취소 (Ctrl/⌘+Z)"
+            aria-label="실행 취소"
+            data-testid="preview-undo"
+          >
+            <Icons.undo size={mode === 'mobile' ? 17 : 14} />
+          </button>
+          <button
+            className="btn icon"
+            onClick={() => controller.redo()}
+            disabled={!state.canRedo}
+            title="다시 실행 (Ctrl/⌘+Shift+Z · Ctrl+Y)"
+            aria-label="다시 실행"
+            data-testid="preview-redo"
+          >
+            <Icons.redo size={mode === 'mobile' ? 17 : 14} />
+          </button>
+        </div>
         <div className="topbar-spacer" style={{ flex: 1 }} />
         <button
           className="btn icon"
@@ -417,9 +548,9 @@ export function PreviewStage({ controller, state, mode = 'desktop' }: Props) {
             style={{ cursor, touchAction: 'none' }}
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}
-            onPointerUp={endDrag}
-            onPointerCancel={endDrag}
-            onLostPointerCapture={endDrag}
+            onPointerUp={(event) => endDrag(event)}
+            onPointerCancel={(event) => endDrag(event, true)}
+            onLostPointerCapture={(event) => endDrag(event, true)}
             onContextMenu={(event) => event.preventDefault()}
             data-testid="preview-overlay"
           />
@@ -571,9 +702,12 @@ function drawOverlay(
       ctx.fill();
       ctx.stroke();
     }
-    // Rotation grip: a stem from the top edge of the graphic to a round handle.
+    // Rotation grip: a stem from the top edge of the graphic to a round handle,
+    // pulled inwards when the graphic is close to the top of the canvas so the
+    // handle is always inside the stage (FIX-07).
     const top = handles.n;
-    const grip = contentRotationHandlePoint(layer, comp, transform, ROTATE_GRIP_PX / scale);
+    const gripDistance = Math.max(10 / scale, Math.min(ROTATE_GRIP_PX / scale, top.y - 6 / scale));
+    const grip = contentRotationHandlePoint(layer, comp, transform, gripDistance);
     ctx.beginPath();
     ctx.moveTo(top.x, top.y);
     ctx.lineTo(grip.x, grip.y);

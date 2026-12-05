@@ -4,7 +4,8 @@
  */
 
 import { homedir } from 'node:os';
-import { delimiter, isAbsolute, join, resolve } from 'node:path';
+import { dirname, delimiter, isAbsolute, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 export interface CompanionConfig {
   host: string;
@@ -22,6 +23,23 @@ export interface CompanionConfig {
   /** Font files registered before the first frame. */
   fontDirs: string[];
   maxConcurrentJobs: number;
+}
+
+/**
+ * A folder inside the app's `public/`.
+ *
+ * The companion is bundled to `companion/dist/companion.mjs`, so two levels up
+ * from the module is the repository root both in a checkout and in the packaged
+ * release; `LJOMA_APP_ROOT` overrides it for an unusual layout.
+ */
+export function companionPublicDir(child = ''): string {
+  const override = process.env.LJOMA_APP_ROOT;
+  if (override) return join(resolve(override), 'public', child);
+  try {
+    return join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'public', child);
+  } catch {
+    return join(process.cwd(), 'public', child);
+  }
 }
 
 function envList(name: string, fallback: string[]): string[] {
@@ -84,7 +102,11 @@ export function defaultConfig(overrides: Partial<CompanionConfig> = {}): Compani
       process.cwd(),
     ]),
     tempDir: defaultTempDir(),
+    // FIX-09 — the app's own Pretendard files come first, so a title or lyric
+    // renders in the same face the Studio shows (the preview loads the WOFF2,
+    // Skia needs the OTF, both live in public/fonts of this repository).
     fontDirs: envList('LJOMA_FONT_DIRS', [
+      companionPublicDir('fonts'),
       join(home, 'Library/Fonts'),
       '/Library/Fonts',
       '/System/Library/Fonts',
