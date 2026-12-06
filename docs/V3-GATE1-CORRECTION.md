@@ -22,7 +22,7 @@ VQA 산출물, 회귀 테스트, 커밋/푸시, 잔여 결함)을 순서대로 �
 | FIX-05 Stardust Motion | 교정 완료 · 이동량 0.00001→0.06 box/s(Speed 1), Speed 비례·0 정지·경계 페이드 |
 | FIX-06 Reactivity 계약 | 교정 완료 · Reactivity 0에서 네 모드 모두 음악이 색을 바꾸지 않음 |
 | FIX-07 성능 | 무조건 PASS 제거 · 실측 환경에서 3-VFX 스택은 30fps 미달(FAIL/제한)으로 정직 보고 · 교정 전후 비교 시 오히려 개선(Aurora Mist 32.9→27.1ms, 3-VFX 42.4→35.0ms) |
-| 회귀 | Vitest 477/477(교정 79 + 기존 367 + Gate 2 31) · V3 비활성 프로젝트 5종 픽셀 해시 동일 · Preview/Export PSNR 35.6 dB |
+| 회귀 | Vitest 477/477(교정 79 + 기존 367 + Gate 2 31) · V3 비활성 프로젝트 5종 픽셀 해시 동일 · Preview/Export PSNR 37.2 dB(그래픽) |
 
 ---
 
@@ -273,8 +273,10 @@ Before(`3fb11fb` worktree)와 After를 **같은 스크립트**로 렌더했다. 
 
 - `tests/unit/v3-gate1-correction.test.ts` — FIX-01~06 계약 79건.
 - 기존 스위트 367건 + Gate 2 스위트 31건 그대로 통과(V2.4.1 FIX-01~10, Playback/Toast/Undo/Redo/Fixed Background 등). 전체 477/477.
-- 실화면: 재생/시크, 콘솔 에러 0, 모바일 시트(스타일·씬), VFX 메뉴 추가, 힙 8초 재생.
-- Preview/Export 동일성: PSNR 전체 29.21 dB, 타이틀 제외 그래픽 35.62 dB → MATCH.
+- 실화면(`browser` 모드, 최종 빌드): 프로젝트·음원 임포트, V3 컬러 섹션 열림, VFX 메뉴 추가,
+  모바일 시트, 콘솔 에러 0, 힙 8초 재생 통과. 재생 fps는 Gate 1 씬(4-VFX)에서 데스크톱
+  18.3fps·모바일 20.0fps로 **FAIL**(아래 §7.2·§11의 CPU 래스터 한계와 동일 원인).
+- Preview/Export 동일성(최종 빌드): PSNR 전체 29.68 dB, 타이틀 제외 그래픽 37.17 dB → MATCH.
 
 ---
 
