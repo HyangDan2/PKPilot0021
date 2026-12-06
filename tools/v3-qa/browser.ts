@@ -193,7 +193,7 @@ export async function browserMain(outDir: string, port = 4193): Promise<void> {
     }, TIME);
     await page.waitForTimeout(500);
     await page.screenshot({ path: path.join(shots, 'desktop-1440x900.png') });
-    check('desktop: screenshot captured', true);
+    check('desktop: screenshot captured', (await page.screenshot({ path: path.join(shots, 'desktop-check.png') })).length > 1000);
 
     // The canvas itself, at the Studio's own size.
     const canvas = await page.$('[data-testid="preview-canvas"]');
@@ -243,7 +243,8 @@ export async function browserMain(outDir: string, port = 4193): Promise<void> {
         await dust.click();
         await page.waitForTimeout(300);
       }
-      check('desktop: VFX layer added from the Scene menu', true);
+      const added = await page.evaluate(() => (window.__ljoma.project.layers as Array<{ type: string }>).filter((layer) => layer.type === 'vfx').length);
+      check('desktop: VFX layer added from the Scene menu', added > 3, `${added} VFX layers`);
       await page.screenshot({ path: path.join(shots, 'desktop-inspector-vfx.png') });
     } else {
       check('desktop: VFX add control present', false);
@@ -267,7 +268,10 @@ export async function browserMain(outDir: string, port = 4193): Promise<void> {
       controller.pause();
       return (frames / (performance.now() - started)) * 1000;
     });
-    check('desktop: playback frame rate', fps > 10, `${fps.toFixed(1)} fps`);
+    // FIX-07: the project renders at 30 fps, so 30 is the bar — not "anything
+    // above 10 is fine". This scene also holds four VFX layers (three from the
+    // project plus the one added above), which is the heaviest case in the app.
+    check('desktop: playback frame rate', fps >= 30, `${fps.toFixed(1)} fps (bar 30)`);
     // The same measurement with the VFX layers hidden, so the report separates
     // the visualizer's own cost from the three effect layers.
     const fpsNoVfx = await page.evaluate(async () => {
@@ -291,7 +295,8 @@ export async function browserMain(outDir: string, port = 4193): Promise<void> {
       for (const layer of vfx) controller.updateLayer(layer.id, { visible: true });
       return (frames / (performance.now() - started)) * 1000;
     });
-    check('desktop: playback frame rate without VFX', true, `${fpsNoVfx.toFixed(1)} fps`);
+    // Never an unconditional PASS: the number decides.
+    check('desktop: playback frame rate without VFX', fpsNoVfx > 30, `${fpsNoVfx.toFixed(1)} fps (V2.4.1 baseline has no VFX layer)`);
 
     const memory = await page.evaluate(async () => {
       const heap = () => (performance as unknown as { memory?: { usedJSHeapSize: number } }).memory?.usedJSHeapSize ?? 0;
@@ -303,7 +308,11 @@ export async function browserMain(outDir: string, port = 4193): Promise<void> {
       const after = heap();
       return { before, after };
     });
-    check('desktop: heap after 8 s playback', true, `${(memory.before / 1048576).toFixed(1)} → ${(memory.after / 1048576).toFixed(1)} MB`);
+    check(
+      'desktop: heap after 8 s playback',
+      memory.after - memory.before < 32 * 1048576,
+      `${(memory.before / 1048576).toFixed(1)} → ${(memory.after / 1048576).toFixed(1)} MB (limit +32 MB)`,
+    );
     writeFileSync(
       path.join(frames, 'desktop-metrics.json'),
       JSON.stringify(
@@ -386,7 +395,7 @@ export async function browserMain(outDir: string, port = 4193): Promise<void> {
       return (frames / (performance.now() - started)) * 1000;
     });
     const heapMobile = await page.evaluate(() => (performance as unknown as { memory?: { usedJSHeapSize: number } }).memory?.usedJSHeapSize ?? 0);
-    check('mobile: playback frame rate', true, `${fpsMobile.toFixed(1)} fps`);
+    check('mobile: playback frame rate', fpsMobile > 24, `${fpsMobile.toFixed(1)} fps (limit 24)`);
     writeFileSync(
       path.join(frames, 'mobile-metrics.json'),
       JSON.stringify({ viewport: '390x844', fps: Number(fpsMobile.toFixed(2)), heapUsed: heapMobile }, null, 2),

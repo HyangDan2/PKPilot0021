@@ -30,7 +30,7 @@
 
 import type { VisualizerConfig, VisualizerShaderId } from '../../scene/types';
 import type { VisualizerFrame } from '../frame';
-import { coreColorFor, coreColorMode, glowColorAt, hexToRgba, isHexColor, rampColorAt } from './color';
+import { coreColorMode, glowColorAt, hexToRgba, isHexColor, rampColorAt } from './color';
 import { unitColorizer } from '../v3/colorRender';
 import { MOTION_PROFILES, motionProfile } from './motion';
 import { MAX_UNIT_REACH, unitReach } from './reach';
@@ -390,9 +390,29 @@ export function aeColorAt(config: VisualizerConfig, u: number, time: number): st
  * position and amplitude; without one it keeps the ramp it always used, so an
  * AE overlay that predates V3 draws the same picture.
  */
-export function aeUnitColorAt(config: VisualizerConfig, u: number, amp: number, time: number): string {
-  const colorAt = unitColorizer(config, time);
+export function aeUnitColorAt(config: VisualizerConfig, u: number, amp: number, time: number, circular = false): string {
+  const colorAt = unitColorizer(config, time, circular);
   return colorAt ? colorAt(u, amp) : glowColorAt(config, u, time);
+}
+
+/**
+ * Colour of the AE overlay's centre line (FIX-04).
+ *
+ * One order for every AE preset, stated once:
+ *   1. a Core Colour the user picked (`coreColor`) — `#FFFFFF` here *is* White
+ *      Hot Core, so the classic look is always one click away;
+ *   2. an active V3 colour mode — the core keeps the mode's colour, which is
+ *      what makes all six AE presets show the mode and what keeps colour on
+ *      screen when Glow is 0;
+ *   3. `white` core mode — the pre-V3 default, a crisp white centre;
+ *   4. otherwise the palette ramp the core always followed.
+ */
+export function aeCoreColorAt(config: VisualizerConfig, u: number, amp: number, time: number, circular = false): string {
+  if (isHexColor(config.coreColor)) return config.coreColor;
+  const colorAt = unitColorizer(config, time, circular);
+  if (colorAt) return colorAt(u, amp);
+  if (coreColorMode(config) === 'white') return '#FFFFFF';
+  return rampColorAt(config, u, time);
 }
 
 // ── drawing ───────────────────────────────────────────────────────────────
@@ -414,12 +434,19 @@ function strokeUnits(
   time: number,
   glowAmount: number,
   scale: number,
+  circular: boolean,
 ): void {
   const glow = clamp01(glowAmount);
+  const colorAt = unitColorizer(config, time, circular);
   const width = layout.width;
-  const buckets = 12;
-  const groups: AeUnit[][] = Array.from({ length: buckets }, () => []);
-  for (const unit of layout.units) groups[Math.min(buckets - 1, Math.floor(unit.u * buckets))].push(unit);
+  // FIX-04 — the aura is blurred, so it can share a colour between a handful of
+  // units; the crisp centre line is what the eye reads, so with a V3 colour mode
+  // it is painted unit by unit (identical colours are batched into one path, so
+  // a static field still costs a few strokes). Without a mode the twelve-bucket
+  // ramp of V2.4.1 is kept exactly as it was.
+  const auraBuckets = colorAt ? 24 : 12;
+  const auraGroups: AeUnit[][] = Array.from({ length: auraBuckets }, () => []);
+  for (const unit of layout.units) auraGroups[Math.min(auraBuckets - 1, Math.floor(unit.u * auraBuckets))].push(unit);
 
   const path = (units: AeUnit[]) => {
     ctx.beginPath();
@@ -441,10 +468,12 @@ function strokeUnits(
     ctx.globalCompositeOperation = 'screen';
     ctx.lineWidth = width * (2.5 + glow * 1.1);
     ctx.shadowBlur = Math.max(3, 22 * scale * glow);
-    for (let b = 0; b < buckets; b += 1) {
-      const units = groups[b];
+    for (let b = 0; b < auraBuckets; b += 1) {
+      const units = auraGroups[b];
       if (!units.length) continue;
-      const colour = aeUnitColorAt(config, (b + 0.5) / buckets, meanAmp(units), time);
+      const colour = colorAt
+        ? colorAt((b + 0.5) / auraBuckets, meanAmp(units))
+        : aeUnitColorAt(config, (b + 0.5) / auraBuckets, meanAmp(units), time, circular);
       ctx.strokeStyle = hexToRgba(colour, 0.4 * glow);
       ctx.shadowColor = hexToRgba(colour, 0.85 * glow);
       path(units);
@@ -456,10 +485,12 @@ function strokeUnits(
     ctx.save();
     ctx.lineWidth = width * 1.46;
     ctx.shadowBlur = Math.max(2, 8 * scale * glow);
-    for (let b = 0; b < buckets; b += 1) {
-      const units = groups[b];
+    for (let b = 0; b < auraBuckets; b += 1) {
+      const units = auraGroups[b];
       if (!units.length) continue;
-      const colour = aeUnitColorAt(config, (b + 0.5) / buckets, meanAmp(units), time);
+      const colour = colorAt
+        ? colorAt((b + 0.5) / auraBuckets, meanAmp(units))
+        : aeUnitColorAt(config, (b + 0.5) / auraBuckets, meanAmp(units), time, circular);
       ctx.strokeStyle = hexToRgba(colour, 0.62 * Math.min(1, glow + 0.25));
       ctx.shadowColor = hexToRgba(colour, 0.8 * glow);
       path(units);
@@ -471,18 +502,27 @@ function strokeUnits(
   // Pass 3 — the centre line, always on top of its own glow and never blurred.
   ctx.lineWidth = width;
   ctx.shadowBlur = 0;
-  if (coreColorMode(config) === 'white' && !isHexColor(config.coreColor)) {
+  ctx.globalCompositeOperation = 'source-over';
+  if (!colorAt && coreColorMode(config) === 'white' && !isHexColor(config.coreColor)) {
+    // The one place a flat white centre is still drawn: no V3 mode, no picked
+    // core colour. Everything else goes through the per-unit field below.
     ctx.strokeStyle = 'rgba(255,255,255,0.97)';
     path(layout.units);
     ctx.stroke();
   } else {
-    for (let b = 0; b < buckets; b += 1) {
-      const units = groups[b];
-      if (!units.length) continue;
-      const colorAt = unitColorizer(config, time);
+    // Per-unit colour, batched by colour string so a calm field costs one stroke
+    // and a full spectrum costs one stroke per distinct hue — no 12-step ladder,
+    // and Energy Chromatic keeps each unit's own amplitude (FIX-04).
+    const byColour = new Map<string, AeUnit[]>();
+    for (const unit of layout.units) {
       const colour = colorAt
-        ? colorAt((b + 0.5) / buckets, meanAmp(units))
-        : coreColorFor(config, (b + 0.5) / buckets, time);
+        ? colorAt(unit.u, unit.amp)
+        : aeCoreColorAt(config, unit.u, unit.amp, time, circular);
+      const list = byColour.get(colour);
+      if (list) list.push(unit);
+      else byColour.set(colour, [unit]);
+    }
+    for (const [colour, units] of byColour) {
       ctx.strokeStyle = hexToRgba(colour, 0.97);
       path(units);
       ctx.stroke();
@@ -617,19 +657,24 @@ function drawAnalogWave(
   };
 
   // The echoes are part of the design: two quieter pastel lines behind the main.
+  // FIX-04 — they read the same colour function as every other AE pass, so a V3
+  // colour rendering mode reaches the Analog Lines overlay instead of stopping
+  // at its own private palette call.
+  const waveColourAt = unitColorizer(config, time);
   for (let k = 2; k >= 1; k -= 1) {
-    strokeCurve(curves[k], Math.max(0.9, (1.5 - k * 0.25) * scale), (u) => aeColorAt(config, u, time), 0.42 - k * 0.1, false);
+    strokeCurve(curves[k], Math.max(0.9, (1.5 - k * 0.25) * scale), (u) => waveColourAt ? waveColourAt(u, sampleRow(field, u)) : aeColorAt(config, u, time), 0.42 - k * 0.1, false);
   }
 
   if (glow > 0.02) {
     ctx.save();
-    strokeCurve(curves[0], Math.max(2.4, 5.5 * scale), (u) => glowColorAt(config, u, time), 0.55 * glow, true);
+    strokeCurve(curves[0], Math.max(2.4, 5.5 * scale), (u) => waveColourAt ? waveColourAt(u, sampleRow(field, u)) : glowColorAt(config, u, time), 0.55 * glow, true);
     ctx.restore();
   }
 
-  // The centre line: crisp, never blurred, white by default or the palette when
-  // the layer follows it (FIX-03). With Glow at 0 the coloured line still reads.
-  if (coreColorMode(config) === 'white' && !isHexColor(config.coreColor)) {
+  // The centre line: crisp, never blurred. A picked Core Colour (White Hot Core
+  // included) wins, then a V3 colour mode, then the white / palette default
+  // (FIX-04). With Glow at 0 the coloured line still reads.
+  if (!waveColourAt && coreColorMode(config) === 'white' && !isHexColor(config.coreColor)) {
     ctx.globalCompositeOperation = 'source-over';
     ctx.shadowColor = 'transparent';
     ctx.shadowBlur = 0;
@@ -639,7 +684,7 @@ function drawAnalogWave(
     curves[0].forEach((point, index) => (index === 0 ? ctx.moveTo(point.x, point.y) : ctx.lineTo(point.x, point.y)));
     ctx.stroke();
   } else {
-    strokeCurve(curves[0], coreWidth, (u) => coreColorFor(config, u, time), 0.97, false);
+    strokeCurve(curves[0], coreWidth, (u) => aeCoreColorAt(config, u, sampleRow(field, u), time), 0.97, false);
   }
   ctx.restore();
 }
@@ -692,7 +737,7 @@ export function drawShaderVisualizer(input: AeDrawInput): void {
   }
   ctx.translate(-layout.cx, -layout.cy);
   if (isWave) drawAnalogWave(ctx, frame, config, rect, field);
-  else strokeUnits(ctx, layout, config, time, config.glow ?? 0.62, scale);
+  else strokeUnits(ctx, layout, config, time, config.glow ?? 0.62, scale, isAeRing(shader));
   ctx.restore();
 }
 

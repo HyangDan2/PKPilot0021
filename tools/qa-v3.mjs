@@ -9,7 +9,10 @@
  *   node tools/qa-v3.mjs --mode video     comparison clips (colour + VFX)
  *   node tools/qa-v3.mjs --mode stills     offline 1080p stills
  *   node tools/qa-v3.mjs --mode perf       offline frame time + memory
- *   node tools/qa-v3.mjs --mode browser    Desktop/Mobile real-UI screenshots + FPS + preview capture
+ *   node tools/qa-v3.mjs --mode perf:long  perf + the 10-minute MP4 export
+ *   node tools/qa-v3.mjs --mode vqa        VQA-01…10 stills, strips and metrics
+ *   node tools/qa-v3.mjs --mode browser    Desktop/Mobile real-UI screenshots + preview capture
+ *   node tools/qa-v3.mjs --mode fps        Desktop/Mobile real-UI frame-rate qualification (FIX-07)
  *   node tools/qa-v3.mjs --mode parity     preview vs export PSNR
  *   node tools/qa-v3.mjs --mode all        everything above, in order
  */
@@ -49,11 +52,43 @@ async function run(entry, name) {
   return module;
 }
 
-const modes = mode === 'all' ? ['video', 'stills', 'perf', 'browser', 'parity'] : [mode];
+const modes = mode === 'all' ? ['video', 'stills', 'vqa', 'perf', 'browser', 'fps', 'parity'] : [mode];
 for (const step of modes) {
   if (step === 'browser') {
     const module = await run('tools/v3-qa/browser.ts', 'browser');
     await module.browserMain(out, Number(readArg('port', '4193')));
+    continue;
+  }
+  if (step === 'fps') {
+    const module = await run('tools/v3-qa/fps.ts', 'fps');
+    await module.fpsMain(out, Number(readArg('fpsport', '4195')), {
+      long: readArg('long', '') === '1',
+      views: readArg('views', '') ? readArg('views', '').split(',') : undefined,
+      longFrames: readArg('frames', '') ? Number(readArg('frames', '')) : undefined,
+      longScene: readArg('longscene', '') || undefined,
+      matrix: readArg('matrix', '') === '0' ? false : undefined,
+    });
+    continue;
+  }
+  if (step === 'perf' || step === 'perf:long') {
+    const module = await run('tools/v3-qa/perf.ts', 'perf');
+    const segment = readArg('segment', '');
+    if (segment !== '') {
+      await module.perfMain(out, {
+        segment: {
+          index: Number(segment),
+          segments: Number(readArg('segments', '4')),
+          preset: readArg('preset', 'veryfast'),
+        },
+      });
+    } else {
+      await module.perfMain(out, { long: step === 'perf:long' });
+    }
+    continue;
+  }
+  if (step === 'vqa') {
+    const module = await run('tools/v3-qa/vqa.ts', 'vqa');
+    await module.vqaMain(out);
     continue;
   }
   if (step === 'parity') {

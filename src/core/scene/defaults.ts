@@ -309,6 +309,9 @@ export function createVfxLayer(
     z: DEFAULT_VFX_Z[kind],
     start: 0,
     end: 0,
+    // FIX-01 — the stored blend is the blend that is actually used now. The soft
+    // effects keep `screen`, every other effect keeps the additive composite it
+    // has always been drawn with; other modes are real choices on top of that.
     blend: kind === 'aurora-mist' || kind === 'prism-light' ? 'screen' : 'lighter',
     transform: { ...DEFAULT_VFX_TRANSFORM[kind] },
     data: makeVfxData(kind),

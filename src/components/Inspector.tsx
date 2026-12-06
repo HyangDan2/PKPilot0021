@@ -865,7 +865,15 @@ function VisualizerProps({
                   <select
                     value={data.coreColorMode ?? 'white'}
                     data-testid="visualizer-core-color-mode"
-                    onChange={(event) => set({ coreColorMode: event.target.value as VisualizerCoreColorMode })}
+                    onChange={(event) => {
+                      const value = event.target.value as VisualizerCoreColorMode;
+                      // FIX-04 — "White Hot Core" is a real, persistent choice: it
+                      // writes an explicit core colour, which wins over a V3 colour
+                      // mode. "Follow Palette" clears it, so the V3 mode (or the
+                      // palette, with no mode) paints the centre line.
+                      if (value === 'white') set({ coreColorMode: value, coreColor: '#ffffff' });
+                      else set({ coreColorMode: value, coreColor: undefined });
+                    }}
                   >
                     {CORE_COLOR_IDS.map((id) => (
                       <option key={id} value={id}>
@@ -875,7 +883,9 @@ function VisualizerProps({
                   </select>
                 </label>
                 <div className="tiny-note">
-                  중심선 컬러 — White는 기존처럼 선명한 백색, Follow Palette는 지금 Color Mode를 중심선에도 씁니다. Glow는 이와 별개로 팔레트 색을 따릅니다.
+                  중심선 컬러 — White는 선명한 백색(White Hot Core), Follow Palette는 지금 Color Mode를 중심선에도 씁니다.
+                  V3 컬러 모드가 켜져 있으면 그 모드가 중심선을 칠하며, White Hot Core는 White 선택 또는 Core Color #FFFFFF로 지정합니다.
+                  Glow는 별개로 팔레트 색을 따르고, Glow 0에서도 컬러는 유지됩니다.
                 </div>
               </>
             )}
@@ -956,17 +966,19 @@ function VisualizerProps({
                     </select>
                   </label>
                 )}
-                {colorRender.mode !== 'energy-chromatic' && (
-                  <Slider
-                    label="Audio Reactivity"
-                    value={colorRender.reactivity}
-                    min={0}
-                    max={1}
-                    step={0.02}
-                    testId="color-audio-reactivity"
-                    onChange={(value) => set({ colorAudioReactivity: value })}
-                  />
-                )}
+                {/* FIX-06 — one contract for every mode, so every mode shows the
+                    control: 0% = the music changes no colour, 50% = half,
+                    100% = the full swing. Spatial / time colour stays independent. */}
+                <Slider
+                  label="Audio Reactivity (%) · 0 = 음악 컬러 변화 없음"
+                  value={colorRender.reactivity}
+                  min={0}
+                  max={1}
+                  step={0.02}
+                  format={(value) => Math.round(value * 100)}
+                  testId="color-audio-reactivity"
+                  onChange={(value) => set({ colorAudioReactivity: value })}
+                />
                 <Slider
                   label="Glow Intensity (Color)"
                   value={colorRender.glowIntensity}
