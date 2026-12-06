@@ -252,7 +252,134 @@ function drawVfx(
   analysis: AudioAnalysis | undefined,
 ): void {
   const rect = transformToPx(transform, comp);
-  drawVfxLayer(ctx, layer.data, { w: rect.w, h: rect.h }, time, analysis);
+  // FIX-01 — a VFX layer is composited once, as a picture, instead of letting
+  // the effect's internal `lighter` strokes land on the scene:
+  //   1. the effect draws into its own transparent buffer, where its additive
+  //      internal style is exactly the look it always had;
+  //   2. that finished picture is composited with the layer's own blend mode
+  //      and its opacity, once.
+  // So Normal / Screen / Add are real choices now, opacity is independent of
+  // the blend, three stacked VFX layers each keep their own mode, and the
+  // preview and the export run this very function.
+  const width = Math.max(1, Math.round(rect.w));
+  const height = Math.max(1, Math.round(rect.h));
+  const outerAlpha = ctx.globalAlpha;
+  const opacity = Math.min(1, Math.max(0, transform.opacity));
+  // Fast path: the additive composite the effects are designed with. Adding a
+  // stroke at 60% opacity is the same as adding it whole and taking 60% of the
+  // sum, so an Add layer draws straight onto the scene — no buffer, no extra
+  // full-frame pass, exactly the cost the effect had before this correction.
+  if (layer.blend === 'lighter') {
+    ctx.save();
+    ctx.globalAlpha = opacity;
+    ctx.globalCompositeOperation = 'lighter';
+    drawVfxLayer(ctx, layer.data, { w: rect.w, h: rect.h }, time, analysis);
+    ctx.restore();
+    ctx.globalAlpha = outerAlpha;
+    return;
+  }
+  // Everything else (Normal / Screen / Overlay / Multiply …) needs the picture
+  // first and the blend second: draw the effect into a buffer, then composite it
+  // once with the layer's blend and its opacity. The buffer is allocated at the
+  // device resolution of this scene, so a half-scale preview does not pay for a
+  // full 1080p offscreen pass.
+  const matrix = typeof ctx.getTransform === 'function' ? ctx.getTransform() : null;
+  const deviceScale = matrix ? Math.max(0.1, Math.min(4, Math.hypot(matrix.a, matrix.b))) : 1;
+  const buffer = ensureLayerBuffer(ctx, Math.max(1, Math.round(width * deviceScale)), Math.max(1, Math.round(height * deviceScale)));
+  if (!buffer) {
+    // No offscreen canvas in this environment: draw straight into the scene,
+    // which is the pre-correction path (visible only in exotic embeddings).
+    drawVfxLayer(ctx, layer.data, { w: rect.w, h: rect.h }, time, analysis);
+    return;
+  }
+  const surface = buffer.ctx;
+  const bufferW = Math.max(1, Math.round(width * deviceScale));
+  const bufferH = Math.max(1, Math.round(height * deviceScale));
+  surface.setTransform(1, 0, 0, 1, 0, 0);
+  surface.globalAlpha = 1;
+  surface.globalCompositeOperation = 'source-over';
+  surface.clearRect(0, 0, bufferW, bufferH);
+  surface.save();
+  // Effects draw in the layer's local coordinates (origin at the centre) at the
+  // same device scale as the scene, so the buffer's pixels map 1:1 onto it.
+  surface.setTransform(deviceScale, 0, 0, deviceScale, bufferW / 2, bufferH / 2);
+  drawVfxLayer(surface, layer.data, { w: rect.w, h: rect.h }, time, analysis);
+  surface.restore();
+
+  ctx.save();
+  ctx.globalAlpha = opacity;
+  ctx.globalCompositeOperation = layer.blend === 'normal' ? 'source-over' : (layer.blend as GlobalCompositeOperation);
+  ctx.drawImage(buffer.canvas as unknown as CanvasImageSource, -rect.w / 2, -rect.h / 2, rect.w, rect.h);
+  ctx.restore();
+  ctx.globalAlpha = outerAlpha;
+}
+
+// ── reusable compositing buffer (FIX-01) ───────────────────────────────────
+
+/** The slice of a canvas this module needs; the DOM canvas and Skia both fit. */
+export interface LayerBufferLike {
+  width: number;
+  height: number;
+  getContext(type: '2d'): CanvasRenderingContext2D | null;
+}
+
+let layerBufferFactory: ((width: number, height: number) => LayerBufferLike | null) | null = null;
+
+/**
+ * Installs the offscreen-canvas source for the scene renderer. The browser
+ * needs nothing (it falls back to a DOM canvas / OffscreenCanvas); the headless
+ * Companion hands its own Skia surface in so an export composites exactly like
+ * the preview.
+ */
+export function setLayerBufferFactory(factory: ((width: number, height: number) => LayerBufferLike | null) | null): void {
+  layerBufferFactory = factory;
+}
+
+interface LayerBuffer {
+  canvas: LayerBufferLike;
+  ctx: CanvasRenderingContext2D;
+  width: number;
+  height: number;
+}
+
+/** One buffer per scene context, resized only when the layer box changes. */
+const layerBuffers = new WeakMap<CanvasRenderingContext2D, LayerBuffer>();
+
+function createLayerBuffer(width: number, height: number): LayerBufferLike | null {
+  if (layerBufferFactory) {
+    try {
+      return layerBufferFactory(width, height);
+    } catch {
+      return null;
+    }
+  }
+  if (typeof OffscreenCanvas !== 'undefined') {
+    try {
+      return new OffscreenCanvas(width, height) as unknown as LayerBufferLike;
+    } catch {
+      /* fall through to the DOM path */
+    }
+  }
+  if (typeof document !== 'undefined') {
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    return canvas as unknown as LayerBufferLike;
+  }
+  return null;
+}
+
+function ensureLayerBuffer(scene: CanvasRenderingContext2D, width: number, height: number): LayerBuffer | null {
+  let entry = layerBuffers.get(scene);
+  if (!entry || entry.width < width || entry.height < height) {
+    const canvas = createLayerBuffer(Math.max(width, entry?.width ?? 0), Math.max(height, entry?.height ?? 0));
+    if (!canvas) return null;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    entry = { canvas, ctx, width: canvas.width, height: canvas.height };
+    layerBuffers.set(scene, entry);
+  }
+  return entry;
 }
 
 function drawTextLayer(

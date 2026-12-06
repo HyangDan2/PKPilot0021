@@ -1572,6 +1572,11 @@ function drawPerspective(
  * and rotated by the scene renderer). Returns without drawing when the config
  * carries no geometry, so callers can hand any visualizer config over.
  */
+/** Geometries whose last unit neighbours their first (a colour field that wraps). */
+function isClosedGeometry(geometry: VisualizerGeometryId): boolean {
+  return geometry === 'circular' || geometry === 'elliptical' || geometry === 'liquid' || geometry === 'tunnel';
+}
+
 export function drawVisualizerV2(ctx: Ctx, frame: VisualizerFrame, config: VisualizerConfig, rect: PixelRect): void {
   const geometry = clampGeometry(config.geometry);
   if (!geometry || rect.w <= 0 || rect.h <= 0) return;
@@ -1590,7 +1595,10 @@ export function drawVisualizerV2(ctx: Ctx, frame: VisualizerFrame, config: Visua
   const time = frame.time;
   // V3 — one colour function per frame for the whole layer, or `null` when the
   // layer has no colour rendering mode and the single paint is used as before.
-  const colorAt = unitColorizer(config, time);
+  // FIX-02 — a shape that joins its last unit to its first (ring, ellipse,
+  // liquid contour, tunnel rings) gets a colour field that wraps, so the join
+  // is the same step as every other pair of neighbours instead of a seam.
+  const colorAt = unitColorizer(config, time, isClosedGeometry(geometry));
   // A colour rendering mode paints the halo in its own field too: a white shadow
   // over a rainbow of hairlines would repaint the whole shape white (V3).
   const haloColour = colorAt ? mixHex(colorAt(0.5, 0.55), '#FFFFFF', 0.2) : haloColorFor(config, frame.time);

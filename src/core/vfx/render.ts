@@ -76,8 +76,25 @@ export function dustCount(data: VfxData, box: VfxBox): number {
 }
 
 /**
+ * Opacity of a grain by where it is in the box (FIX-05).
+ *
+ * A wrapped particle used to pop into existence on the opposite edge; fading it
+ * out over the last 8% of the box and back in after the wrap makes the re-entry
+ * read as drifting in rather than appearing.
+ */
+export function stardustEdgeFade(value: number): number {
+  return clamp01(Math.min(value, 1 - value) / 0.08);
+}
+
+/**
  * Floating luminous grains. `direction` is the drift heading in degrees
  * (0 = right, 90 = down), `speed` their travel, `scale` their size.
+ *
+ * FIX-05 — the drift is measured in *box fractions per second*, so the same
+ * Speed moves a grain the same fraction of the frame at 720p and at 4K (a real
+ * motion instead of a sub-pixel crawl: at Speed 1 the field crosses the box in
+ * about 17 seconds). A grain that leaves one edge fades out and fades back in on
+ * the other, so the wrap never reads as a particle appearing out of nowhere.
  */
 export function stardustParticles(data: VfxData, box: VfxBox, time: number, audio: VfxAudio = SILENT_AUDIO): DustParticle[] {
   const count = dustCount(data, box);
@@ -86,21 +103,32 @@ export function stardustParticles(data: VfxData, box: VfxBox, time: number, audi
   const rad = (data.direction * Math.PI) / 180;
   const dx = Math.cos(rad);
   const dy = Math.sin(rad);
-  const travel = data.speed * 0.045;
+  // Box widths per second at Speed 1; `speed: 0` freezes the field exactly —
+  // the slow sway is part of the drift, so it stops with it.
+  const travel = data.speed * 0.06;
+  const swayGain = clamp01(data.speed);
   const particles: DustParticle[] = [];
+  // A grain is at full strength over the middle of the box and fades over the
+  // last few percent before an edge, where it is about to wrap.
+  const edgeFade = stardustEdgeFade;
   for (let i = 0; i < count; i += 1) {
     const baseX = hash(data, i, 1);
     const baseY = hash(data, i, 2);
     const phase = hash(data, i, 3) * TAU;
-    const sway = Math.sin(TAU * (time * (0.06 + hash(data, i, 4) * 0.18) + phase)) * box.w * 0.02;
+    const sway = Math.sin(TAU * (time * (0.06 + hash(data, i, 4) * 0.18) + phase)) * box.w * 0.02 * swayGain;
     // Wrap in the box so a grain that leaves one edge re-enters the other, and
-    // so the field is a pure function of time (no accumulated state).
-    const x = (fract(baseX + (dx * travel * time) / Math.max(1, box.w)) * box.w) - box.w / 2 + sway;
-    const y = (fract(baseY + (dy * travel * time) / Math.max(1, box.h)) * box.h) - box.h / 2;
+    // so the field is a pure function of time (no accumulated state). The drift
+    // is added in normalised coordinates and only then scaled by the box, which
+    // is what makes the speed independent of the render resolution.
+    const nx = fract(baseX + dx * travel * time);
+    const ny = fract(baseY + dy * travel * time);
+    const x = nx * box.w - box.w / 2 + sway;
+    const y = ny * box.h - box.h / 2;
     const life = 0.5 + 0.5 * Math.sin(TAU * (time * (0.12 + hash(data, i, 5) * 0.3) + phase));
     const blend = hash(data, i, 6);
     const size = clamp(1.4 + hash(data, i, 7) * 2.4 + react * 1.8, 0.6, 8) * data.scale;
-    const alpha = clamp01(data.intensity * (0.16 + 0.5 * life) * (0.55 + 0.45 * hash(data, i, 8)) * (1 + react * 0.7));
+    const fade = edgeFade(nx) * edgeFade(ny);
+    const alpha = clamp01(data.intensity * (0.16 + 0.5 * life) * (0.55 + 0.45 * hash(data, i, 8)) * (1 + react * 0.7) * fade);
     particles.push({
       x,
       y,

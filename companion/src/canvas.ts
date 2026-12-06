@@ -11,7 +11,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { extname, join } from 'node:path';
 import { Canvas, FontLibrary, Image } from 'skia-canvas';
-import { registerImage } from '../../src/core/render/scene';
+import { registerImage, setLayerBufferFactory } from '../../src/core/render/scene';
 import { setTileCanvasFactory } from '../../src/core/render/effects';
 
 export interface Surface {
@@ -42,6 +42,13 @@ export function createSurface(width: number, height: number): Surface {
  */
 export function installGrainSurface(): void {
   setTileCanvasFactory((width, height) => {
+    const canvas = new Canvas(width, height);
+    return canvas as unknown as { width: number; height: number; getContext(type: '2d'): CanvasRenderingContext2D | null };
+  });
+  // FIX-01 — the compositing buffer a VFX layer is blended through. Skia has no
+  // `document`/`OffscreenCanvas`, so the exporter hands its own surface in and
+  // the exported frame composites the effects exactly like the preview does.
+  setLayerBufferFactory((width, height) => {
     const canvas = new Canvas(width, height);
     return canvas as unknown as { width: number; height: number; getContext(type: '2d'): CanvasRenderingContext2D | null };
   });

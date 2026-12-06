@@ -289,7 +289,10 @@ export function createVfxLayer(
     z: DEFAULT_VFX_Z[kind],
     start: 0,
     end: 0,
-    blend: kind === 'aurora-mist' ? 'screen' : 'lighter',
+    // FIX-01 — every Phase 1 effect keeps the additive composite it has always
+    // been drawn with; the other modes (normal / screen / multiply …) are now
+    // real choices on top of it instead of being overridden inside the effect.
+    blend: 'lighter',
     transform: { x: 0.5, y: 0.5, w: 1, h: 1, rotation: 0, opacity: 1 },
     data: makeVfxData(kind, patch.data ?? {}),
     ...patch,
