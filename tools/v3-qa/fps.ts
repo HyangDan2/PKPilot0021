@@ -319,16 +319,28 @@ export async function fpsMain(outDir: string, port = 4195, options: FpsOptions =
       };
     }, longFrames)) as Record<string, unknown>;
     console.log(`${view.id} 10-min preview: ${longRun.frames} frames in ${longRun.wallSeconds}s (${longRun.renderFps} fps), heap ${(longRun.heapFirst / 1048576).toFixed(1)} → ${(longRun.heapLast / 1048576).toFixed(1)} MB ${longRun.verdict}`);
+    }
 
     results[view.id] = { viewport: view, gpu, importedTracks: audio, rows, longRun, consoleErrors: errors.slice(0, 5) };
-    }
     await context.close();
   }
 
   await browser.close();
   server.close();
-  const previousResults = (previous.results ?? {}) as Record<string, unknown>;
-  report.results = { ...previousResults, ...results };
+  // Field-level merge: a matrix-only run must not drop a previously measured
+  // 10-minute pass, and a long-only run must not blank the matrix rows.
+  const previousResults = (previous.results ?? {}) as Record<string, Record<string, unknown>>;
+  const merged: Record<string, unknown> = { ...previousResults };
+  for (const [view, entry] of Object.entries(results as Record<string, Record<string, unknown>>)) {
+    const before = previousResults[view] ?? {};
+    merged[view] = {
+      ...before,
+      ...entry,
+      rows: { ...((before.rows ?? {}) as Record<string, unknown>), ...((entry.rows ?? {}) as Record<string, unknown>) },
+      longRun: entry.longRun ?? before.longRun ?? null,
+    };
+  }
+  report.results = merged;
   writeFileSync(path.join(dir, 'browser-fps.json'), JSON.stringify(report, null, 2));
   console.log(`fps → ${path.join(dir, 'browser-fps.json')}`);
 }
