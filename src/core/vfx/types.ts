@@ -1,26 +1,53 @@
 /**
- * VFX layer vocabulary (Gate 1 / TRACK 2, Phase 1).
+ * VFX layer vocabulary (Gate 1 Phase 1 · Gate 2 Phase 2).
  *
- * Three Phase 1 effects — Stardust, Lens Flare, Aurora Mist — share one layer
- * type and one set of controls. The table below says which controls each effect
- * *really* reads, and the Inspector renders only those, so a control that does
- * nothing is never shown to the user.
+ * Six effects — Phase 1 Stardust, Lens Flare, Aurora Mist and Phase 2
+ * Shockwave, Light Streak, Prism Light — share one layer type and one set of
+ * controls. The table below says which controls each effect *really* reads, and
+ * the Inspector renders only those, so a control that does nothing is never
+ * shown to the user.
  */
 
 import type { VfxData, VfxKind } from '../scene/types';
 
-export const VFX_KIND_IDS: VfxKind[] = ['stardust', 'lens-flare', 'aurora-mist'];
+export const VFX_KIND_IDS: VfxKind[] = [
+  'stardust',
+  'lens-flare',
+  'aurora-mist',
+  'shockwave',
+  'light-streak',
+  'prism-light',
+];
+
+/** Phase 1 effects shipped in Gate 1; the rest arrived in Gate 2. */
+export const VFX_PHASE1_KINDS: VfxKind[] = ['stardust', 'lens-flare', 'aurora-mist'];
+export const VFX_PHASE2_KINDS: VfxKind[] = ['shockwave', 'light-streak', 'prism-light'];
 
 export const VFX_KIND_LABELS: Record<VfxKind, string> = {
   stardust: 'Stardust',
   'lens-flare': 'Lens Flare',
   'aurora-mist': 'Aurora Mist',
+  shockwave: 'Shockwave',
+  'light-streak': 'Light Streak',
+  'prism-light': 'Prism Light',
+};
+
+export const VFX_KIND_SHORT: Record<VfxKind, string> = {
+  stardust: 'DUST',
+  'lens-flare': 'FLARE',
+  'aurora-mist': 'MIST',
+  shockwave: 'WAVE',
+  'light-streak': 'STREAK',
+  'prism-light': 'PRISM',
 };
 
 export const VFX_KIND_NOTES: Record<VfxKind, string> = {
   stardust: '부유하는 발광 입자 — 음악의 저역에 반응해 반짝임이 커집니다',
   'lens-flare': '광학 플레어와 빛의 반짝임 — 렌즈 고스트·방사광·가로 스트리크',
-  'aurora-mist': '몽환적인 빛과 안개 — 느리게 흐르는 다중 컬러 띠',
+  'aurora-mist': '몽환적인 빛안개 — 경계 없이 번지는 다중 컬러 광운',
+  shockwave: '음악의 저역에 반응하는 동심원 충격파 — 비트마다 파면이 퍼집니다',
+  'light-streak': '유려하게 흐르는 빛 궤적 — 휘어진 스트리크와 발광 헤드',
+  'prism-light': '프리즘 광학 분산 — 빛줄기가 유리에서 갈라져 스펙트럼 팬으로 퍼집니다',
 };
 
 export type VfxControlId =
@@ -54,11 +81,18 @@ export const VFX_CONTROL_LABELS: Record<VfxControlId, string> = {
  * The controls each effect actually reads. Opacity and Blend Mode live on the
  * layer itself (transform opacity / layer blend), which is why they are listed
  * here but edited from the same place as every other layer's.
+ *
+ * Phase 2: Shockwave has no heading of its own (its rings are concentric), and
+ * Prism Light reads both colours — the beam takes `color`, the dispersed fan is
+ * seeded from `color2`.
  */
 export const VFX_CONTROLS: Record<VfxKind, VfxControlId[]> = {
   stardust: ['intensity', 'density', 'speed', 'scale', 'direction', 'color', 'opacity', 'blend', 'audioReactive', 'sensitivity'],
   'lens-flare': ['intensity', 'density', 'speed', 'scale', 'direction', 'color', 'color2', 'opacity', 'blend', 'audioReactive', 'sensitivity'],
   'aurora-mist': ['intensity', 'density', 'speed', 'scale', 'direction', 'color', 'color2', 'opacity', 'blend', 'audioReactive', 'sensitivity'],
+  shockwave: ['intensity', 'density', 'speed', 'scale', 'color', 'color2', 'opacity', 'blend', 'audioReactive', 'sensitivity'],
+  'light-streak': ['intensity', 'density', 'speed', 'scale', 'direction', 'color', 'color2', 'opacity', 'blend', 'audioReactive', 'sensitivity'],
+  'prism-light': ['intensity', 'density', 'speed', 'scale', 'direction', 'color', 'color2', 'opacity', 'blend', 'audioReactive', 'sensitivity'],
 };
 
 export function vfxSupports(kind: VfxKind, control: VfxControlId): boolean {
@@ -111,6 +145,45 @@ export const DEFAULT_VFX: Record<VfxKind, VfxData> = {
     color2: '#3fe6d0',
     audioReactive: true,
     sensitivity: 0.7,
+    seed: 19881119,
+  },
+  shockwave: {
+    kind: 'shockwave',
+    intensity: 1,
+    density: 0.5,
+    speed: 0.7,
+    scale: 1,
+    direction: 0,
+    color: '#8fb4ff',
+    color2: '#ffffff',
+    audioReactive: true,
+    sensitivity: 1,
+    seed: 19881119,
+  },
+  'light-streak': {
+    kind: 'light-streak',
+    intensity: 1,
+    density: 0.7,
+    speed: 0.8,
+    scale: 1,
+    direction: 288,
+    color: '#cfe4ff',
+    color2: '#ff9ad5',
+    audioReactive: true,
+    sensitivity: 0.8,
+    seed: 19881119,
+  },
+  'prism-light': {
+    kind: 'prism-light',
+    intensity: 1.1,
+    density: 0.6,
+    speed: 0.35,
+    scale: 1,
+    direction: 18,
+    color: '#ffffff',
+    color2: '#7bd8ff',
+    audioReactive: true,
+    sensitivity: 0.8,
     seed: 19881119,
   },
 };

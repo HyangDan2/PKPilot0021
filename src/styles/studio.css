@@ -4658,6 +4658,7 @@ body {
   background: rgba(63, 230, 208, 0.18);
   border: 1px solid rgba(63, 230, 208, 0.45);
   color: var(--accent-2);
+  padding: 2px 8px;
 }
 
 .viz-card-meta {
@@ -4697,6 +4698,38 @@ body {
   height: 8px;
   border-radius: 50%;
   border: 1px solid rgba(255, 255, 255, 0.25);
+}
+
+/* Composition Preset (Gate 2): the VFX kinds a composition stacks, and the
+   quick-apply chips in the Inspector. */
+.composition-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 7px;
+}
+
+.composition-tag {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  padding: 2px 5px;
+  border-radius: 4px;
+  color: var(--muted);
+  border: 1px solid var(--line);
+  background: rgba(143, 123, 255, 0.08);
+}
+
+.composition-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.composition-chips .btn.tiny.active {
+  border-color: var(--accent);
+  color: var(--text);
+  box-shadow: 0 0 0 1px rgba(143, 123, 255, 0.5);
 }
 
 /* Template & Sample Modal Grids */

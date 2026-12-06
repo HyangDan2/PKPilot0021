@@ -268,8 +268,28 @@ export function createVisualizerLayer(comp: CompSize, patch: Partial<VisualizerL
  */
 export const DEFAULT_VFX_Z: Record<VfxKind, number> = {
   'aurora-mist': 4,
+  'prism-light': 19,
   stardust: 20,
+  'light-streak': 20,
+  shockwave: 21,
   'lens-flare': 22,
+};
+
+/**
+ * Where a new effect layer is placed and how it blends by default.
+ *
+ * Gate 2 moved Lens Flare out of the exact centre: a flare added on top of a
+ * centred visualizer used to sit its source on the visualizer's own middle, so
+ * the white core covered the ring. It now starts in the upper-right of the
+ * frame, at a size that leaves the visualizer its centre.
+ */
+export const DEFAULT_VFX_TRANSFORM: Record<VfxKind, LayerTransform> = {
+  'aurora-mist': { x: 0.5, y: 0.5, w: 1, h: 1, rotation: 0, opacity: 1 },
+  'prism-light': { x: 0.5, y: 0.5, w: 1, h: 1, rotation: 0, opacity: 1 },
+  stardust: { x: 0.5, y: 0.5, w: 1, h: 1, rotation: 0, opacity: 1 },
+  'light-streak': { x: 0.5, y: 0.5, w: 1, h: 1, rotation: 0, opacity: 1 },
+  shockwave: { x: 0.5, y: 0.5, w: 1, h: 1, rotation: 0, opacity: 1 },
+  'lens-flare': { x: 0.72, y: 0.26, w: 0.62, h: 0.62, rotation: 0, opacity: 1 },
 };
 
 export function createVfxLayer(
@@ -280,7 +300,7 @@ export function createVfxLayer(
 ): VfxLayer {
   const offset = existing.filter((layer) => layer.type === 'vfx').length;
   void comp;
-  return {
+  const base: VfxLayer = {
     id: `layer-vfx-${kind}`,
     name: `${VFX_KIND_LABELS[kind]}${offset > 0 ? ` ${offset + 1}` : ''}`,
     type: 'vfx',
@@ -289,11 +309,13 @@ export function createVfxLayer(
     z: DEFAULT_VFX_Z[kind],
     start: 0,
     end: 0,
-    blend: kind === 'aurora-mist' ? 'screen' : 'lighter',
-    transform: { x: 0.5, y: 0.5, w: 1, h: 1, rotation: 0, opacity: 1 },
-    data: makeVfxData(kind, patch.data ?? {}),
-    ...patch,
+    blend: kind === 'aurora-mist' || kind === 'prism-light' ? 'screen' : 'lighter',
+    transform: { ...DEFAULT_VFX_TRANSFORM[kind] },
+    data: makeVfxData(kind),
   };
+  // `data` is folded through the effect's defaults *after* the patch, so a
+  // caller can hand over a partial VFX payload and still get every field.
+  return { ...base, ...patch, data: makeVfxData(kind, patch.data ?? {}) };
 }
 
 export function createTextLayer(comp: CompSize, patch: Partial<TextLayer> = {}): TextLayer {

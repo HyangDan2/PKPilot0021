@@ -453,7 +453,17 @@ export interface LyricsLayer extends LayerBase {
 // Background is just an order of z values), a transform, a timeline range, an
 // opacity and a blend mode. Its own data only says *which* effect and how much.
 
-export type VfxKind = 'stardust' | 'lens-flare' | 'aurora-mist';
+/**
+ * Phase 1: Stardust, Lens Flare, Aurora Mist.
+ * Phase 2 (Gate 2): Shockwave, Light Streak, Prism Light.
+ */
+export type VfxKind =
+  | 'stardust'
+  | 'lens-flare'
+  | 'aurora-mist'
+  | 'shockwave'
+  | 'light-streak'
+  | 'prism-light';
 
 export interface VfxData {
   kind: VfxKind;

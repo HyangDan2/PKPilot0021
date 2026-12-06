@@ -8,6 +8,7 @@ import { ProjectStore, type StudioState } from '../core/project/store';
 import { createProject, parseProject, serializeProject, type ProjectState } from '../core/project/types';
 import { createLayer, compOf, createBackgroundVideoLayer, createVfxLayer } from '../core/scene/defaults';
 import { SCENE_PRESETS } from '../core/scene/presets';
+import { activeCompositionId, applyCompositionToProject, compositionPresetById } from '../core/scene/composition';
 import {
   SAMPLE_PROJECT,
   fetchSampleAsFile,
@@ -828,6 +829,26 @@ export class StudioController {
     });
     this.store.commit((next) => ({ ...next, layers: [...next.layers, layer] }));
     this.store.select([layer.id]);
+  }
+
+  /**
+   * Applies a Composition Preset (Gate 2): the visualizer's colour rendering +
+   * its VFX stack in one step. One `commit`, so the whole switch is one undo
+   * step and Undo puts the previous composition back exactly.
+   */
+  applyCompositionPreset(id: string): boolean {
+    const preset = compositionPresetById(id);
+    if (!preset) return false;
+    this.store.commit((project) => applyCompositionToProject(project, preset));
+    const visualizer = this.store.project.layers.find((layer) => layer.type === 'visualizer');
+    if (visualizer) this.store.select([visualizer.id]);
+    this.message('info', `Composition Preset 적용 — ${preset.name}`);
+    return true;
+  }
+
+  /** The composition the current project shows, derived from its layers. */
+  activeCompositionPreset(): string | null {
+    return activeCompositionId(this.store.project);
   }
 
   deleteLayer(id: string): void {

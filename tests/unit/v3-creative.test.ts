@@ -25,7 +25,7 @@ import {
   stardustParticles,
   withAlpha,
 } from '../../src/core/vfx/render';
-import { VFX_CONTROLS, VFX_KIND_IDS, makeVfxData, repairVfxData, vfxSupports } from '../../src/core/vfx/types';
+import { VFX_CONTROLS, VFX_KIND_IDS, VFX_PHASE1_KINDS, VFX_PHASE2_KINDS, makeVfxData, repairVfxData, vfxSupports } from '../../src/core/vfx/types';
 import { renderScene } from '../../src/core/render/scene';
 
 // ── helpers ────────────────────────────────────────────────────────────────
@@ -335,7 +335,12 @@ describe('v3 — VFX layer', () => {
   const box = { w: 1920, h: 1080 };
 
   it('ships the three Phase 1 effects and exposes only the controls each reads', () => {
-    expect(VFX_KIND_IDS).toEqual(['stardust', 'lens-flare', 'aurora-mist']);
+    // Gate 2 added Phase 2 after them; the Phase 1 trio is unchanged and still
+    // leads the list the UI shows.
+    expect(VFX_PHASE1_KINDS).toEqual(['stardust', 'lens-flare', 'aurora-mist']);
+    expect(VFX_PHASE2_KINDS).toEqual(['shockwave', 'light-streak', 'prism-light']);
+    expect(VFX_KIND_IDS.slice(0, 3)).toEqual(VFX_PHASE1_KINDS);
+    expect(VFX_KIND_IDS).toHaveLength(6);
     expect(VFX_CONTROLS.stardust).toContain('density');
     expect(VFX_CONTROLS['aurora-mist']).toContain('speed');
     expect(vfxSupports('stardust', 'color2')).toBe(false);

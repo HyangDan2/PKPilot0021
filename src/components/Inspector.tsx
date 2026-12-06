@@ -72,7 +72,9 @@ import {
 } from '../core/visualizer/v3/colorRender';
 import { creativePresets } from '../core/visualizer/v2/types';
 import { VFX_KIND_IDS, VFX_KIND_LABELS, VFX_KIND_NOTES, makeVfxData, vfxSupports, type VfxControlId } from '../core/vfx/types';
+import { VFX_PHASE1_KINDS, VFX_PHASE2_KINDS } from '../core/vfx/types';
 import { VisualizerPresetModal } from './modals/VisualizerPresetModal';
+import { CompositionPresetSection } from './CompositionPresetSection';
 
 interface Props {
   controller: StudioController;
@@ -165,6 +167,7 @@ function StyleInspector({ controller, state }: { controller: StudioController; s
         {selected ? (
           <VisualizerProps layer={selected as Extract<Layer, { type: 'visualizer' }>} controller={controller} patch={patch} />
         ) : null}
+        <CompositionPresetSection controller={controller} state={state} compact />
       </div>
     </aside>
   );
@@ -393,15 +396,33 @@ function FullInspector({
                   <Icons.sparkle size={13} /> 전역 이펙트 설정 열기…
                 </button>
               )}
+              <CompositionPresetSection controller={controller} state={state} />
               <div className="section-head" style={{ marginTop: 6 }}>
                 VFX Layer
               </div>
-              <div className="field-row" data-testid="scene-vfx-add">
-                {VFX_KIND_IDS.map((kind) => (
+              <div className="field-row" style={{ flexWrap: 'wrap' }} data-testid="scene-vfx-add">
+                {VFX_PHASE1_KINDS.map((kind) => (
                   <button
                     key={kind}
                     className="btn tiny"
                     title={VFX_KIND_NOTES[kind]}
+                    data-testid={`scene-vfx-add-${kind}`}
+                    onClick={() => controller.addVfxLayer(kind)}
+                  >
+                    {VFX_KIND_LABELS[kind]}
+                  </button>
+                ))}
+              </div>
+              <div className="tiny-note" style={{ marginTop: 2 }}>
+                Phase 2 — 음악과 빛:
+              </div>
+              <div className="field-row" style={{ flexWrap: 'wrap' }} data-testid="scene-vfx-add-phase2">
+                {VFX_PHASE2_KINDS.map((kind) => (
+                  <button
+                    key={kind}
+                    className="btn tiny"
+                    title={VFX_KIND_NOTES[kind]}
+                    data-testid={`scene-vfx-add-${kind}`}
                     onClick={() => controller.addVfxLayer(kind)}
                   >
                     {VFX_KIND_LABELS[kind]}
