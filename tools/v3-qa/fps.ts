@@ -123,6 +123,10 @@ export interface FpsOptions {
   views?: string[];
   /** Frames of the long pass. */
   longFrames?: number;
+  /** Which scenario the long pass renders (default: the stacked scene). */
+  longScene?: string;
+  /** Skip the per-scenario matrix (the long pass on its own). */
+  matrix?: boolean;
 }
 
 export async function fpsMain(outDir: string, port = 4195, options: FpsOptions = {}): Promise<void> {
@@ -198,7 +202,7 @@ export async function fpsMain(outDir: string, port = 4195, options: FpsOptions =
     const audio = (await importAudio()) as number;
 
     const rows: Record<string, unknown> = {};
-    for (const scenario of scenarios()) {
+    for (const scenario of (options.matrix === false ? [] : scenarios())) {
       await page.evaluate((raw) => {
         if (!window.__ljoma.openProjectText(raw)) throw new Error('openProjectText failed');
       }, serializeProject(scenario.project));
@@ -283,7 +287,7 @@ export async function fpsMain(outDir: string, port = 4195, options: FpsOptions =
     if (options.long) {
     await page.evaluate((raw) => {
       window.__ljoma.openProjectText(raw);
-    }, serializeProject(scenarios().find((item) => item.id === 'visualizer-vfx-3-still')!.project));
+    }, serializeProject(scenarios().find((item) => item.id === (options.longScene ?? 'visualizer-vfx-3-still'))!.project));
     await importAudio();
     await page.waitForTimeout(1800);
     longRun = (await page.evaluate(async (total) => {
@@ -315,16 +319,28 @@ export async function fpsMain(outDir: string, port = 4195, options: FpsOptions =
       };
     }, longFrames)) as Record<string, unknown>;
     console.log(`${view.id} 10-min preview: ${longRun.frames} frames in ${longRun.wallSeconds}s (${longRun.renderFps} fps), heap ${(longRun.heapFirst / 1048576).toFixed(1)} → ${(longRun.heapLast / 1048576).toFixed(1)} MB ${longRun.verdict}`);
+    }
 
     results[view.id] = { viewport: view, gpu, importedTracks: audio, rows, longRun, consoleErrors: errors.slice(0, 5) };
-    }
     await context.close();
   }
 
   await browser.close();
   server.close();
-  const previousResults = (previous.results ?? {}) as Record<string, unknown>;
-  report.results = { ...previousResults, ...results };
+  // Field-level merge: a matrix-only run must not drop a previously measured
+  // 10-minute pass, and a long-only run must not blank the matrix rows.
+  const previousResults = (previous.results ?? {}) as Record<string, Record<string, unknown>>;
+  const merged: Record<string, unknown> = { ...previousResults };
+  for (const [view, entry] of Object.entries(results as Record<string, Record<string, unknown>>)) {
+    const before = previousResults[view] ?? {};
+    merged[view] = {
+      ...before,
+      ...entry,
+      rows: { ...((before.rows ?? {}) as Record<string, unknown>), ...((entry.rows ?? {}) as Record<string, unknown>) },
+      longRun: entry.longRun ?? before.longRun ?? null,
+    };
+  }
+  report.results = merged;
   writeFileSync(path.join(dir, 'browser-fps.json'), JSON.stringify(report, null, 2));
   console.log(`fps → ${path.join(dir, 'browser-fps.json')}`);
 }

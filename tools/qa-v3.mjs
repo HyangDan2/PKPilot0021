@@ -65,6 +65,8 @@ for (const step of modes) {
       long: readArg('long', '') === '1',
       views: readArg('views', '') ? readArg('views', '').split(',') : undefined,
       longFrames: readArg('frames', '') ? Number(readArg('frames', '')) : undefined,
+      longScene: readArg('longscene', '') || undefined,
+      matrix: readArg('matrix', '') === '0' ? false : undefined,
     });
     continue;
   }

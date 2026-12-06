@@ -1,6 +1,9 @@
 # LJÓMA V3 — Gate 1 Final Correction (FIX-01 … FIX-07)
 
 기준: `feat/v3-creative-effects` · 착수 기준선 `3fb11fb` · Gate 1 PoC 위 교정
+브랜치: `fix/v3-gate1-correction` — Phase 2 커밋(`5c596a2`: VFX Phase 2·Composition Presets)을
+제외하고 Gate 1 교정(FIX-01~07)과 QA 도구·문서만 `3fb11fb` 위에 올린 분리 브랜치다.
+§7의 성능·동일성 수치는 이 브랜치 빌드에서 측정한 값이다.
 정책: Pickle 단독 완결 · 신규 Visualizer/Phase 2 VFX 없음 · FFT/Audio Engine 무변경 ·
 PO 승인 전 `main` 머지·정식 배포 없음 (브랜치 커밋·푸시에서 STOP)
 
@@ -294,6 +297,7 @@ npm run build
 CHROMIUM_PATH=… node tools/qa-v3.mjs --mode vqa    --out <dir>
 node tools/qa-v3.mjs --mode perf                   --out <dir>
 node tools/qa-v3.mjs --mode fps --views desktop --long 1 --frames 18000 --out <dir>
+#   매트릭스 없이 10분 패스만: --long 1 --matrix 0 / 다른 장면: --longscene <scenario-id>
 node tools/qa-v3.mjs --mode browser                --out <dir>
 node tools/qa-v3.mjs --mode parity                 --out <dir>
 # 10분 Export(세그먼트): --segment 0..3 --segments 4 --preset veryfast
@@ -315,9 +319,9 @@ node tools/qa-v3.mjs --mode parity                 --out <dir>
 | `companion/src/canvas.ts` | Export용 Skia 버퍼 팩토리 주입 |
 | `tools/v3-qa/vqa.ts` | VQA-01~10 + R1 하네스(Before/After 동일 스크립트) |
 | `tools/v3-qa/perf.ts` | FIX-07 오프라인 매트릭스·Export·세그먼트 |
-| `tools/v3-qa/fps.ts` | FIX-07 실화면 FPS·드롭·힙·10분 Preview |
+| `tools/v3-qa/fps.ts` | FIX-07 실화면 FPS·드롭·힙·10분 Preview, `--matrix 0`/`--longscene` 선택 실행, 매트릭스·10분 결과 필드 병합 |
 | `tools/v3-qa/browser.ts` | 무조건 PASS 제거, 30fps 기준 적용 |
-| `tools/qa-v3.mjs` | vqa / perf / perf:long / fps 모드 |
+| `tools/qa-v3.mjs` | vqa / perf / perf:long / fps 모드 (`--matrix`, `--longscene` 전달) |
 | `tests/unit/v3-gate1-correction.test.ts` | FIX-01~06 회귀 79건 |
 
 ---
@@ -332,3 +336,6 @@ node tools/qa-v3.mjs --mode parity                 --out <dir>
    테스트와 크롭 이미지로 확인했으며, 자동 픽셀 판정은 후속 과제.
 6. 10분 Export는 veryfast·4세그먼트 concat으로 측정(medium 전체 파일은 외삽 약 22분).
 7. `main` 머지·정식 배포·Phase 2 VFX·신규 Visualizer는 워크오더에 따라 착수하지 않았다(의도된 STOP).
+8. 같은 QA를 Phase 2 커밋 위에서 다시 돌린 수치(PSNR 37.17 dB, 4-VFX 실화면 20.2fps 등)는
+   `feat/v3-creative-effects`의 `0535a09`(문서)·`6ea33fc`(FPS 리포트)에 기록돼 있다. 이 브랜치의
+   코드는 Phase 2를 포함하지 않으므로 §7 수치와 그 표를 그대로 비교하지 않는다.
