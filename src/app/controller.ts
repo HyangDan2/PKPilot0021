@@ -33,7 +33,7 @@ import { silentFrame, smoothFrame, buildFrame, type VisualizerFrame } from '../c
 import { monoMix } from '../core/visualizer/fft';
 import { ensureImage, loadedImage } from '../core/render/images';
 import type { LyricsView } from '../core/render/lyrics';
-import { analysisAtTimeline, lyricsAt } from '../core/render/sources';
+import { analysisAtTimeline, lyricsAt, visualizerWarmup } from '../core/render/sources';
 import { tokensAt } from '../core/render/tokens';
 import { renderFrame, sceneAt, type SceneSnapshot } from '../core/render/frame';
 import { ensureVideo, syncVideo, videoFor, videoReady } from '../core/render/video';
@@ -1327,7 +1327,16 @@ export class StudioController {
     // Same shared window the offline renderer uses (crossfades sum both clips).
     const source = analysisAtTimeline((id) => this.analysisAudio(id), timeline, time, config.fftSize);
     if (!source) return null;
-    const frame = buildFrame(source, config, progress, time);
+    // A paused preview is a still, and a still has to show what the exported
+    // still shows: the smoothing chain warmed from 1.5 s before this moment
+    // (Reactive Polish 02). Returning the raw frame here made an audio-reactive
+    // layer — the Aurora Mist veil, a pulsing glow — visibly brighter or dimmer
+    // on the canvas than in the file, because the render warms the chain and
+    // the canvas did not.
+    const frame =
+      config.smoothing > 0.001
+        ? visualizerWarmup((id) => this.analysisAudio(id), timeline, config, time) ?? buildFrame(source, config, progress, time)
+        : buildFrame(source, config, progress, time);
     this.lastFrameKey = key;
     this.lastFrame = frame;
     return frame;

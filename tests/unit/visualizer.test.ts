@@ -127,4 +127,20 @@ describe('visualizer frames', () => {
     expect(smoothed.bars[0]).toBeGreaterThan(0);
     expect(smoothed.bars.length).toBe(VISUALIZER_BARS);
   });
+
+  it('attacks near-instantly and releases slowly (Reactive Polish 02)', () => {
+    const base = silentFrame(0, 0);
+    const loud = { ...base, bars: new Float32Array(VISUALIZER_BARS).fill(1), peak: 1, level: 1 };
+    for (const amount of [0.3, 0.72]) {
+      const rising = smoothFrame(base, loud, amount);
+      const falling = smoothFrame(loud, base, amount);
+      // The transient is on screen on the first frame…
+      expect(rising.bars[0]).toBeGreaterThan(0.75);
+      expect(rising.bars[0]).toBeGreaterThan(falling.bars[0]);
+    }
+    // A very high smoothing still softens the attack on purpose (silky styles).
+    expect(smoothFrame(base, loud, 0.9).bars[0]).toBeGreaterThan(0.6);
+    // …and with no smoothing the frame passes through unchanged.
+    expect(smoothFrame(base, loud, 0).bars[0]).toBe(1);
+  });
 });

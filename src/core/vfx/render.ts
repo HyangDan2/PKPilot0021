@@ -33,9 +33,13 @@ export interface VfxAudio {
   mid: number;
   treble: number;
   level: number;
+  /** Low-end pulse (bass + transient peak), 0…1 — the kick, not the body. */
+  pulse?: number;
+  /** 0…1 transient above the running loudness — a hit, not a level. */
+  beat?: number;
 }
 
-export const SILENT_AUDIO: VfxAudio = { bass: 0, mid: 0, treble: 0, level: 0 };
+export const SILENT_AUDIO: VfxAudio = { bass: 0, mid: 0, treble: 0, level: 0, pulse: 0, beat: 0 };
 
 /** The audio the effects may react to, read from the shared analysis. */
 export function vfxAudio(analysis: AudioAnalysis | null | undefined): VfxAudio {
@@ -45,6 +49,8 @@ export function vfxAudio(analysis: AudioAnalysis | null | undefined): VfxAudio {
     mid: clamp01(analysis.mid ?? 0),
     treble: clamp01(analysis.treble ?? 0),
     level: clamp01(analysis.energy ?? 0),
+    pulse: clamp01(analysis.bassPulse ?? analysis.bass ?? 0),
+    beat: clamp01(analysis.beat ?? 0),
   };
 }
 
@@ -62,7 +68,11 @@ function driverFor(kind: VfxKind, audio: VfxAudio): number {
   if (kind === 'shockwave') return clamp01(bass * 0.72 + level * 0.28);
   if (kind === 'light-streak') return clamp01(mid * 0.4 + treble * 0.34 + level * 0.26);
   if (kind === 'prism-light') return clamp01(treble * 0.58 + mid * 0.42);
-  return clamp01(bass * 0.45 + mid * 0.35 + level * 0.2);
+  // Aurora Mist (Reactive Polish 02): the veil follows the whole gesture of the
+  // moment — the loudness of the window, the transient above the running peak,
+  // and the bass body underneath — so a kick makes the curtains flare and a
+  // quiet bar lets them fall back to a faint drift.
+  return clamp01(level * 0.6 + meter(audio.beat ?? 0) * 0.25 + meter(audio.pulse ?? 0) * 0.15);
 }
 
 /** Deterministic 0…1 hash local to one effect field. */
@@ -198,10 +208,11 @@ export function lensFlareGhosts(data: VfxData, box: VfxBox, time: number, audio:
  * frame and dies at both sides.
  *
  * Everything is a pure function of `(seed, index, time)` — the clock the preview
- * and the offline renderer share — and the veil reads only the controls the
- * Inspector offers: Intensity, Speed, Scale and Color. `density`, `direction`,
- * `color2`, `audioReactive` and `sensitivity` are deliberately ignored: a stored
- * value with no control must not change the picture.
+ * and the offline renderer share — plus, for the reactive pass, the analysis of
+ * that same moment. The veil reads only the controls the Inspector offers:
+ * Intensity, Speed, Opacity, Scale, Color, Blend Mode, Audio Reactive and
+ * Sensitivity. `density`, `direction` and `color2` are deliberately ignored: a
+ * stored value with no control must not change the picture.
  */
 export interface MistPuff {
   x: number;
@@ -255,12 +266,23 @@ export function auroraMistPalette(data: VfxData): string[] {
 /**
  * Every soft ellipse of the veil, far sheet first. Deterministic for the same
  * seed and time; `time` sways each curtain and carries the wash sideways.
+ *
+ * Reactive Polish 02 — the veil listens. `audio` (the analysis of the same
+ * timeline moment the frame is drawn at) swells the curtain length, brightens
+ * the alpha and widens the sway on every low-end pulse, so the aurora rises and
+ * dims with the song instead of drifting at one fixed brightness. The driver is
+ * read from `data.audioReactive` / `data.sensitivity`; with the switch off, or
+ * with a silent `audio`, every puff is exactly the Polish 01 picture.
  */
-export function auroraMistPuffs(data: VfxData, box: VfxBox, time: number): MistPuff[] {
+export function auroraMistPuffs(data: VfxData, box: VfxBox, time: number, audio: VfxAudio = SILENT_AUDIO): MistPuff[] {
   const intensity = clamp(data.intensity, 0, 2);
   if (intensity <= 0.001) return [];
   const speed = clamp(data.speed, 0, 3);
   const scale = clamp(data.scale, 0.2, 3);
+  // A curve, not a gain: the driver sits around 0.35 in a quiet bar and near
+  // 0.95 on a hit, and the exponent turns that into ~0.1 / ~0.65 of reaction —
+  // the difference between a drifting wash and a curtain that flares.
+  const react = data.audioReactive ? clamp01(data.sensitivity * Math.pow(driverFor('aurora-mist', audio), 1.6)) : 0;
   const base = hexToHsl(data.color);
   const saturation = clamp(base.s, 0.22, MIST_SATURATION);
   const puffs: MistPuff[] = [];
@@ -284,7 +306,7 @@ export function auroraMistPuffs(data: VfxData, box: VfxBox, time: number): MistP
       y,
       rx,
       ry,
-      alpha: intensity * 0.12 * (0.6 + hash(data, salt, 7) * 0.7),
+      alpha: intensity * (1 + 2.2 * react) * 0.12 * (0.6 + hash(data, salt, 7) * 0.7),
       color: hslToHex(hue, saturation * 0.8, 0.6 + hash(data, salt, 8) * 0.08),
       color2: hslToHex(hue + 22, saturation * 0.7, 0.5),
     });
@@ -292,15 +314,21 @@ export function auroraMistPuffs(data: VfxData, box: VfxBox, time: number): MistP
 
   for (let depthIndex = 0; depthIndex < MIST_DEPTHS.length; depthIndex += 1) {
     const sheet = MIST_DEPTHS[depthIndex];
+    // The near sheets answer the beat most: they are the ones close enough to
+    // read as light instead of as background weather.
+    const sheetReact = Math.min(1, react * (0.45 + depthIndex * 0.3));
+    const reactLength = 1 + 0.9 * sheetReact;
+    const reactAlpha = 1 + 1.8 * sheetReact;
+    const reactSway = 1 + 1.1 * sheetReact;
     for (let curtain = 0; curtain < sheet.curtains; curtain += 1) {
       const salt = depthIndex * 100 + curtain * 7;
-      const length = box.h * sheet.reach * (0.3 + hash(data, salt, 1) * 1.15) * (0.8 + 0.2 * size);
+      const length = box.h * sheet.reach * (0.3 + hash(data, salt, 1) * 1.15) * (0.8 + 0.2 * size) * reactLength;
       const top = -box.h * 0.5 - box.h * (0.04 + hash(data, salt, 2) * 0.06);
       const x0 =
         -box.w / 2 + box.w * (-0.04 + ((curtain + 0.5) / sheet.curtains) * 1.08 + (hash(data, salt, 3) - 0.5) * 0.16);
-      const rx = Math.max(6, box.w * sheet.rx * (0.55 + hash(data, salt, 4) * 1.05) * size);
-      const ry = Math.max(12, box.h * sheet.ry * (0.7 + hash(data, salt, 5) * 0.7) * size);
-      const sway = box.w * (0.06 + hash(data, salt, 6) * 0.09) * (0.6 + speed * 0.7);
+      const rx = Math.max(6, box.w * sheet.rx * (0.55 + hash(data, salt, 4) * 1.05) * size * (1 + 0.35 * sheetReact));
+      const ry = Math.max(12, box.h * sheet.ry * (0.7 + hash(data, salt, 5) * 0.7) * size * reactLength);
+      const sway = box.w * (0.06 + hash(data, salt, 6) * 0.09) * (0.6 + speed * 0.7) * reactSway;
       const breath = 0.9 + 0.1 * Math.sin(TAU * (time * (0.03 + speed * 0.02) + hash(data, salt, 10)));
       const phase = hash(data, salt, 7) * TAU;
       const hue = base.h + sheet.hue + (hash(data, salt, 8) - 0.5) * 18;
@@ -313,7 +341,7 @@ export function auroraMistPuffs(data: VfxData, box: VfxBox, time: number): MistP
         const v = (segment + 0.5) / segments;
         // Full just under the top, gone by the foot.
         const profile = Math.pow(clamp01(1 - v), 1.7) * Math.min(1, (v + 0.14) / 0.14);
-        const alpha = intensity * sheet.alpha * weight * breath * profile * (0.55 + hash(data, salt2, 1) * 0.75);
+        const alpha = intensity * sheet.alpha * weight * breath * profile * reactAlpha * (0.55 + hash(data, salt2, 1) * 0.75);
         if (alpha <= 0.003) continue;
         const x =
           x0 +
@@ -800,8 +828,8 @@ function mistSprite(color: string, color2: string): TileCanvasLike | null {
   return canvas;
 }
 
-function drawAuroraMist(ctx: Ctx, data: VfxData, box: VfxBox, time: number, _audio: VfxAudio): void {
-  const puffs = auroraMistPuffs(data, box, time);
+function drawAuroraMist(ctx: Ctx, data: VfxData, box: VfxBox, time: number, audio: VfxAudio): void {
+  const puffs = auroraMistPuffs(data, box, time, audio);
   if (!puffs.length) return;
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';

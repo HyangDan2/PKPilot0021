@@ -56,7 +56,7 @@ export const VFX_KIND_SHORT: Record<VfxKind, string> = {
 export const VFX_KIND_NOTES: Record<VfxKind, string> = {
   stardust: '부유하는 발광 입자 — 음악의 저역에 반응해 반짝임이 커집니다',
   'lens-flare': '광학 플레어와 빛의 반짝임 — 렌즈 고스트·방사광·가로 스트리크',
-  'aurora-mist': '상단에서 흐르는 얇은 오로라 안개 — 경계 없이 번지는 다층 커튼',
+  'aurora-mist': '상단에서 흐르는 얇은 오로라 안개 — 저역 펄스에 맞춰 밝기와 커튼 높이가 살아 움직입니다',
   shockwave: '음악의 저역에 반응하는 동심원 충격파 — 비트마다 파면이 퍼집니다',
   'light-streak': '유려하게 흐르는 빛 궤적 — 휘어진 스트리크와 발광 헤드',
   'prism-light': '프리즘 광학 분산 — 빛줄기가 유리에서 갈라져 스펙트럼 팬으로 퍼집니다',
@@ -101,10 +101,10 @@ export const VFX_CONTROL_LABELS: Record<VfxControlId, string> = {
 export const VFX_CONTROLS: Record<VfxKind, VfxControlId[]> = {
   stardust: ['intensity', 'density', 'speed', 'scale', 'direction', 'color', 'opacity', 'blend', 'audioReactive', 'sensitivity'],
   'lens-flare': ['intensity', 'density', 'speed', 'scale', 'direction', 'color', 'color2', 'opacity', 'blend', 'audioReactive', 'sensitivity'],
-  // Aurora Mist Polish 01: the veil is rebuilt around six controls only. Density,
-  // Direction, Accent Color, Audio Reactive and Sensitivity are no longer read
-  // by this effect, so the Inspector must not offer them.
-  'aurora-mist': ['intensity', 'speed', 'opacity', 'scale', 'color', 'blend'],
+  // Aurora Mist Polish 01 trimmed the veil to the six controls it read. Reactive
+  // Polish 02 wires the veil to the music, so it reads Audio Reactive and
+  // Sensitivity again — the rest (Density, Direction, Accent Colour) stay out.
+  'aurora-mist': ['intensity', 'speed', 'opacity', 'scale', 'color', 'blend', 'audioReactive', 'sensitivity'],
   shockwave: ['intensity', 'density', 'speed', 'scale', 'color', 'color2', 'opacity', 'blend', 'audioReactive', 'sensitivity'],
   'light-streak': ['intensity', 'density', 'speed', 'scale', 'direction', 'color', 'color2', 'opacity', 'blend', 'audioReactive', 'sensitivity'],
   'prism-light': ['intensity', 'density', 'speed', 'scale', 'direction', 'color', 'color2', 'opacity', 'blend', 'audioReactive', 'sensitivity'],

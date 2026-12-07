@@ -345,9 +345,19 @@ describe('v3 — VFX layer', () => {
     expect(VFX_CONTROLS['aurora-mist']).toContain('speed');
     expect(vfxSupports('stardust', 'color2')).toBe(false);
     expect(vfxSupports('lens-flare', 'color2')).toBe(true);
-    // Aurora Mist Polish 01 exposes exactly the six controls it reads.
-    expect(VFX_CONTROLS['aurora-mist']).toEqual(['intensity', 'speed', 'opacity', 'scale', 'color', 'blend']);
-    for (const control of ['density', 'direction', 'color2', 'audioReactive', 'sensitivity'] as const) {
+    // Reactive Polish 02: the veil is audio-reactive, so it reads the switch
+    // and its sensitivity again; the controls it still does not read stay out.
+    expect(VFX_CONTROLS['aurora-mist']).toEqual([
+      'intensity',
+      'speed',
+      'opacity',
+      'scale',
+      'color',
+      'blend',
+      'audioReactive',
+      'sensitivity',
+    ]);
+    for (const control of ['density', 'direction', 'color2'] as const) {
       expect(vfxSupports('aurora-mist', control)).toBe(false);
     }
   });
@@ -459,7 +469,7 @@ describe('v3 — VFX layer', () => {
       const data = makeVfxData('aurora-mist');
       const plain = auroraMistPuffs(data, box, 3);
       // Stored values with no control must not change the picture.
-      const stored = makeVfxData('aurora-mist', { density: 0, direction: 210, color2: '#ff00ff', audioReactive: false, sensitivity: 0 });
+      const stored = makeVfxData('aurora-mist', { density: 0, direction: 210, color2: '#ff00ff' });
       expect(auroraMistPuffs(stored, box, 3)).toEqual(plain);
       // …and the ones it does offer do.
       expect(auroraMistPuffs(makeVfxData('aurora-mist', { intensity: 0 }), box, 3)).toEqual([]);
@@ -469,6 +479,38 @@ describe('v3 — VFX layer', () => {
       expect(faster).not.toEqual(slower);
       expect(auroraMistPuffs(makeVfxData('aurora-mist', { scale: 2 }), box, 3)).not.toEqual(plain);
       expect(auroraMistPuffs(makeVfxData('aurora-mist', { color: '#a9e8c4' }), box, 3)).not.toEqual(plain);
+    });
+
+    /** A quiet bar and a kick, in the shape the renderer hands the effect. */
+    const quietAudio = { bass: 0.15, mid: 0.1, treble: 0.05, level: 0.08, pulse: 0.15, beat: 0 };
+    const loudAudio = { bass: 0.95, mid: 0.7, treble: 0.55, level: 1, pulse: 0.98, beat: 1 };
+    const totalAlpha = (puffs: ReturnType<typeof auroraMistPuffs>) => puffs.reduce((sum, puff) => sum + puff.alpha, 0);
+
+    it('is audio-reactive by default: a kick flares the veil and a quiet bar lets it fall back', () => {
+      const data = makeVfxData('aurora-mist');
+      expect(data.audioReactive).toBe(true);
+      const quiet = auroraMistPuffs(data, box, 3, quietAudio);
+      const loud = auroraMistPuffs(data, box, 3, loudAudio);
+      // Brighter overall…
+      expect(totalAlpha(loud)).toBeGreaterThan(totalAlpha(quiet) * 1.3);
+      // …and the curtains reach further down the frame.
+      const deepest = (puffs: ReturnType<typeof auroraMistPuffs>) => Math.max(...puffs.map((puff) => puff.y + puff.ry));
+      expect(deepest(loud)).toBeGreaterThan(deepest(quiet) * 1.05);
+      // Deterministic for the same moment and the same music.
+      expect(auroraMistPuffs(data, box, 3, loudAudio)).toEqual(loud);
+      // A silent window is the Polish 01 picture: no reaction out of nothing.
+      const silentAudio = { bass: 0, mid: 0, treble: 0, level: 0, pulse: 0, beat: 0 };
+      expect(auroraMistPuffs(data, box, 3, silentAudio)).toEqual(auroraMistPuffs(data, box, 3));
+    });
+
+    it('ignores the music completely when Audio Reactive is off', () => {
+      const off = makeVfxData('aurora-mist', { audioReactive: false });
+      expect(auroraMistPuffs(off, box, 3, loudAudio)).toEqual(auroraMistPuffs(off, box, 3));
+      // Sensitivity is the strength of the reaction, so it changes the picture
+      // only while the switch is on.
+      const soft = makeVfxData('aurora-mist', { sensitivity: 0.1 });
+      const hard = makeVfxData('aurora-mist', { sensitivity: 2 });
+      expect(totalAlpha(auroraMistPuffs(hard, box, 3, loudAudio))).toBeGreaterThan(totalAlpha(auroraMistPuffs(soft, box, 3, loudAudio)));
     });
 
     it('keeps the palette in one cool family', () => {

@@ -196,8 +196,15 @@ function ringUnits(count: number, rect: PixelRect, radiusFrac: number, trueCircl
       ny,
       tx: txRaw / tLen,
       ty: tyRaw / tLen,
-      outLen: Math.max(2, s1),
-      inLen: Math.max(2, -s2),
+      // Reactive Polish 02 — a unit needs room to hit. With the ring drawn at
+      // 0.78 of its extent, the distance from the ring to the box edge is only
+      // ~22 % of the radius, so a full-scale bar grew by a few dozen pixels and
+      // every bar looked the same length (the CHROMA picket fence). The reach
+      // now has a floor of 45 % of the local radius: a quiet bar still sits in
+      // its ring, a peak runs out well past it, and the music finally shows in
+      // the picture. The layer box is not a clip, so the extra length is drawn.
+      outLen: Math.max(2, Math.max(s1, Math.hypot(px, py) * 0.45)),
+      inLen: Math.max(2, Math.max(-s2, Math.hypot(px, py) * 0.45)),
       arc: perimeter / count,
       angle,
     });
@@ -441,9 +448,12 @@ function drawRow(
         ctx.strokeStyle = shade;
         ctx.fillStyle = shade;
       }
-      // A small always-on base keeps the row legible in quiet passages, which
-      // is the restrained look the reference asks for (PURE).
-      const length = Math.max(hair, (0.16 + 0.84 * value) * (mirrored ? span / 2 : span));
+      // A small always-on base keeps the row legible in quiet passages. It used
+      // to be 0.16, which left a fifth of the slot drawn on silence and made a
+      // loud hit differ from a quiet bar by less than half the row; at 0.08 the
+      // same hit now starts from a stub and runs the whole slot (Reactive
+      // Polish 02), so the row reads as a row of hits instead of a picket fence.
+      const length = Math.max(hair, (0.08 + 0.92 * value) * (mirrored ? span / 2 : span));
       if (mirrored) {
         paintUnit(x, center, center - length);
         paintUnit(x, center, center + length);
@@ -633,7 +643,7 @@ function drawRing(
         if (direction === 'outward') {
           // A small always-on base keeps a dense rounded ring readable in the
           // quiet bars instead of breaking into a dotted outline.
-          const length = Math.max(2, (0.18 + 0.82 * value) * unit.outLen);
+          const length = Math.max(2, (0.12 + 0.88 * value) * unit.outLen);
           roundedRect(ctx, -halfWidth, 0, halfWidth * 2, length, radius);
           ctx.fill();
         } else if (direction === 'inward') {
@@ -677,8 +687,10 @@ function drawRing(
           ? 1 - asym + asym * (0.14 + 1.55 * Math.pow(0.5 + 0.5 * Math.cos(unit.angle - biasAngle), 2.4))
           : 1;
       // A small always-on base keeps the ring legible between hits; the music
-      // then only has to extend a hairline that is already there.
-      const base = 0.18 + 0.82 * value;
+      // then extends a hairline that is already there. Reactive Polish 02 drops
+      // the base from 0.18 to 0.08: the old floor was most of what a CHROMA bar
+      // ever showed, so quiet and loud bars drew the same length.
+      const base = 0.08 + 0.92 * value;
       const length = reach * base * asymGain * (direction === 'both' ? 0.55 : 1);
       const x0 = unit.x + nx * gap;
       const y0 = unit.y + ny * gap;
@@ -1697,7 +1709,12 @@ export function drawVisualizerV2(ctx: Ctx, frame: VisualizerFrame, config: Visua
   // 'lighter') with seamless fallback to single-pass shadowBlur in headless tests.
   // V3 — the colour system's own Glow Intensity multiplies the geometry's glow,
   // so bloom can be tuned without touching the shape's settings.
-  const glowAmount = clamp01((config.glow ?? 0) * glowIntensityOf(config));
+  // A kick blooms: the halo breathes with the low end instead of sitting at one
+  // brightness for the whole song (Reactive Polish 02). It is the same pure
+  // function of the frame as every other value here, so the export blooms the
+  // same way the preview does.
+  const bloomPulse = Math.pow(clamp01(frame.bass ?? 0), 2);
+  const glowAmount = clamp01((config.glow ?? 0) * glowIntensityOf(config) * (1 + 0.6 * bloomPulse));
   if (glowAmount > 0.001) {
     const usedMultiPass = drawMultiPassBloom(
       ctx,

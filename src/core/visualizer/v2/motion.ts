@@ -60,45 +60,53 @@ export const MOTION_PROFILES: Record<VisualizerMotionStyleId, MotionProfile> = {
   // breathes and keeps almost no echo, DREAMY flows with a wide travelling
   // ripple, BOUNCY snaps with a visible overshoot, DRAMATIC hits hard and
   // recovers at once so the spikes stay sharp instead of smearing.
+  //
+  // Reactive Polish 02 — the first pass looked tame on real music: a bar only
+  // reached ~45 % of its slot on a loud track, and a kick moved it by a few
+  // pixels. The gains below are raised (and the transfer curves expanded, i.e.
+  // `contrast` < 1) so a peak fills its slot and steps past it while a quiet
+  // passage still reads as quiet; `punch` now lands on an already-sharpened
+  // bass meter (see `modulateBars`), which is what turns the kick into a pulse
+  // instead of a slow swell.
   serene: {
-    amplitude: 0.74,
-    contrast: 0.9,
-    smoothness: 0.55,
+    amplitude: 0.98,
+    contrast: 0.82,
+    smoothness: 0.2,
     trail: 0.16,
     layers: 1,
     travel: 0.03,
     travelAmount: 0.05,
-    overshoot: 0.01,
+    overshoot: 0.02,
     breathe: 0.05,
     breatheRate: 0.07,
     sway: 0.003,
     swayRate: 0.09,
-    punch: 0.08,
+    punch: 0.36,
     swell: 0.02,
     swellRate: 0.06,
     spin: 0.03,
   },
   dreamy: {
-    amplitude: 0.88,
-    contrast: 0.9,
-    smoothness: 0.8,
+    amplitude: 1.1,
+    contrast: 0.86,
+    smoothness: 0.48,
     trail: 0.35,
     layers: 2,
     travel: 0.18,
     travelAmount: 0.22,
-    overshoot: 0.04,
+    overshoot: 0.05,
     breathe: 0.09,
     breatheRate: 0.09,
     sway: 0.01,
     swayRate: 0.11,
-    punch: 0.1,
+    punch: 0.32,
     swell: 0.05,
     swellRate: 0.08,
     spin: 0.08,
   },
   bouncy: {
-    amplitude: 1.02,
-    contrast: 1.18,
+    amplitude: 1.14,
+    contrast: 1.12,
     smoothness: 0.16,
     trail: 0.1,
     layers: 1,
@@ -109,14 +117,14 @@ export const MOTION_PROFILES: Record<VisualizerMotionStyleId, MotionProfile> = {
     breatheRate: 0.26,
     sway: 0.005,
     swayRate: 0.5,
-    punch: 0.32,
+    punch: 0.5,
     swell: 0.02,
     swellRate: 0.3,
     spin: 0,
   },
   groovy: {
-    amplitude: 1,
-    contrast: 1.05,
+    amplitude: 1.14,
+    contrast: 1,
     smoothness: 0.32,
     trail: 0.24,
     layers: 2,
@@ -127,32 +135,32 @@ export const MOTION_PROFILES: Record<VisualizerMotionStyleId, MotionProfile> = {
     breatheRate: 0.2,
     sway: 0.018,
     swayRate: 0.55,
-    punch: 0.2,
+    punch: 0.44,
     swell: 0.04,
     swellRate: 0.2,
     spin: 0.14,
   },
   powerful: {
-    amplitude: 1.12,
-    contrast: 1.3,
+    amplitude: 1.2,
+    contrast: 1.22,
     smoothness: 0.12,
     trail: 0.18,
     layers: 1,
     travel: 0.05,
     travelAmount: 0.06,
-    overshoot: 0.16,
+    overshoot: 0.18,
     breathe: 0.04,
     breatheRate: 0.3,
     sway: 0,
     swayRate: 0,
-    punch: 0.55,
+    punch: 0.66,
     swell: 0.06,
     swellRate: 0.5,
     spin: 0,
   },
   dramatic: {
-    amplitude: 1.18,
-    contrast: 1.5,
+    amplitude: 1.28,
+    contrast: 1.4,
     smoothness: 0.34,
     trail: 0.2,
     layers: 2,
@@ -163,7 +171,7 @@ export const MOTION_PROFILES: Record<VisualizerMotionStyleId, MotionProfile> = {
     breatheRate: 0.06,
     sway: 0.014,
     swayRate: 0.15,
-    punch: 0.4,
+    punch: 0.56,
     swell: 0.08,
     swellRate: 0.06,
     spin: 0.1,
@@ -234,8 +242,13 @@ export function modulateBars(
   const lag = layer * 0.045 * speed;
   const breathe = 1 + profile.breathe * Math.sin(TAU * profile.breatheRate * t - lag * TAU);
   const swell = 1 + profile.swell * Math.sin(TAU * profile.swellRate * t - lag * TAU * 0.5);
+  // Kick, not swell: the bass meter is dB-mapped and therefore bunched near
+  // the top on most masters (a quiet bar and a kick both sat around 0.8), so
+  // raising it to a power separates the pulse from the body of the song. The
+  // 2.4 exponent is what makes a kick snap out and fall back between hits.
   const bass = clamp01(frame.bass ?? 0);
-  const punch = 1 + profile.punch * Math.pow(bass, 1.7) * (layer ? 0.6 : 1);
+  const pulse = Math.pow(bass, 2.4);
+  const punch = 1 + profile.punch * pulse * (layer ? 0.6 : 1);
   const staticGain = profile.amplitude * punch;
   const level = options.normalize ? headroom / Math.max(0.05, staticGain) : 1;
   const gain = profile.amplitude * intensity * breathe * swell * punch * level;
@@ -294,15 +307,18 @@ export interface ShapeShift {
 /** Whole-shape movement of a motion style at a moment (deterministic). */
 export function shapeShift(
   profile: MotionProfile,
-  frame: Pick<VisualizerFrame, 'time' | 'level'>,
+  frame: Pick<VisualizerFrame, 'time' | 'level' | 'bass'>,
   speed = 1,
 ): ShapeShift {
   const t = frame.time * Math.max(0.05, speed);
   const level = clamp01(frame.level ?? 0);
+  // The whole shape breathes with the kick: a ring that swells a few percent
+  // on every bass hit reads as one instrument rather than as a row of meters.
+  const pulse = Math.pow(clamp01(frame.bass ?? 0), 2.2);
   return {
     dx: profile.sway * Math.sin(TAU * profile.swayRate * t),
     dy: profile.sway * 0.6 * Math.cos(TAU * profile.swayRate * t * 0.8),
     rotation: profile.spin * Math.sin(TAU * 0.07 * t + 0.6),
-    scale: 1 + 0.02 * profile.punch * level,
+    scale: 1 + 0.09 * profile.punch * (0.35 + 0.65 * level) * pulse,
   };
 }

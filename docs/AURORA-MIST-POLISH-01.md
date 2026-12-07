@@ -1,5 +1,8 @@
 # LJÓMA — Aurora Mist Polish 01
 
+> 후속: `docs/REACTIVE-POLISH-02.md` — 오로라를 오디오 리액티브로 연결하고 비주얼라이저 FFT
+> 반응을 강화한 작업. 이 문서의 Polish 01 상태는 그 작업의 기준선이다.
+
 `WORK ORDER — LJÓMA Single Effect Polish 01 (Aurora Mist Only)` 수행 기록.
 기준 `feat/v3-creative-effects` @ `5c596a2`, 브랜치 `fix/aurora-mist-polish`.
 `main`·`gh-pages` 병합·배포 없음. 원격 push 후 정지(STOP).

@@ -26,8 +26,10 @@ Blend 기본값은 빛 계열 `lighter`, 안개·프리즘은 `screen`.
 ## 2. Gate 1 시각 보완
 
 > **Polish 01에서 다시 설계됨.** 아래 Gate 2 설명은 역사 기록이다. Aurora Mist는 이제 가로 밴드가
-> 아니라 상단에서 늘어지는 세로 커튼(원경·중경·근경 3겹)으로 그려지고, 컨트롤은 Intensity·Speed·
-> Opacity·Scale·Color·Blend Mode 6종만 노출한다. `docs/AURORA-MIST-POLISH-01.md` 참조.
+> 아니라 상단에서 늘어지는 세로 커튼(원경·중경·근경 3겹)으로 그려진다. Polish 01은 컨트롤을
+> Intensity·Speed·Opacity·Scale·Color·Blend Mode 6종으로 줄였고(`docs/AURORA-MIST-POLISH-01.md`),
+> Reactive Polish 02가 여기에 **Audio Reactive 토글(+ Sensitivity)** 을 더해 오로라가 음악의
+> 에너지·킥에 맞춰 밝기와 커튼 높이를 바꾼다. `docs/REACTIVE-POLISH-02.md` 참조.
 
 **Aurora Mist — 경계 없는 안개.** Gate 1은 밴드마다 테이퍼된 다각형을 세로 그라디언트로 채웠고,
 그 실루엣이 "반투명 띠"로 보였다. 지금은 밴드를 따라 놓인 부드러운 원형 퍼프(알파가 자기 반경에서
