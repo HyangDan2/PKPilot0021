@@ -115,7 +115,7 @@ Gate 2의 같은 측정은 안개 단독 4.16 ms였다 — 스프라이트 경�
 - `video/` — 10초 MP4 8종 (정지 배경 · 영상 배경 · 잔잔한 곡 · 드라마틱한 곡 × 안개만 / +비주얼라이저), `report.json`
 - `motion/` — 4초 모션 클립과 1초 간격 6컷 스트립
 - `screenshots/` — 데스크톱 1440×900, 모바일 390×844, 인스펙터(Aurora Mist 선택), 팔레트 적용 화면
-- `browser/` — `checks.json`(15항목), `metrics.json`, `preview.png`, 프로젝트 파일
+- `browser/` — `checks.json`(16항목), `metrics.json`, `preview.png`, 프로젝트 파일
 - `parity/` — `preview.png` / `export.png` / `parity.json`
 - `perf/perf.json`
 
