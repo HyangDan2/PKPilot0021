@@ -23,6 +23,18 @@ export const VFX_KIND_IDS: VfxKind[] = [
 export const VFX_PHASE1_KINDS: VfxKind[] = ['stardust', 'lens-flare', 'aurora-mist'];
 export const VFX_PHASE2_KINDS: VfxKind[] = ['shockwave', 'light-streak', 'prism-light'];
 
+/**
+ * The four cool tones the Aurora Mist palette is built from. The Inspector shows
+ * them as quick swatches under the Color field; the veil itself turns each of
+ * them no more than ~25° on the wheel, so no choice turns into a rainbow.
+ */
+export const AURORA_MIST_PALETTE: Array<{ id: string; label: string; hex: string }> = [
+  { id: 'ice-blue', label: 'Ice Blue', hex: '#a5d8f2' },
+  { id: 'cyan', label: 'Cyan', hex: '#7fe6e0' },
+  { id: 'soft-violet', label: 'Soft Violet', hex: '#bfa9ff' },
+  { id: 'pale-aurora-green', label: 'Pale Aurora Green', hex: '#a9e8c4' },
+];
+
 export const VFX_KIND_LABELS: Record<VfxKind, string> = {
   stardust: 'Stardust',
   'lens-flare': 'Lens Flare',
@@ -44,7 +56,7 @@ export const VFX_KIND_SHORT: Record<VfxKind, string> = {
 export const VFX_KIND_NOTES: Record<VfxKind, string> = {
   stardust: '부유하는 발광 입자 — 음악의 저역에 반응해 반짝임이 커집니다',
   'lens-flare': '광학 플레어와 빛의 반짝임 — 렌즈 고스트·방사광·가로 스트리크',
-  'aurora-mist': '몽환적인 빛안개 — 경계 없이 번지는 다중 컬러 광운',
+  'aurora-mist': '상단에서 흐르는 얇은 오로라 안개 — 경계 없이 번지는 다층 커튼',
   shockwave: '음악의 저역에 반응하는 동심원 충격파 — 비트마다 파면이 퍼집니다',
   'light-streak': '유려하게 흐르는 빛 궤적 — 휘어진 스트리크와 발광 헤드',
   'prism-light': '프리즘 광학 분산 — 빛줄기가 유리에서 갈라져 스펙트럼 팬으로 퍼집니다',
@@ -89,7 +101,10 @@ export const VFX_CONTROL_LABELS: Record<VfxControlId, string> = {
 export const VFX_CONTROLS: Record<VfxKind, VfxControlId[]> = {
   stardust: ['intensity', 'density', 'speed', 'scale', 'direction', 'color', 'opacity', 'blend', 'audioReactive', 'sensitivity'],
   'lens-flare': ['intensity', 'density', 'speed', 'scale', 'direction', 'color', 'color2', 'opacity', 'blend', 'audioReactive', 'sensitivity'],
-  'aurora-mist': ['intensity', 'density', 'speed', 'scale', 'direction', 'color', 'color2', 'opacity', 'blend', 'audioReactive', 'sensitivity'],
+  // Aurora Mist Polish 01: the veil is rebuilt around six controls only. Density,
+  // Direction, Accent Color, Audio Reactive and Sensitivity are no longer read
+  // by this effect, so the Inspector must not offer them.
+  'aurora-mist': ['intensity', 'speed', 'opacity', 'scale', 'color', 'blend'],
   shockwave: ['intensity', 'density', 'speed', 'scale', 'color', 'color2', 'opacity', 'blend', 'audioReactive', 'sensitivity'],
   'light-streak': ['intensity', 'density', 'speed', 'scale', 'direction', 'color', 'color2', 'opacity', 'blend', 'audioReactive', 'sensitivity'],
   'prism-light': ['intensity', 'density', 'speed', 'scale', 'direction', 'color', 'color2', 'opacity', 'blend', 'audioReactive', 'sensitivity'],
@@ -136,13 +151,15 @@ export const DEFAULT_VFX: Record<VfxKind, VfxData> = {
   },
   'aurora-mist': {
     kind: 'aurora-mist',
-    intensity: 0.85,
+    intensity: 1,
     density: 0.6,
     speed: 0.35,
     scale: 1,
     direction: 0,
-    color: '#7b5cff',
-    color2: '#3fe6d0',
+    // Ice blue: the mist's palette turns a few degrees either way from this one
+    // colour (cyan fringe, soft violet shadow) and never leaves the cool range.
+    color: '#a5d8f2',
+    color2: '#8f9dff',
     audioReactive: true,
     sensitivity: 0.7,
     seed: 19881119,

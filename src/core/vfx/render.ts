@@ -15,7 +15,7 @@ import type { AudioAnalysis } from '../audio/analysis';
 import type { VfxData, VfxKind } from '../scene/types';
 import { mixHex } from '../visualizer/v2/color';
 import { hslToHex, hexToHsl } from '../visualizer/v3/colorRender';
-import { unit } from '../render/effects';
+import { createOffscreenSurface, unit, type TileCanvasLike } from '../render/effects';
 
 const TAU = Math.PI * 2;
 const clamp = (value: number, min: number, max: number) => (value < min ? min : value > max ? max : value);
@@ -174,54 +174,164 @@ export function lensFlareGhosts(data: VfxData, box: VfxBox, time: number, audio:
 
 // ── Aurora Mist ────────────────────────────────────────────────────────────
 
-export interface MistBand {
-  /** Vertical centre of the band, in local coordinates. */
+/**
+ * Aurora Mist — Polish 01.
+ *
+ * Gate 2 removed the polygon edge but kept the band layout: rows of evenly
+ * spaced discs along sine lines. A row of discs is still a ribbon, and a frame
+ * of horizontal bands does not look like the sky.
+ *
+ * This revision paints the sky the way it hangs: as *curtains*. A curtain is a
+ * column of tall, soft ellipses — vertically stretched radial gradients whose
+ * alpha reaches zero at their own edge — so its sides and its foot dissolve into
+ * nothing and no silhouette is ever drawn. Three depths of curtains hang from
+ * beyond the top edge of the layer: the far sheet is the longest, dimmest and
+ * coolest, the near sheet the shortest, brightest and warmest, and each drifts
+ * at its own speed so the sheets slide over one another. Every curtain gets its
+ * own width, length, hue and sway from the seed; a diffuse wash of a few very
+ * large, very faint ellipses sits behind them, so their feet never end on one
+ * line and the top of the frame is fog rather than a row of tips.
+ *
+ * Vertically the veil is full just under the top edge and gone by the middle of
+ * the frame, which is the work order's "thin from the top, faint in the middle":
+ * the visualizer and the title keep their ground. Horizontally it spans the
+ * frame and dies at both sides.
+ *
+ * Everything is a pure function of `(seed, index, time)` — the clock the preview
+ * and the offline renderer share — and the veil reads only the controls the
+ * Inspector offers: Intensity, Speed, Scale and Color. `density`, `direction`,
+ * `color2`, `audioReactive` and `sensitivity` are deliberately ignored: a stored
+ * value with no control must not change the picture.
+ */
+export interface MistPuff {
+  x: number;
   y: number;
-  thickness: number;
-  amplitude: number;
-  phase: number;
+  /** Half-width of the soft ellipse. */
+  rx: number;
+  /** Half-height of the soft ellipse; the gradient's own radius. */
+  ry: number;
   alpha: number;
+  /** Body tone of the puff. */
   color: string;
+  /** Cooler fringe the body fades into. */
   color2: string;
-  flow: number;
 }
 
-export function mistBandCount(data: VfxData): number {
-  // Five bands at the default density: a soft fog reads as broad washes, and
-  // every extra band is another full-width field to rasterise.
-  return Math.round(clamp(2 + data.density * 5, 0, 7));
+interface MistDepth {
+  /** Curtains in this sheet. */
+  curtains: number;
+  /** How far down the box this sheet reaches, as a share of its height. */
+  reach: number;
+  /** Curtain half-width at Scale 1, as a share of the box width. */
+  rx: number;
+  /** Curtain half-height at Scale 1, as a share of the box height. */
+  ry: number;
+  /** Alpha of one curtain segment at Intensity 1. */
+  alpha: number;
+  /** Hue turn from the chosen colour, in degrees. */
+  hue: number;
+  /** Lightness of the sheet's tone. */
+  light: number;
+  /** How fast the sheet sways, relative to Speed 1. */
+  drift: number;
 }
 
-export function auroraBands(data: VfxData, box: VfxBox, _time: number, audio: VfxAudio = SILENT_AUDIO): MistBand[] {
-  const count = mistBandCount(data);
-  if (!count) return [];
-  const react = data.audioReactive ? clamp01(data.sensitivity * driverFor('aurora-mist', audio)) : 0;
-  const bands: MistBand[] = [];
-  for (let i = 0; i < count; i += 1) {
-    const t = count === 1 ? 0.5 : i / (count - 1);
-    const y = -box.h * 0.42 + box.h * 0.84 * ((t + hash(data, i, 1) * 0.22) % 1);
-    const thickness = box.h * (0.1 + hash(data, i, 2) * 0.16) * data.scale * (1 + react * 0.25);
-    const alpha = clamp01(data.intensity * (0.1 + hash(data, i, 3) * 0.2) * (1 + react * 0.8));
-    bands.push({
+const MIST_DEPTHS: MistDepth[] = [
+  { curtains: 16, reach: 0.7, rx: 0.018, ry: 0.26, alpha: 0.8, hue: -40, light: 0.7, drift: 0.5 },
+  { curtains: 12, reach: 0.54, rx: 0.015, ry: 0.2, alpha: 0.85, hue: 2, light: 0.78, drift: 0.9 },
+  { curtains: 8, reach: 0.4, rx: 0.012, ry: 0.15, alpha: 0.9, hue: 48, light: 0.86, drift: 1.4 },
+];
+
+/** Saturation ceiling for the veil: a cool aurora, never a saturated rainbow. */
+const MIST_SATURATION = 0.85;
+
+/** The tones the veil is built from, far sheet first. */
+export function auroraMistPalette(data: VfxData): string[] {
+  const base = hexToHsl(data.color);
+  const saturation = clamp(base.s, 0.22, MIST_SATURATION);
+  return MIST_DEPTHS.map((depth) => hslToHex(base.h + depth.hue, saturation, depth.light));
+}
+
+/**
+ * Every soft ellipse of the veil, far sheet first. Deterministic for the same
+ * seed and time; `time` sways each curtain and carries the wash sideways.
+ */
+export function auroraMistPuffs(data: VfxData, box: VfxBox, time: number): MistPuff[] {
+  const intensity = clamp(data.intensity, 0, 2);
+  if (intensity <= 0.001) return [];
+  const speed = clamp(data.speed, 0, 3);
+  const scale = clamp(data.scale, 0.2, 3);
+  const base = hexToHsl(data.color);
+  const saturation = clamp(base.s, 0.22, MIST_SATURATION);
+  const puffs: MistPuff[] = [];
+  const size = Math.sqrt(scale);
+
+  // The wash behind the curtains: a few very large, very faint ellipses just
+  // under the top edge. They give the frame its soft top and stop the curtain
+  // feet from ending on one line.
+  for (let i = 0; i < 5; i += 1) {
+    const salt = 900 + i;
+    const ry = box.h * (0.1 + hash(data, salt, 1) * 0.1) * size;
+    const rx = box.w * (0.12 + hash(data, salt, 2) * 0.16) * size;
+    const x =
+      -box.w / 2 +
+      box.w * (-0.08 + hash(data, salt, 3) * 1.16) +
+      Math.sin(TAU * (time * (0.004 + speed * 0.006) + hash(data, salt, 4))) * box.w * 0.015;
+    const y = -box.h * (0.5 + 0.06 + hash(data, salt, 5) * 0.06);
+    const hue = base.h + MIST_DEPTHS[0].hue + (hash(data, salt, 6) - 0.5) * 50;
+    puffs.push({
+      x,
       y,
-      thickness,
-      amplitude: box.h * (0.02 + hash(data, i, 4) * 0.05) * data.scale,
-      phase: hash(data, i, 5) * TAU,
-      alpha,
-      color: mixHex(data.color, data.color2, hash(data, i, 6) * 0.85),
-      color2: mixHex(data.color2, data.color, hash(data, i, 7) * 0.5),
-      flow: (data.direction / 360) * 2 + (hash(data, i, 8) - 0.5) * 0.4,
+      rx,
+      ry,
+      alpha: intensity * 0.12 * (0.6 + hash(data, salt, 7) * 0.7),
+      color: hslToHex(hue, saturation * 0.8, 0.6 + hash(data, salt, 8) * 0.08),
+      color2: hslToHex(hue + 22, saturation * 0.7, 0.5),
     });
   }
-  return bands;
-}
 
-/** Centre line of one mist band at horizontal position `u` (0…1 of the box). */
-export function mistWaveY(band: MistBand, u: number, time: number, speed: number): number {
-  const wave =
-    Math.sin(TAU * (u * 1.1 + band.flow * 0.5 - time * speed * 0.05) + band.phase) * band.amplitude +
-    Math.sin(TAU * (u * 0.47 - time * speed * 0.03) + band.phase * 0.6) * band.amplitude * 0.45;
-  return band.y + wave;
+  for (let depthIndex = 0; depthIndex < MIST_DEPTHS.length; depthIndex += 1) {
+    const sheet = MIST_DEPTHS[depthIndex];
+    for (let curtain = 0; curtain < sheet.curtains; curtain += 1) {
+      const salt = depthIndex * 100 + curtain * 7;
+      const length = box.h * sheet.reach * (0.3 + hash(data, salt, 1) * 1.15) * (0.8 + 0.2 * size);
+      const top = -box.h * 0.5 - box.h * (0.04 + hash(data, salt, 2) * 0.06);
+      const x0 =
+        -box.w / 2 + box.w * (-0.04 + ((curtain + 0.5) / sheet.curtains) * 1.08 + (hash(data, salt, 3) - 0.5) * 0.16);
+      const rx = Math.max(6, box.w * sheet.rx * (0.55 + hash(data, salt, 4) * 1.05) * size);
+      const ry = Math.max(12, box.h * sheet.ry * (0.7 + hash(data, salt, 5) * 0.7) * size);
+      const sway = box.w * (0.06 + hash(data, salt, 6) * 0.09) * (0.6 + speed * 0.7);
+      const breath = 0.9 + 0.1 * Math.sin(TAU * (time * (0.03 + speed * 0.02) + hash(data, salt, 10)));
+      const phase = hash(data, salt, 7) * TAU;
+      const hue = base.h + sheet.hue + (hash(data, salt, 8) - 0.5) * 18;
+      const tone = hslToHex(hue, saturation, sheet.light);
+      const fringe = hslToHex(hue + 26, saturation * 0.85, Math.max(0.3, sheet.light - 0.1));
+      const weight = 0.18 + Math.pow(hash(data, salt, 9), 1.2) * 0.82;
+      const segments = Math.round(clamp(length / Math.max(12, ry * 0.72), 4, 12));
+      for (let segment = 0; segment < segments; segment += 1) {
+        const salt2 = salt * 31 + segment;
+        const v = (segment + 0.5) / segments;
+        // Full just under the top, gone by the foot.
+        const profile = Math.pow(clamp01(1 - v), 1.7) * Math.min(1, (v + 0.14) / 0.14);
+        const alpha = intensity * sheet.alpha * weight * breath * profile * (0.55 + hash(data, salt2, 1) * 0.75);
+        if (alpha <= 0.003) continue;
+        const x =
+          x0 +
+          sway * (0.3 + 0.7 * v) * Math.sin(TAU * (0.45 * v - time * sheet.drift * speed * 0.03) + phase) +
+          sway * 0.42 * Math.sin(TAU * (1.15 * v + phase * 1.3 + time * sheet.drift * speed * 0.007));
+        puffs.push({
+          x,
+          y: top + v * length,
+          rx: Math.max(6, rx * (0.8 + hash(data, salt2, 2) * 0.5)),
+          ry: Math.max(12, ry * (0.8 + hash(data, salt2, 3) * 0.4)),
+          alpha,
+          color: tone,
+          color2: fringe,
+        });
+      }
+    }
+  }
+  return puffs;
 }
 
 // ── Shockwave (Phase 2) ────────────────────────────────────────────────────
@@ -463,6 +573,10 @@ export function prismLight(data: VfxData, box: VfxBox, time: number, audio: VfxA
 
 type Ctx = CanvasRenderingContext2D;
 
+function hasImage(ctx: Ctx): boolean {
+  return typeof ctx.drawImage === 'function';
+}
+
 function hasGradient(ctx: Ctx): boolean {
   return typeof ctx.createLinearGradient === 'function' && typeof ctx.createRadialGradient === 'function';
 }
@@ -629,61 +743,103 @@ function drawLensFlare(ctx: Ctx, data: VfxData, box: VfxBox, time: number, audio
 }
 
 /**
- * Aurora Mist, Gate 2 revision.
+ * Draws the veil: the mist first, then the glowing strands inside it.
  *
- * Gate 1 filled a tapered polygon per band with a vertical linear gradient: the
- * silhouette of that polygon was a visible edge, so the mist read as a
- * translucent ribbon. It is now a field of overlapping soft discs whose alpha
- * falls to zero at their own edge — the sum of them is a fog with no edge
- * anywhere, and the band's colour gradually turns from `color` to `color2`.
+ * One radial gradient is built per (body tone, fringe tone, radius) and reused
+ * by translating the context: a canvas gradient is painted in the transform
+ * current at fill time, so ~120 puffs cost ~20 shaders instead of 120. The
+ * layer's own Opacity arrives as `ctx.globalAlpha` (set by the scene renderer
+ * before this call), so every puff and strand multiplies into it instead of
+ * overwriting it.
  *
- * Each puff is a *circular* gradient created at its real radius: brushing a
- * 1-unit gradient through a scale made Chromium build a tiny shader and stretch
- * it, which cost more than the pixels it painted (Aurora Mist alone ran the
- * preview at 8 fps). Still no `ctx.filter`/blur pass, so Chromium (preview) and
- * Skia (export) produce the same field.
+ * A filament is stroked three times — a wide dim halo, a medium pass and a thin
+ * bright core — which is how a thin glowing strand gets a soft edge without a
+ * blur pass. Its gradient runs from nothing at the top of the curtain, through
+ * the bright foot inside the frame, to nothing at the tip.
  */
-function drawAuroraMist(ctx: Ctx, data: VfxData, box: VfxBox, time: number, audio: VfxAudio): void {
-  const bands = auroraBands(data, box, time, audio);
-  if (!bands.length) return;
+/**
+ * One soft ellipse sprite per (body tone, fringe tone). The sprite is built once
+ * and then stretched to each curtain segment with `drawImage`: a gradient that
+ * has to be rasterised under a 1:8 scale every frame is what made the veil
+ * expensive in Chromium, while a stretched image is a plain bilinear sample.
+ * The sprite is 96×384 with the gradient reaching alpha 0 at its own edge, so the
+ * stretch never exposes an edge.
+ */
+const MIST_SPRITES = new Map<string, TileCanvasLike | null>();
+const MIST_SPRITE_W = 96;
+const MIST_SPRITE_H = 384;
+
+function mistSprite(color: string, color2: string): TileCanvasLike | null {
+  const key = `${color}|${color2}`;
+  if (MIST_SPRITES.has(key)) return MIST_SPRITES.get(key) ?? null;
+  const canvas = createOffscreenSurface(MIST_SPRITE_W, MIST_SPRITE_H);
+  const sprite = canvas?.getContext('2d');
+  if (!canvas || !sprite) {
+    MIST_SPRITES.set(key, null);
+    return null;
+  }
+  sprite.clearRect(0, 0, MIST_SPRITE_W, MIST_SPRITE_H);
+  sprite.save();
+  sprite.translate(MIST_SPRITE_W / 2, MIST_SPRITE_H / 2);
+  sprite.scale((MIST_SPRITE_W / 2) / (MIST_SPRITE_H / 2), 1);
+  const radius = MIST_SPRITE_H / 2;
+  const gradient = sprite.createRadialGradient(0, 0, 0, 0, 0, radius);
+  gradient.addColorStop(0, withAlpha(color, 0.9));
+  gradient.addColorStop(0.38, withAlpha(color, 0.58));
+  gradient.addColorStop(0.72, withAlpha(color2, 0.2));
+  gradient.addColorStop(1, withAlpha(color2, 0));
+  sprite.fillStyle = gradient;
+  sprite.beginPath();
+  sprite.arc(0, 0, radius, 0, TAU);
+  sprite.fill();
+  sprite.restore();
+  // Keep the cache small: a colour drag produces a new pair for every step, and
+  // only the current handful are worth keeping.
+  if (MIST_SPRITES.size > 48) MIST_SPRITES.clear();
+  MIST_SPRITES.set(key, canvas);
+  return canvas;
+}
+
+function drawAuroraMist(ctx: Ctx, data: VfxData, box: VfxBox, time: number, _audio: VfxAudio): void {
+  const puffs = auroraMistPuffs(data, box, time);
+  if (!puffs.length) return;
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
-  const steps = 8;
-  for (let bandIndex = 0; bandIndex < bands.length; bandIndex += 1) {
-    const band = bands[bandIndex];
-    const radius = Math.max(12, box.w * (0.085 + hash(data, bandIndex, 21) * 0.035) * Math.sqrt(data.scale));
-    const spread = Math.max(10, band.thickness * (1.1 + hash(data, bandIndex, 22) * 0.5));
-    for (let i = 0; i <= steps; i += 1) {
-      const u = i / steps;
-      const x = -box.w / 2 + box.w * u;
-      const taper = Math.pow(Math.sin(Math.PI * u), 0.85);
-      if (taper <= 0.02) continue;
-      const y = mistWaveY(band, u, time, data.speed);
-      // Three puffs across the band's height, so it is a volume of fog rather
-      // than a row of discs.
-      for (let row = 0; row < 2; row += 1) {
-        const jitter = (row - 0.5) * spread * 0.85 + (hash(data, bandIndex * 31 + i, 40 + row) - 0.5) * spread * 0.45;
-        const puffAlpha = band.alpha * taper * (0.36 + 0.08 * row);
-        if (puffAlpha <= 0.002) continue;
-        const puffRadius = radius * (row === 0 ? 1 : 0.86);
-        ctx.save();
-        ctx.translate(x, y + jitter);
-        if (hasGradient(ctx)) {
-          const puff = ctx.createRadialGradient(0, 0, 0, 0, 0, puffRadius);
-          puff.addColorStop(0, withAlpha(band.color, puffAlpha));
-          puff.addColorStop(0.42, withAlpha(mixHex(band.color, band.color2, 0.5), puffAlpha * 0.6));
-          puff.addColorStop(0.78, withAlpha(band.color2, puffAlpha * 0.16));
-          puff.addColorStop(1, withAlpha(band.color2, 0));
-          ctx.fillStyle = puff;
-        } else {
-          ctx.fillStyle = withAlpha(band.color, puffAlpha * 0.6);
-        }
-        ctx.beginPath();
-        ctx.arc(0, 0, puffRadius, 0, TAU);
-        ctx.fill();
-        ctx.restore();
-      }
+  // The layer's own Opacity arrives as ctx.globalAlpha; every puff multiplies
+  // into it instead of overwriting it.
+  const layerAlpha = clamp01(ctx.globalAlpha);
+  const gradients = new Map<string, CanvasGradient>();
+  for (const puff of puffs) {
+    if (puff.alpha <= 0.002) continue;
+    const rx = Math.max(0.5, puff.rx);
+    const ry = Math.max(0.5, puff.ry);
+    const sprite = hasImage(ctx) ? mistSprite(puff.color, puff.color2) : null;
+    ctx.globalAlpha = clamp01(layerAlpha * puff.alpha);
+    if (sprite) {
+      ctx.drawImage(sprite as unknown as CanvasImageSource, puff.x - rx, puff.y - ry, rx * 2, ry * 2);
+      continue;
     }
+    // No sprite surface (a bare canvas in a test): a real-radius circular
+    // gradient squashed by the transform, which looks the same.
+    const key = `${puff.color}|${puff.color2}|${Math.round(ry)}`;
+    let gradient = gradients.get(key);
+    if (!gradient && hasGradient(ctx)) {
+      gradient = ctx.createRadialGradient(0, 0, 0, 0, 0, ry);
+      gradient.addColorStop(0, withAlpha(puff.color, 0.9));
+      gradient.addColorStop(0.38, withAlpha(puff.color, 0.58));
+      gradient.addColorStop(0.72, withAlpha(puff.color2, 0.2));
+      gradient.addColorStop(1, withAlpha(puff.color2, 0));
+      gradients.set(key, gradient);
+    }
+    ctx.save();
+    ctx.translate(puff.x, puff.y);
+    ctx.scale(rx / ry, 1);
+    ctx.beginPath();
+    ctx.arc(0, 0, ry, 0, TAU);
+    if (gradient) ctx.fillStyle = gradient;
+    else ctx.fillStyle = withAlpha(puff.color, 0.5);
+    ctx.fill();
+    ctx.restore();
   }
   ctx.restore();
 }

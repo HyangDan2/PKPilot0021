@@ -17,11 +17,11 @@ import {
   unitColorizer,
 } from '../../src/core/visualizer/v3/colorRender';
 import {
-  auroraBands,
+  auroraMistPalette,
+  auroraMistPuffs,
   dustCount,
   flareGhostCount,
   lensFlareGhosts,
-  mistBandCount,
   stardustParticles,
   withAlpha,
 } from '../../src/core/vfx/render';
@@ -345,7 +345,11 @@ describe('v3 — VFX layer', () => {
     expect(VFX_CONTROLS['aurora-mist']).toContain('speed');
     expect(vfxSupports('stardust', 'color2')).toBe(false);
     expect(vfxSupports('lens-flare', 'color2')).toBe(true);
-    expect(vfxSupports('aurora-mist', 'direction')).toBe(true);
+    // Aurora Mist Polish 01 exposes exactly the six controls it reads.
+    expect(VFX_CONTROLS['aurora-mist']).toEqual(['intensity', 'speed', 'opacity', 'scale', 'color', 'blend']);
+    for (const control of ['density', 'direction', 'color2', 'audioReactive', 'sensitivity'] as const) {
+      expect(vfxSupports('aurora-mist', control)).toBe(false);
+    }
   });
 
   it('creates a layer in the default composite order', () => {
@@ -421,12 +425,65 @@ describe('v3 — VFX layer', () => {
   });
 
   describe('Aurora Mist', () => {
-    it('is deterministic and its bands drift with time', () => {
+    it('is deterministic and the veil moves with time', () => {
       const data = makeVfxData('aurora-mist');
-      const a = auroraBands(data, box, 2);
-      expect(a).toEqual(auroraBands(data, box, 2));
-      expect(a.length).toBe(mistBandCount(data));
-      expect(a.length).toBeGreaterThanOrEqual(3);
+      const a = auroraMistPuffs(data, box, 2);
+      expect(a).toEqual(auroraMistPuffs(data, box, 2));
+      expect(a.length).toBeGreaterThan(60);
+      expect(auroraMistPuffs(data, box, 3.4)).not.toEqual(a);
+    });
+
+    it('hangs from the top and is gone before the middle of the frame', () => {
+      const data = makeVfxData('aurora-mist');
+      for (const time of [0, 2.5, 6.25]) {
+        const puffs = auroraMistPuffs(data, box, time);
+        const total = puffs.reduce((sum, puff) => sum + puff.alpha, 0);
+        const weightedY = puffs.reduce((sum, puff) => sum + (puff.y + box.h / 2) * puff.alpha, 0) / Math.max(1e-6, total);
+        // All light sits in the upper third of the box…
+        expect(weightedY).toBeLessThan(box.h * 0.34);
+        for (const puff of puffs) {
+          expect(puff.y).toBeGreaterThanOrEqual(-box.h * 0.75);
+          expect(puff.y).toBeLessThanOrEqual(box.h * 0.5);
+          expect(puff.alpha).toBeGreaterThan(0);
+          expect(puff.alpha).toBeLessThanOrEqual(1);
+          expect(puff.rx).toBeGreaterThan(0);
+          expect(puff.ry).toBeGreaterThan(0);
+        }
+        // The curtains are the tall ones; only the few top-fog ellipses are wide.
+        const tall = puffs.filter((puff) => puff.ry > puff.rx);
+        expect(tall.length / puffs.length).toBeGreaterThan(0.9);
+      }
+    });
+
+    it('reads only the controls the Inspector offers', () => {
+      const data = makeVfxData('aurora-mist');
+      const plain = auroraMistPuffs(data, box, 3);
+      // Stored values with no control must not change the picture.
+      const stored = makeVfxData('aurora-mist', { density: 0, direction: 210, color2: '#ff00ff', audioReactive: false, sensitivity: 0 });
+      expect(auroraMistPuffs(stored, box, 3)).toEqual(plain);
+      // …and the ones it does offer do.
+      expect(auroraMistPuffs(makeVfxData('aurora-mist', { intensity: 0 }), box, 3)).toEqual([]);
+      expect(auroraMistPuffs(makeVfxData('aurora-mist', { intensity: 1.6 }), box, 3)).not.toEqual(plain);
+      const slower = auroraMistPuffs(makeVfxData('aurora-mist', { speed: 0 }), box, 3);
+      const faster = auroraMistPuffs(makeVfxData('aurora-mist', { speed: 3 }), box, 3);
+      expect(faster).not.toEqual(slower);
+      expect(auroraMistPuffs(makeVfxData('aurora-mist', { scale: 2 }), box, 3)).not.toEqual(plain);
+      expect(auroraMistPuffs(makeVfxData('aurora-mist', { color: '#a9e8c4' }), box, 3)).not.toEqual(plain);
+    });
+
+    it('keeps the palette in one cool family', () => {
+      const data = makeVfxData('aurora-mist');
+      const palette = auroraMistPalette(data);
+      expect(palette).toHaveLength(3);
+      const base = hexToHsl(data.color).h;
+      for (const hex of palette) {
+        const { h, s } = hexToHsl(hex);
+        expect(s).toBeLessThanOrEqual(0.78);
+        const turn = Math.min(Math.abs(h - base), 360 - Math.abs(h - base));
+        expect(turn).toBeLessThan(70);
+      }
+      // The three sheets are not the same colour, or there is no depth.
+      expect(new Set(palette).size).toBe(3);
     });
 
     it('clamps a hand-edited VFX payload', () => {

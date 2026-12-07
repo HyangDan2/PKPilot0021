@@ -71,7 +71,7 @@ import {
   type ColorRenderDirection,
 } from '../core/visualizer/v3/colorRender';
 import { creativePresets } from '../core/visualizer/v2/types';
-import { VFX_KIND_IDS, VFX_KIND_LABELS, VFX_KIND_NOTES, makeVfxData, vfxSupports, type VfxControlId } from '../core/vfx/types';
+import { AURORA_MIST_PALETTE, VFX_KIND_IDS, VFX_KIND_LABELS, VFX_KIND_NOTES, makeVfxData, vfxSupports, type VfxControlId } from '../core/vfx/types';
 import { VFX_PHASE1_KINDS, VFX_PHASE2_KINDS } from '../core/vfx/types';
 import { VisualizerPresetModal } from './modals/VisualizerPresetModal';
 import { CompositionPresetSection } from './CompositionPresetSection';
@@ -1226,6 +1226,26 @@ function VfxProps({
             />
           )}
           {supports('color') && <ColorField label="Color" value={data.color} onChange={(value) => set({ color: value })} />}
+          {kind === 'aurora-mist' && (
+            // The preferred directions from the work order, one press away: the
+            // veil has no Accent Color field, so it turns each of these a few
+            // degrees on either side on its own.
+            <div className="aurora-palette" data-testid="vfx-aurora-palette" role="group" aria-label="Aurora Mist color">
+              {AURORA_MIST_PALETTE.map((swatch) => (
+                <button
+                  key={swatch.id}
+                  type="button"
+                  title={swatch.label}
+                  aria-label={swatch.label}
+                  aria-pressed={data.color.toLowerCase() === swatch.hex.toLowerCase()}
+                  data-testid={`vfx-aurora-color-${swatch.id}`}
+                  className={data.color.toLowerCase() === swatch.hex.toLowerCase() ? 'active' : ''}
+                  style={{ background: swatch.hex }}
+                  onClick={() => set({ color: swatch.hex })}
+                />
+              ))}
+            </div>
+          )}
           {supports('color2') && <ColorField label="Accent Color" value={data.color2} onChange={(value) => set({ color2: value })} />}
           {supports('opacity') && (
             <Slider
