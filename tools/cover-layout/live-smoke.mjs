@@ -76,8 +76,31 @@ try {
   check('album art frame is written', applied.artFrame === 'thin-border', String(applied.artFrame));
   check('three type roles exist', applied.roles.filter(Boolean).length >= 3, applied.roles.join(','));
 
+  // ── lyrics integration, on the deployed build ─────────────────────────
   await page.evaluate(() => window.__ljoma.seek(6.4));
   await page.waitForTimeout(500);
+  const beforeChips = await page.locator('[data-testid^="lyrics-presentation-"]').count();
+  check('Lyrics group is present in the Cover tab', beforeChips === 4, `${beforeChips} presentation chips`);
+  if (beforeChips === 4) {
+    await page.click('[data-testid="lyrics-presentation-scrolling"]');
+    await page.waitForTimeout(700);
+    const lyrics = await page.evaluate(() => {
+      const layer = window.__ljoma.project.layers.find((item) => item.type === 'lyrics');
+      return {
+        presentation: layer?.data.presentation ?? null,
+        transition: layer?.data.transition ?? null,
+        contextLines: layer?.data.contextLines ?? null,
+        visible: layer?.visible ?? null,
+        fallback: layer?.data.fallback ?? 'missing',
+        followCover: layer?.data.followCover ?? null,
+      };
+    });
+    check('a lyric presentation applies on the live build', lyrics.presentation === 'scrolling', JSON.stringify(lyrics));
+    check('the presentation brings its own numbers', lyrics.transition === 'scroll' && lyrics.contextLines === 2, `transition ${lyrics.transition} · context ${lyrics.contextLines}`);
+    check('the lyric layer is on and draws no placeholder', lyrics.visible === true && lyrics.fallback === '', `visible ${lyrics.visible} · fallback "${lyrics.fallback}"`);
+    check('the layout keeps the block clear of the cover', await page.evaluate(() => window.__ljoma.activeCoverPreset()) === 'bottom-card', 'still Bottom Card');
+  }
+  await page.waitForTimeout(300);
   const shot = path.join(out, 'beta-live-1440x900.png');
   await page.screenshot({ path: shot });
   check('screenshot captured', true, shot);
