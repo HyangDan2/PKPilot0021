@@ -1,6 +1,8 @@
 node_modules/
 dist/
 dist-ssr/
+# Beta preview build (deployed to gh-pages /beta/)
+dist-beta/
 *.local
 .DS_Store
 coverage/
