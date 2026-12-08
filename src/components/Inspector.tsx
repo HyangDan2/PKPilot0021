@@ -6,10 +6,7 @@ import { LAYER_COLOR, compOf } from '../core/scene/defaults';
 import {
   BLEND_MODES,
   LAYER_TYPE_LABEL,
-  VISUALIZER_LABELS,
-  VISUALIZER_PRESETS,
   type VisualizerConfig,
-  type VisualizerPresetId,
   type Layer,
   type BackgroundData,
   type BackgroundVideoData,
@@ -17,63 +14,15 @@ import {
   type VfxKind,
 } from '../core/scene/types';
 import type { StudioState } from '../core/project/store';
-import {
-  AE_RING_MAP,
-  SPECTRUM_MAP_IDS,
-  SPECTRUM_MAP_LABELS,
-  SPECTRUM_MAP_NOTES,
-  defaultSpectrumMap,
-  isRingGeometry,
-  resolveAeSpectrumMap,
-  resolveSpectrumMap,
-  type VisualizerSpectrumMapId,
-} from '../core/visualizer/v2/mapping';
-import { isAeRing, isSupportedShader } from '../core/visualizer/v2/shader';
-import {
-  BAR_DIRECTION_IDS,
-  BAR_DIRECTION_LABELS,
-  COLOR_MODE_IDS,
-  COLOR_MODE_LABELS,
-  CORE_COLOR_IDS,
-  CORE_COLOR_LABELS,
-  GEOMETRY_IDS,
-  GEOMETRY_LABELS,
-  GEOMETRY_NOTES,
-  MOTION_STYLE_IDS,
-  MOTION_STYLE_LABELS,
-  MOTION_STYLE_NOTES,
-  PALETTES,
-  PALETTE_IDS,
-  RENDER_STYLE_LABELS,
-  RENDER_STYLE_NOTES,
-  V2_DEFAULTS,
-  clampGeometry,
-  clampRenderStyle,
-  cuttingEdgePresets,
-  stylesFor,
-  type VisualizerBarDirection,
-  type VisualizerCoreColorMode,
-  type VisualizerMotionStyleId,
-  type VisualizerPaletteId,
-  type VisualizerRenderStyleId,
-} from '../core/visualizer/v2/types';
 import { AnimationPanel } from './AnimationPanel';
 import { ColorField, Slider } from './controls';
 import { Icons } from './Icons';
-import {
-  COLOR_DIRECTION_IDS,
-  COLOR_DIRECTION_LABELS,
-  COLOR_RENDER_BADGES,
-  COLOR_RENDER_IDS,
-  COLOR_RENDER_LABELS,
-  COLOR_RENDER_NOTES,
-  colorRenderSettings,
-  type ColorRenderDirection,
-} from '../core/visualizer/v3/colorRender';
-import { creativePresets } from '../core/visualizer/v2/types';
 import { AURORA_MIST_PALETTE, VFX_KIND_IDS, VFX_KIND_LABELS, VFX_KIND_NOTES, makeVfxData, vfxSupports, type VfxControlId } from '../core/vfx/types';
 import { VFX_PHASE1_KINDS, VFX_PHASE2_KINDS } from '../core/vfx/types';
 import { VisualizerPresetModal } from './modals/VisualizerPresetModal';
+import { VisualizerStudio } from './visualizer/VisualizerStudio';
+import { applyVisualizerPreset } from '../core/visualizer/unified/presets';
+import { visualizerCapabilities } from '../core/visualizer/unified/capabilities';
 import { CompositionPresetSection } from './CompositionPresetSection';
 
 interface Props {
@@ -115,8 +64,6 @@ function Accordion({
   );
 }
 
-const FFT_SIZES = [512, 1024, 2048, 4096, 8192];
-
 export function Inspector({ controller, state, mode = 'full', onOpenEffects }: Props) {
   if (mode === 'style') return <StyleInspector controller={controller} state={state} />;
   return <FullInspector controller={controller} state={state} onOpenEffects={onOpenEffects} />;
@@ -133,7 +80,15 @@ function StyleInspector({ controller, state }: { controller: StudioController; s
     <aside className="panel style-panel" aria-label="Visualizer 스타일">
       <div className="panel-head">
         <span className="panel-title">Visualizer Style</span>
-        <span className="pill">{selected ? (selected.data as VisualizerConfig).geometry ? 'V2.4' : 'Legacy' : '없음'}</span>
+        <span className="pill">
+          {selected
+            ? visualizerCapabilities(selected.data as VisualizerConfig).renderer === 'ae'
+              ? 'AE'
+              : (selected.data as VisualizerConfig).geometry
+                ? 'Unified'
+                : 'Legacy'
+            : '없음'}
+        </span>
       </div>
       <div className="inspector-body">
         <div className="section">
@@ -612,549 +567,23 @@ function VisualizerProps({
   const [presetModalOpen, setPresetModalOpen] = useState(false);
   const data = layer.data as VisualizerConfig;
   const set = (next: Partial<VisualizerConfig>) => patch(layer, next);
-  const v2 = Boolean(data.geometry);
-  const geometry = clampGeometry(data.geometry) ?? 'perspective';
-  const style = clampRenderStyle(geometry, data.renderStyle);
-  const styles = stylesFor(geometry);
-  const mode = data.colorMode === 'cycle' ? 'cycle' : data.colorMode === 'solid' ? 'solid' : 'gradient';
-  const stops = Array.isArray(data.gradientStops) && data.gradientStops.length >= 2 ? data.gradientStops : PALETTES[data.palette ?? 'kinetix'].stops;
-  const setStop = (index: number, value: string) => {
-    const next = [...stops];
-    while (next.length < 3) next.push(next[next.length - 1] ?? '#ffffff');
-    next[index] = value;
-    set({ gradientStops: next });
-  };
-  // V2.4 / FIX-01 — an AE overlay draws its own layout, so only the settings
-  // that really reach it are shown; the geometric-only controls (Render Style,
-  // unit width/spacing, corner, stroke, reflection, peak caps, geometry) are
-  // hidden instead of silently doing nothing.
-  const ae = Boolean(data.shader && isSupportedShader(data.shader));
-  const aeRing = ae && isAeRing(data.shader!);
-  const aeWave = ae && data.shader === 'ae-wave';
-  const radial = geometry === 'circular' || geometry === 'elliptical';
-  const supportsReflection = !ae && (geometry === 'perspective' || geometry === 'linear' || geometry === 'mirror');
-  const supportsAsymmetry = ae
-    ? data.shader === 'ae-eclipse'
-    : geometry === 'arc' || geometry === 'elliptical' || geometry === 'circular';
-  const spectrumMap = ae ? resolveAeSpectrumMap(geometry, data.spectrumMap) : resolveSpectrumMap(geometry, data.spectrumMap);
-  const showsUnits = style === 'bar' || style === 'rounded-bar' || style === 'block' || style === 'dot' || style === 'glass-blade';
-  const showsCorners = style === 'bar' || style === 'rounded-bar' || style === 'block';
-  const showsStroke =
-    style === 'line' || style === 'filled-wave' || style === 'fine-bar' || style === 'spike' || style === 'thin-wave';
-
-  const quickPresets = cuttingEdgePresets().slice(0, 6);
-  const colorRender = colorRenderSettings(data);
-
   return (
     <>
-      <div className="section">
-        <div className="section-head">
-          Visualizer
-          <span className="pill" style={{ marginLeft: 'auto' }}>
-            {v2 ? (data.shader ? 'AE SPECTRUM' : 'V2.4') : 'Legacy'}
-          </span>
-        </div>
+      <div className="section viz-studio-section">
         <div className="section-body">
-          {v2 && (
-            <>
-              <button
-                type="button"
-                className="btn accent"
-                style={{ width: '100%', justifyContent: 'center' }}
-                onClick={() => setPresetModalOpen(true)}
-                data-testid="open-visualizer-presets"
-              >
-                <Icons.wand size={13} /> 프리셋 스튜디오 열기 (미리보기)
-              </button>
-
-              <div className="preset-grid quick-preset-grid" data-testid="v2-preset-group-cutting-edge">
-                {quickPresets.map((preset) => {
-                  const active =
-                    (data.shader ?? undefined) === (preset.config.shader ?? undefined) &&
-                    data.geometry === preset.config.geometry &&
-                    data.renderStyle === preset.config.renderStyle &&
-                    data.motionStyle === preset.config.motionStyle &&
-                    data.palette === preset.config.palette;
-                  return (
-                    <button
-                      key={preset.id}
-                      className={`btn tiny preset-btn${active ? ' active' : ''}`}
-                      title={preset.note}
-                      data-testid={`v2-preset-${preset.id}`}
-                      onClick={() => set({ ...preset.config, preset: data.preset === 'off' ? 'linear' : data.preset })}
-                    >
-                      {preset.name}
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div className="preset-grid quick-preset-grid" data-testid="v2-preset-group-creative">
-                {creativePresets().map((preset) => {
-                  const active = Boolean(data.colorRender) && data.colorRender === preset.config.colorRender;
-                  return (
-                    <button
-                      key={preset.id}
-                      className={`btn tiny preset-btn${active ? ' active' : ''}`}
-                      title={preset.note}
-                      data-testid={`v3-preset-${preset.id}`}
-                      onClick={() => set({ ...preset.config, preset: data.preset === 'off' ? 'linear' : data.preset })}
-                    >
-                      {preset.name}
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div className="field-grid">
-                {!ae && (
-                  <label className="mini-field">
-                    Geometry
-                    <select
-                      value={geometry}
-                      data-testid="visualizer-geometry"
-                      onChange={(event) => {
-                        const next = clampGeometry(event.target.value) ?? 'perspective';
-                        set({ shader: undefined, geometry: next, renderStyle: clampRenderStyle(next, data.renderStyle) });
-                      }}
-                    >
-                      {GEOMETRY_IDS.map((id) => (
-                        <option key={id} value={id} title={GEOMETRY_NOTES[id]}>
-                          {GEOMETRY_LABELS[id]}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                )}
-                {!ae && (
-                  <label className="mini-field">
-                    Render Style
-                    <select
-                      value={style}
-                      data-testid="visualizer-render-style"
-                      onChange={(event) => set({ shader: undefined, renderStyle: event.target.value as VisualizerRenderStyleId })}
-                    >
-                      {styles.map((id) => (
-                        <option key={id} value={id} title={RENDER_STYLE_NOTES[id]}>
-                          {RENDER_STYLE_LABELS[id]}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                )}
-                <label className="mini-field">
-                  Motion
-                  <select
-                    value={data.motionStyle ?? 'groovy'}
-                    data-testid="visualizer-motion-style"
-                    onChange={(event) => set({ motionStyle: event.target.value as VisualizerMotionStyleId })}
-                  >
-                    {MOTION_STYLE_IDS.map((id) => (
-                      <option key={id} value={id} title={MOTION_STYLE_NOTES[id]}>
-                        {MOTION_STYLE_LABELS[id]}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="mini-field">
-                  Palette
-                  <select
-                    value={data.palette ?? 'kinetix'}
-                    data-testid="visualizer-palette"
-                    onChange={(event) => set({ palette: event.target.value as VisualizerPaletteId, gradientStops: undefined })}
-                  >
-                    {PALETTE_IDS.map((id) => (
-                      <option key={id} value={id}>
-                        {PALETTES[id].label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </div>
-
-              <Slider label="Intensity" value={data.intensity ?? 1} min={0.2} max={2} step={0.02} onChange={(value) => set({ intensity: value })} />
-              <Slider label="Bloom / Glow" value={data.glow} min={0} max={1} step={0.02} onChange={(value) => set({ glow: value })} />
-              {ae && (
-                <div className="tiny-note">
-                  AE 스펙트럼 모드 — 같은 FFT·Spectrum Map·Motion을 쓰고, 모양은 다른 AE 프리셋으로 바꿉니다.
-                </div>
-              )}
-            </>
-          )}
-
-          {!v2 && (
-            <>
-              <label className="switch">
-                <span>Visualizer Engine V2.4 켜기</span>
-                <input
-                  type="checkbox"
-                  checked={v2}
-                  data-testid="visualizer-engine"
-                  onChange={(event) => {
-                    if (event.target.checked) {
-                      set({ ...V2_DEFAULTS, preset: data.preset === 'off' ? 'linear' : data.preset });
-                    }
-                  }}
-                />
-              </label>
-              <label className="mini-field wide">
-                Legacy 타입
-                <select
-                  value={data.preset}
-                  onChange={(event) => {
-                    set({ preset: event.target.value as VisualizerPresetId });
-                    controller.engine.setSmoothing(data.smoothing);
-                  }}
-                  data-testid="visualizer-preset"
-                >
-                  {VISUALIZER_PRESETS.map((preset) => (
-                    <option key={preset} value={preset}>
-                      {VISUALIZER_LABELS[preset]}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </>
-          )}
+          <VisualizerStudio
+            layer={layer}
+            data={data}
+            controller={controller}
+            patch={set}
+            onOpenLibrary={() => setPresetModalOpen(true)}
+          />
         </div>
       </div>
-
-      {v2 && (
-        <>
-          <Accordion title="색상 · 팔레트 세부" badge={mode}>
-            <label className="mini-field wide">
-              Color Mode
-              <select
-                value={mode}
-                data-testid="visualizer-color-mode"
-                onChange={(event) => set({ colorMode: event.target.value as VisualizerConfig['colorMode'] })}
-              >
-                {COLOR_MODE_IDS.map((id) => (
-                  <option key={id} value={id}>
-                    {COLOR_MODE_LABELS[id]}
-                  </option>
-                ))}
-              </select>
-            </label>
-            {mode === 'solid' ? (
-              <ColorField label="색상" value={data.color1} onChange={(value) => set({ color1: value })} />
-            ) : (
-              <div className="field-grid">
-                {[0, 1, 2].map((index) => (
-                  <label className="mini-field" key={index}>
-                    Stop {index + 1}
-                    <input type="color" value={stops[index] ?? stops[stops.length - 1]} onChange={(event) => setStop(index, event.target.value)} />
-                  </label>
-                ))}
-              </div>
-            )}
-            {mode === 'cycle' && (
-              <Slider
-                label="Cycle Speed"
-                value={data.cycleSpeed ?? 0.2}
-                min={0.02}
-                max={1}
-                step={0.02}
-                onChange={(value) => set({ cycleSpeed: value })}
-              />
-            )}
-            {ae && (
-              <>
-                <label className="mini-field wide">
-                  Core Color
-                  <select
-                    value={data.coreColorMode ?? 'white'}
-                    data-testid="visualizer-core-color-mode"
-                    onChange={(event) => set({ coreColorMode: event.target.value as VisualizerCoreColorMode })}
-                  >
-                    {CORE_COLOR_IDS.map((id) => (
-                      <option key={id} value={id}>
-                        {CORE_COLOR_LABELS[id]}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <div className="tiny-note">
-                  중심선 컬러 — White는 기존처럼 선명한 백색, Follow Palette는 지금 Color Mode를 중심선에도 씁니다. Glow는 이와 별개로 팔레트 색을 따릅니다.
-                </div>
-              </>
-            )}
-          </Accordion>
-
-          <Accordion
-            title="Color Rendering (V3)"
-            badge={colorRender ? COLOR_RENDER_BADGES[colorRender.mode] : 'Off'}
-            defaultOpen={Boolean(data.colorRender)}
-          >
-            <label className="mini-field wide">
-              Color Rendering Mode
-              <select
-                value={data.colorRender ?? ''}
-                data-testid="visualizer-color-render"
-                onChange={(event) => {
-                  const value = event.target.value;
-                  if (!value) {
-                    set({ colorRender: undefined });
-                    return;
-                  }
-                  set({ colorRender: value as VisualizerConfig['colorRender'] });
-                }}
-              >
-                <option value="">Off · 팔레트 기본</option>
-                {COLOR_RENDER_IDS.map((id) => (
-                  <option key={id} value={id} title={COLOR_RENDER_NOTES[id]}>
-                    {COLOR_RENDER_LABELS[id]}
-                  </option>
-                ))}
-              </select>
-            </label>
-            {colorRender && (
-              <>
-                <div className="tiny-note">{COLOR_RENDER_NOTES[colorRender.mode]}</div>
-                <Slider
-                  label="Saturation"
-                  value={colorRender.saturation}
-                  min={0}
-                  max={1}
-                  step={0.02}
-                  testId="color-saturation"
-                  onChange={(value) => set({ colorSaturation: value })}
-                />
-                <Slider
-                  label="Color Spread"
-                  value={colorRender.spread}
-                  min={0}
-                  max={2}
-                  step={0.02}
-                  testId="color-spread"
-                  onChange={(value) => set({ colorSpread: value })}
-                />
-                {colorRender.mode !== 'energy-chromatic' && colorRender.mode !== 'chromatic-spectrum' && (
-                  <Slider
-                    label="Color Speed"
-                    value={colorRender.speed}
-                    min={0}
-                    max={2}
-                    step={0.02}
-                    testId="color-speed"
-                    onChange={(value) => set({ colorSpeed: value })}
-                  />
-                )}
-                {colorRender.mode === 'gradient-sweep' && (
-                  <label className="mini-field wide">
-                    Color Direction
-                    <select
-                      value={colorRender.direction}
-                      data-testid="color-direction"
-                      onChange={(event) => set({ colorDirection: event.target.value as ColorRenderDirection })}
-                    >
-                      {COLOR_DIRECTION_IDS.map((id) => (
-                        <option key={id} value={id}>
-                          {COLOR_DIRECTION_LABELS[id]}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                )}
-                {colorRender.mode !== 'energy-chromatic' && (
-                  <Slider
-                    label="Audio Reactivity"
-                    value={colorRender.reactivity}
-                    min={0}
-                    max={1}
-                    step={0.02}
-                    testId="color-audio-reactivity"
-                    onChange={(value) => set({ colorAudioReactivity: value })}
-                  />
-                )}
-                <Slider
-                  label="Glow Intensity (Color)"
-                  value={colorRender.glowIntensity}
-                  min={0}
-                  max={2}
-                  step={0.02}
-                  testId="color-glow-intensity"
-                  onChange={(value) => set({ glowIntensity: value })}
-                />
-                {ae && (
-                  <ColorField
-                    label="Core Color"
-                    value={data.coreColor ?? '#ffffff'}
-                    onChange={(value) => set({ coreColor: value })}
-                  />
-                )}
-                <div className="tiny-note">
-                  색상 소스는 위 Color Mode·Stop과 독립입니다. 사용자 지정 색은 Stop/팔레트를 그대로 쓰고, Glow Intensity만 따로 조절합니다.
-                </div>
-              </>
-            )}
-          </Accordion>
-
-          <Accordion title="조형 · 반사 · 피크 세부">
-            <div className="field-grid">
-              {(!ae || aeRing) && (
-                <label className="mini-field">
-                  Direction
-                  <select value={data.direction ?? 'outward'} data-testid="visualizer-direction" onChange={(event) => set({ direction: event.target.value as VisualizerBarDirection })}>
-                    {BAR_DIRECTION_IDS.map((id) => (
-                      <option key={id} value={id}>
-                        {BAR_DIRECTION_LABELS[id]}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )}
-              <label className="mini-field">
-                Spectrum Map
-                <select
-                  value={spectrumMap}
-                  data-testid="visualizer-spectrum-map"
-                  onChange={(event) => set({ spectrumMap: event.target.value as VisualizerSpectrumMapId })}
-                >
-                  {SPECTRUM_MAP_IDS.map((id) => (
-                    <option key={id} value={id} title={SPECTRUM_MAP_NOTES[id]}>
-                      {SPECTRUM_MAP_LABELS[id]}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-            {supportsReflection && (
-              <Slider
-                label="바닥 반사 (Reflection)"
-                value={data.reflection ?? (geometry === 'perspective' ? 0.5 : 0)}
-                min={0}
-                max={1}
-                step={0.02}
-                onChange={(value) => set({ reflection: value })}
-              />
-            )}
-            {supportsReflection && (
-              <label className="switch">
-                <span>피크 홀드 캡 (Peak Caps)</span>
-                <input type="checkbox" checked={Boolean(data.peakCaps)} onChange={(event) => set({ peakCaps: event.target.checked })} />
-              </label>
-            )}
-            {supportsAsymmetry && (
-              <Slider
-                label="비대칭 강도 (Asymmetry)"
-                value={data.asymmetry ?? (geometry === 'arc' ? 0.8 : 0)}
-                min={0}
-                max={1}
-                step={0.02}
-                onChange={(value) => set({ asymmetry: value })}
-              />
-            )}
-            <Slider label="Speed" value={data.speed ?? 1} min={0.25} max={2.5} step={0.05} onChange={(value) => set({ speed: value })} />
-            <Slider label="Trail" value={data.trail ?? 0.2} min={0} max={1} step={0.02} onChange={(value) => set({ trail: value })} />
-            {!aeWave && (
-              <Slider
-                label="Bar Count"
-                value={data.barCount}
-                min={8}
-                max={192}
-                step={4}
-                format={(value) => Math.round(value)}
-                onChange={(value) => set({ barCount: Math.round(value) })}
-              />
-            )}
-            {aeWave && <div className="tiny-note">AE WAVE는 프리셋의 180샘플 3중 곡선을 그대로 씁니다 — Bar Count는 적용되지 않아 숨겼습니다.</div>}
-            {!ae && showsUnits && (
-              <Slider label="Bar Width" value={data.barWidth} min={0.1} max={1} step={0.02} onChange={(value) => set({ barWidth: value })} />
-            )}
-            {!ae && showsUnits && (
-              <Slider label="Bar Spacing" value={data.barSpacing} min={0} max={1} step={0.02} onChange={(value) => set({ barSpacing: value })} />
-            )}
-            {!ae && showsCorners && (
-              <Slider label="Corner Radius" value={data.cornerRadius ?? 0.5} min={0} max={1} step={0.02} onChange={(value) => set({ cornerRadius: value })} />
-            )}
-            {!ae && showsStroke && (
-              <Slider
-                label="Line Thickness"
-                value={data.lineThickness ?? 0.35}
-                min={0.02}
-                max={1}
-                step={0.02}
-                onChange={(value) => set({ lineThickness: value })}
-              />
-            )}
-            {(ae ? aeRing : radial) && (
-              <Slider label="Ring Radius" value={data.radius} min={0.05} max={0.95} step={0.01} onChange={(value) => set({ radius: value })} />
-            )}
-            <label className="switch" style={{ marginTop: 4 }}>
-              <span>Visualizer Engine V2.4</span>
-              <input
-                type="checkbox"
-                checked={v2}
-                data-testid="visualizer-engine"
-                onChange={(event) => {
-                  if (!event.target.checked) {
-                    patch(layer, { geometry: undefined, renderStyle: undefined, motionStyle: undefined });
-                  }
-                }}
-              />
-            </label>
-            <div className="tiny-note">
-              {ae && aeRing && !data.spectrumMap
-                ? `원형·타원형 기본값: ${SPECTRUM_MAP_LABELS[AE_RING_MAP]} (Balanced + Repeated)`
-                : isRingGeometry(geometry) && !data.spectrumMap && !ae
-                  ? `원형 기본값: ${SPECTRUM_MAP_LABELS[defaultSpectrumMap(geometry)]}`
-                  : SPECTRUM_MAP_NOTES[spectrumMap]}
-            </div>
-          </Accordion>
-        </>
-      )}
-
-      {!v2 && (
-        <Accordion title="Legacy Response & Style" defaultOpen>
-          <div className="field-grid">
-            <label className="mini-field">
-              FFT Size
-              <select value={data.fftSize} onChange={(event) => set({ fftSize: Number(event.target.value) })}>
-                {FFT_SIZES.map((size) => (
-                  <option key={size} value={size}>
-                    {size}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="mini-field">
-              색상 모드
-              <select value={data.colorMode} onChange={(event) => set({ colorMode: event.target.value as 'solid' | 'gradient' })}>
-                <option value="gradient">gradient</option>
-                <option value="solid">solid</option>
-              </select>
-            </label>
-          </div>
-          <div className="field-grid">
-            <label className="mini-field">
-              Color 1
-              <input type="color" value={data.color1} onChange={(event) => set({ color1: event.target.value })} />
-            </label>
-            <label className="mini-field">
-              Color 2
-              <input type="color" value={data.color2} onChange={(event) => set({ color2: event.target.value })} />
-            </label>
-          </div>
-          <Slider label="Sensitivity" value={data.sensitivity} min={0.1} max={3} step={0.05} onChange={(value) => set({ sensitivity: value })} />
-          <Slider label="Smoothing" value={data.smoothing} min={0} max={0.95} step={0.01} onChange={(value) => set({ smoothing: value })} />
-          <Slider label="Glow" value={data.glow} min={0} max={1} step={0.02} onChange={(value) => set({ glow: value })} />
-          <Slider
-            label="Bar 수"
-            value={data.barCount}
-            min={8}
-            max={192}
-            step={4}
-            format={(value) => Math.round(value)}
-            onChange={(value) => set({ barCount: Math.round(value) })}
-          />
-        </Accordion>
-      )}
-
       {presetModalOpen && (
         <VisualizerPresetModal
           current={data}
-          onApply={(next) => set(next)}
+          onApply={(entry) => set(applyVisualizerPreset(data, entry))}
           onClose={() => setPresetModalOpen(false)}
         />
       )}
