@@ -9,9 +9,11 @@
 
 import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_VISUALIZER } from '../../src/core/scene/defaults';
-import type { VisualizerConfig } from '../../src/core/scene/types';
+import type { Layer, VisualizerConfig } from '../../src/core/scene/types';
 import type { VisualizerFrame } from '../../src/core/visualizer/frame';
 import { repairVisualizer } from '../../src/core/project/migrations';
+import { createProject } from '../../src/core/project/types';
+import { ProjectStore } from '../../src/core/project/store';
 import { drawVisualizerV2 } from '../../src/core/visualizer/v2/draw';
 import {
   GEOMETRY_IDS,
@@ -328,6 +330,33 @@ describe('QA-04 — Default + Preset → Resolved, with no residue', () => {
     const state = presetStateOf(edited);
     expect(state.status).toBe('custom');
     expect(state.preset?.id).toBe('prism');
+  });
+
+  it('is one undo step: the store history gains exactly one entry per apply', () => {
+    const project = createProject('undo', '16:9');
+    const visualizer = project.layers.find((layer) => layer.type === 'visualizer')!;
+    const store = new ProjectStore(project);
+    store.commit((current) => ({
+      ...current,
+      layers: current.layers.map((layer) =>
+        layer.id === visualizer.id
+          ? ({ ...layer, data: { ...layer.data, geometry: 'linear' as const, renderStyle: 'bar' as const } } as Layer)
+          : layer,
+      ),
+    }));
+    const before = store.project.layers.find((layer) => layer.id === visualizer.id)!.data as VisualizerConfig;
+    const depth = store.historyDepth.past;
+    store.commit((current) => ({
+      ...current,
+      layers: current.layers.map((layer) =>
+        layer.id === visualizer.id ? ({ ...layer, data: applyVisualizerPreset(before, presetById('silk')!) } as Layer) : layer,
+      ),
+    }));
+    expect(store.historyDepth.past).toBe(depth + 1);
+    store.undo();
+    const restored = store.project.layers.find((layer) => layer.id === visualizer.id)!.data as VisualizerConfig;
+    expect(restored.geometry).toBe('linear');
+    expect(restored.renderStyle).toBe('bar');
   });
 
   it('is one write: applying returns a whole configuration, not a partial patch', () => {
