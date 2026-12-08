@@ -572,6 +572,31 @@ function normalizeLyrics(input: LyricsInput): LyricsView | null {
   return { lines: input.lines, times: input.lines.map(() => 0), active: input.active, progress: 0, remaining: null };
 }
 
+interface LyricsRow {
+  text: string;
+  alpha: number;
+  color: string;
+  size: number;
+  weight: number;
+  active: boolean;
+  height: number;
+}
+
+/**
+ * The lyric block, drawn from the existing LRC view.
+ *
+ * Two rules come from the cover integration and stay true outside it:
+ *
+ *   - **Nothing is drawn for a track without lyrics.** No placeholder line and
+ *     no empty plate: the viewer sees the cover, not a gap that says "lyrics".
+ *   - **A line never leaves its box.** Each line is wrapped to the layer's width
+ *     (Korean, English and Japanese alike) and, on a layer that asks for it
+ *     (`fitToBox`), the furthest context rows are dropped until the block fits
+ *     the box height. The active line is the last thing to give way.
+ *
+ * Context lines are drawn at `contextOpacity` (default 0.72 — the value the
+ * player has always used), never brighter than the active one.
+ */
 function drawLyricsLayer(
   ctx: CanvasRenderingContext2D,
   layer: Extract<Layer, { type: 'lyrics' }>,
@@ -592,45 +617,91 @@ function drawLyricsLayer(
   const active = content.active < 0 ? 0 : content.active;
   const first = Math.max(0, active - contextLines);
   const last = Math.min(content.lines.length - 1, active + contextLines);
-  const lineHeight = data.size * (data.lineHeight || 1.5);
-  const shown = last - first + 1;
+  const baseSize = Math.max(6, data.size);
+  const lineHeightRatio = data.lineHeight || 1.5;
+  const contextOpacity = Math.max(0, Math.min(1, data.contextOpacity ?? 0.72));
+  const contextScale = Math.max(0.4, Math.min(1, data.contextScale ?? 0.82));
+  const letterSpacing = data.letterSpacing ?? 0;
+  const innerWidth = Math.max(24, rect.w - (data.box ? data.boxPadding * 2 : 0));
+  const measureCtx = ctx as unknown as { letterSpacing?: string };
+  const supportsSpacing = 'letterSpacing' in ctx && letterSpacing !== 0;
+
+  // ── rows: every drawn line, wrapped to the box width ────────────────────
+  const blocks: LyricsRow[][] = [];
+  for (let index = first; index <= last; index += 1) {
+    const isActive = index === active;
+    const size = isActive ? baseSize : Math.max(6, baseSize * contextScale);
+    const weight = isActive ? Math.min(900, data.weight + 100) : data.weight;
+    const alpha = lineOpacity(index, content, contextOpacity, data.crossfade, Math.max(1, contextLines));
+    const source = data.uppercase ? content.lines[index].toUpperCase() : content.lines[index];
+    ctx.font = `${weight} ${Math.round(size)}px ${data.family}`;
+    if (supportsSpacing) measureCtx.letterSpacing = `${letterSpacing}px`;
+    const wrapped = source.trim() ? wrapText(ctx, source, innerWidth, letterSpacing) : [];
+    if (supportsSpacing) measureCtx.letterSpacing = '0px';
+    blocks.push(
+      wrapped.map((text) => ({
+        text,
+        alpha,
+        color: isActive ? data.activeColor : data.color,
+        size,
+        weight,
+        active: isActive,
+        height: size * lineHeightRatio,
+      })),
+    );
+  }
+
+  // ── fit: context lines give way before the active one ───────────────────
+  const rowsOf = (list: LyricsRow[][]) => list.reduce((sum, block) => sum + block.reduce((inner, row) => inner + row.height, 0), 0);
+  if (data.fitToBox) {
+    while (blocks.length > 1 && rowsOf(blocks) > rect.h + 0.5) {
+      const activeBlock = blocks.findIndex((block) => block.some((row) => row.active));
+      if (activeBlock < blocks.length - 1 - activeBlock) blocks.pop();
+      else blocks.shift();
+    }
+    const only = blocks[0] ?? [];
+    while (only.length > 1 && rowsOf([only]) > rect.h + 0.5) only.pop();
+  }
+  const rows = blocks.flat();
+  if (!rows.length) return;
+
+  const blockHeight = rowsOf(blocks);
+  const lineHeight = baseSize * lineHeightRatio;
   const scrollOffset = data.transition === 'scroll' ? content.progress * lineHeight : 0;
-  let y = -Math.min(rect.h, shown * lineHeight) / 2 - scrollOffset;
+  let y = -Math.min(rect.h, blockHeight) / 2 - scrollOffset;
 
   if (data.box) {
-    const boxHeight = Math.min(rect.h, shown * lineHeight) + data.boxPadding * 2;
+    const boxHeight = Math.min(rect.h, blockHeight) + data.boxPadding * 2;
     textBox(ctx, data, rect.w + data.boxPadding * 2, boxHeight, data.boxRadius, 1);
   }
 
   ctx.save();
   ctx.textBaseline = 'top';
-  for (let index = first; index <= last; index += 1) {
-    const isActive = index === active;
-    const alpha = lineOpacity(index, content, 0.72, data.crossfade);
-    if (alpha <= 0.01) {
-      y += lineHeight;
+  ctx.textAlign = data.align === 'center' ? 'center' : data.align === 'right' ? 'right' : 'left';
+  const x = data.align === 'center' ? 0 : data.align === 'right' ? rect.w / 2 : -rect.w / 2;
+  if (supportsSpacing) measureCtx.letterSpacing = `${letterSpacing}px`;
+  for (const row of rows) {
+    if (row.alpha <= 0.01) {
+      y += row.height;
       continue;
     }
-    const size = isActive ? data.size : data.size * 0.82;
-    ctx.font = `${isActive ? Math.min(900, data.weight + 100) : data.weight} ${Math.round(size)}px ${data.family}`;
-    ctx.fillStyle = isActive ? data.activeColor : data.color;
-    ctx.globalAlpha = alpha;
-    ctx.textAlign = data.align === 'center' ? 'center' : data.align === 'right' ? 'right' : 'left';
+    ctx.font = `${row.weight} ${Math.round(row.size)}px ${data.family}`;
+    ctx.fillStyle = row.color;
+    ctx.globalAlpha = row.alpha;
     if (data.shadow) {
-      ctx.shadowColor = 'rgba(0,0,0,0.6)';
-      ctx.shadowBlur = data.size * 0.3;
+      ctx.shadowColor = 'rgba(0,0,0,0.55)';
+      ctx.shadowBlur = row.size * 0.28;
     } else {
       ctx.shadowBlur = 0;
     }
-    const text = data.uppercase ? content.lines[index].toUpperCase() : content.lines[index];
-    const x = data.align === 'center' ? 0 : data.align === 'right' ? rect.w / 2 : -rect.w / 2;
-    if (data.outline && isActive) {
-      ctx.lineWidth = Math.max(2, size * 0.06);
+    const baseline = y - (row.height - row.size) / 4;
+    if (data.outline && row.active) {
+      ctx.lineWidth = Math.max(2, row.size * 0.06);
       ctx.strokeStyle = data.outlineColor;
-      ctx.strokeText(text, x, y - (lineHeight - size) / 4);
+      ctx.strokeText(row.text, x, baseline);
     }
-    ctx.fillText(text, x, y - (lineHeight - size) / 4);
-    y += lineHeight;
+    ctx.fillText(row.text, x, baseline);
+    y += row.height;
   }
   ctx.restore();
 }

@@ -2,10 +2,13 @@ import { useState } from 'react';
 import type { StudioController } from '../app/controller';
 import type { StudioState } from '../core/project/store';
 import { readCoverState } from '../core/cover/apply';
+import { readCoverLyrics } from '../core/cover/apply';
+import { LYRICS_PRESENTATIONS } from '../core/cover/lyrics';
 import { COVER_BACKGROUND_MODES, COVER_FONT_FAMILIES, COVER_FRAME_STYLES, COVER_PRESETS_META, COVER_TEXT_ROLES } from '../core/cover/types';
 import type { CoverArtState, CoverBackdropState, CoverTextRole, CoverTextState } from '../core/cover/types';
 import { ColorField, Slider } from './controls';
 import { Icons } from './Icons';
+import { CoverLyricsPanel } from './CoverLyricsPanel';
 
 interface Props {
   controller: StudioController;
@@ -74,6 +77,8 @@ export function CoverLayoutPanel({ controller, state }: Props) {
 
   const setBackdrop = (patch: Partial<CoverBackdropState>) => controller.updateCoverBackdrop(patch);
   const setArt = (patch: Partial<CoverArtState>) => controller.updateCoverArt(patch);
+  const lyrics = readCoverLyrics(state.project);
+  const lyricsLabel = LYRICS_PRESENTATIONS.find((entry) => entry.id === lyrics.presentation)?.label ?? '—';
 
   return (
     <>
@@ -101,10 +106,14 @@ export function CoverLayoutPanel({ controller, state }: Props) {
             ))}
           </div>
           <div className="tiny-note">
-            레이아웃을 고르면 배경 처리 · 앨범아트 프레임 · Title/Subtitle/Meta 배치가 한 번에 적용됩니다. 이후 값은 아래에서 직접 조정할 수 있습니다. 프레임을 정리하려고 가사 레이어는 숨김 처리되며, Layers의 눈 아이콘으로 다시 켤 수 있습니다.
+            레이아웃을 고르면 배경 처리 · 앨범아트 프레임 · Title/Subtitle/Meta 배치가 한 번에 적용됩니다. 이후 값은 아래에서 직접 조정할 수 있습니다. 가사 레이어의 표시 상태는 그대로 두고, 켜져 있으면 가사까지 겹치지 않는 변형 배치로 잡습니다.
           </div>
         </div>
       </div>
+
+      <Group title="Lyrics" note={lyricsLabel}>
+        <CoverLyricsPanel controller={controller} state={state} />
+      </Group>
 
       <Group title="Background" note={COVER_BACKGROUND_MODES.find((mode) => mode.id === cover.backdrop.mode)?.label}>
         <Chips

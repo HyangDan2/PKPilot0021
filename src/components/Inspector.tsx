@@ -25,6 +25,8 @@ import { applyVisualizerPreset } from '../core/visualizer/unified/presets';
 import { visualizerCapabilities } from '../core/visualizer/unified/capabilities';
 import { CompositionPresetSection } from './CompositionPresetSection';
 import { CoverLayoutPanel } from './CoverLayoutPanel';
+import { LyricsPresentationChips } from './CoverLyricsPanel';
+import { DEFAULT_LYRICS_PRESENTATION, isLyricsPresentationId } from '../core/cover/lyrics';
 
 interface Props {
   controller: StudioController;
@@ -239,9 +241,13 @@ function FullInspector({
                   <button
                     className={`eye ${layer.visible ? '' : 'off'}`}
                     title={layer.visible ? '숨기기' : '보이기'}
+                    data-testid={`layer-eye-${layer.id}`}
                     onClick={(event) => {
                       event.stopPropagation();
-                      controller.updateLayer(layer.id, { visible: !layer.visible });
+                      // The lyric layer's eye runs the layout: switched on, the
+                      // cover makes room for the block instead of being covered.
+                      if (layer.type === 'lyrics') controller.setLyricsVisible(!layer.visible);
+                      else controller.updateLayer(layer.id, { visible: !layer.visible });
                     }}
                   >
                     {layer.visible ? <Icons.eye size={12} /> : <Icons.eyeOff size={12} />}
@@ -855,6 +861,7 @@ function TextProps({
 
 function LyricsProps({
   layer,
+  controller,
   patch,
 }: {
   layer: Extract<Layer, { type: 'lyrics' }>;
@@ -862,10 +869,22 @@ function LyricsProps({
   patch: Patch;
 }) {
   const data = layer.data;
+  const presentation = isLyricsPresentationId(data.presentation) ? data.presentation : DEFAULT_LYRICS_PRESENTATION;
   return (
     <div className="section">
       <div className="section-head">Lyrics · LRC</div>
       <div className="section-body">
+        <div className="tiny-note" style={{ marginTop: 0 }}>가사 레이아웃</div>
+        <LyricsPresentationChips value={presentation} onPick={(id) => controller.applyLyricsPresentation(id)} />
+        <label className="switch">
+          <span>제목 타이포그래피 따르기</span>
+          <input
+            type="checkbox"
+            checked={data.followCover === true}
+            data-testid="lyrics-follow-cover"
+            onChange={(event) => controller.setLyricsFollowCover(event.target.checked)}
+          />
+        </label>
         <div className="field-grid">
           <label className="mini-field">
             크기 (px)

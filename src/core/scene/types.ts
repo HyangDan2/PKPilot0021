@@ -451,6 +451,15 @@ export interface TextData {
 
 export type LyricsTransition = 'fade' | 'scroll';
 
+/**
+ * Cover-integrated lyric layouts (WO — Cover Layout Lyrics Integration).
+ *
+ * The value is stored on the layer so a project remembers which presentation
+ * authored its numbers; the numbers themselves are ordinary `LyricsData`, so
+ * every build — old or new — draws exactly what was saved.
+ */
+export type LyricsPresentationId = 'minimal-caption' | 'lyric-focus' | 'scrolling' | 'cinematic';
+
 export interface LyricsData {
   family: string;
   size: number;
@@ -476,6 +485,22 @@ export interface LyricsData {
   uppercase: boolean;
   /** Placeholder when the track has no LRC file. */
   fallback: string;
+  /** Cover presentation that last authored this style (absent on legacy layers). */
+  presentation?: LyricsPresentationId | null;
+  /** Keep type family, weight, spacing and colours in step with the cover Title. */
+  followCover?: boolean;
+  /** Letter spacing in px (0/absent = the engine's own). */
+  letterSpacing?: number;
+  /** Opacity of the previous/next lines (0…1). 0.72 when absent. */
+  contextOpacity?: number;
+  /** Neighbour lines are drawn at this fraction of the active line's size. */
+  contextScale?: number;
+  /**
+   * Keep every drawn row inside the layer box: wrap long lines to its width and
+   * drop context rows that would overflow its height. Off (absent) on layers
+   * made before the cover integration, which keep their own rhythm.
+   */
+  fitToBox?: boolean;
 }
 
 export interface BackgroundLayer extends LayerBase {

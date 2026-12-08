@@ -43,22 +43,28 @@ export function lyricsView(lines: LrcLine[], position: number): LyricsView {
 /**
  * Opacity of a lyric line at a moment. The active line is 1; neighbours fade
  * from `contextOpacity`. During a line change `progress` crossfades the two.
+ *
+ * `radius` is how many lines away still show (1 by default, the player's own
+ * behaviour). A scrolling presentation asks for 2 and gets a quieter second
+ * ring rather than nothing.
  */
 export function lineOpacity(
   index: number,
   view: LyricsView,
   contextOpacity = 0.72,
   crossfade = 0.35,
+  radius = 1,
 ): number {
   if (view.active < 0) return index === 0 ? 1 : contextOpacity;
   if (index === view.active) return 1;
   const distance = Math.abs(index - view.active);
-  if (distance > 1) return 0;
+  if (distance > Math.max(1, Math.round(radius))) return 0;
+  const ring = distance <= 1 ? 1 : Math.max(0.35, 1 - (distance - 1) * 0.35);
   // Near the end of a line, the next line brightens as the current one dims.
   const remaining = view.remaining;
   if (remaining !== null && remaining <= crossfade && index === view.active + 1) {
     const ratio = 1 - Math.min(1, remaining / Math.max(0.001, crossfade));
     return contextOpacity + (1 - contextOpacity) * ratio;
   }
-  return contextOpacity;
+  return contextOpacity * ring;
 }

@@ -203,25 +203,37 @@ describe('Cover Layout — presets', () => {
     expect(JSON.stringify(after.data)).toBe(JSON.stringify(before.data));
   });
 
-  it('hides the lyric layer for a cover frame instead of deleting it', () => {
+  it('keeps the lyric layer as the user left it — a layout never hides it', () => {
     const project = projectWithCover();
     const before = project.layers.find((layer) => layer.type === 'lyrics');
     const after = applyPresetToProject(project, 'cover-left').layers.find((layer) => layer.type === 'lyrics');
     expect(before?.visible).toBe(true);
     expect(after?.id).toBe(before?.id);
-    expect(after?.visible).toBe(false);
-    expect(JSON.stringify(after?.data)).toBe(JSON.stringify(before?.data));
+    expect(after?.visible).toBe(true);
+    // …and with lyrics showing the block is placed in the layout's own band,
+    // which the cover group makes room for (see tests/unit/cover-lyrics.test.ts).
+    expect(after?.transform.y).toBeGreaterThan(0.6);
   });
 
   it('moves the spectrum out of the cover and the title', () => {
+    // With the lyric layer off the preset's own numbers are used untouched.
+    const quiet = projectWithCover();
+    const withoutLyrics = applyPresetToProject(
+      { ...quiet, layers: quiet.layers.map((layer) => (layer.type === 'lyrics' ? { ...layer, visible: false } : layer)) },
+      'cover-left',
+    );
+    const plainVisualizer = withoutLyrics.layers.find((layer) => layer.type === 'visualizer');
+    expect(plainVisualizer?.transform.y).toBeCloseTo(0.668, 3);
+
     const project = applyPresetToProject(projectWithCover(), 'cover-left');
     const visualizer = project.layers.find((layer) => layer.type === 'visualizer');
     const art = project.layers.find((layer) => layer.type === 'album-artwork');
     const title = textLayerOf(project.layers, 'title');
-    expect(visualizer?.transform.y).toBeCloseTo(0.668, 3);
-    // Clear of the cover (which ends around y 0.784) and of the title block.
+    const lyrics = project.layers.find((layer) => layer.type === 'lyrics');
+    // Clear of the cover, the title block and the lyric band.
     expect((visualizer?.transform.y ?? 0) - (art?.transform.y ?? 0)).toBeGreaterThan(0.1);
     expect((visualizer?.transform.y ?? 0) - (title?.transform.y ?? 0)).toBeGreaterThan(0.05);
+    expect((lyrics?.transform.y ?? 1) - (visualizer?.transform.y ?? 0)).toBeGreaterThan(0.05);
   });
 
   it('keeps one undo step for the whole layout, spectrum box included', () => {

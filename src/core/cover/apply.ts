@@ -16,6 +16,7 @@ import type {
   BackgroundVideoData,
   CoverTextRole,
   Layer,
+  LyricsData,
   TextData,
 } from '../scene/types';
 import {
@@ -31,6 +32,19 @@ import {
   type CoverTextState,
 } from './types';
 import { coverPresetState, coverPresetVisualizer, matchCoverPreset } from './presets';
+import {
+  DEFAULT_LYRICS_PRESENTATION,
+  coverLyricsVisualizer,
+  coverPresetWithLyrics,
+  coverTypographyPatch,
+  isLyricsPresentationId,
+  lyricsNeededHeight,
+  lyricsSlotFor,
+  lyricsStyleFor,
+  matchLyricsLayout,
+  type CoverLyricsSlot,
+  type LyricsPresentationId,
+} from './lyrics';
 
 type BackdropLayer = Extract<Layer, { type: 'background-image' | 'background-video' }>;
 type BackdropData = BackgroundData | BackgroundVideoData;
@@ -152,9 +166,49 @@ export function readCoverState(project: Pick<ProjectState, 'layers' | 'aspect'>)
     text,
   };
   // A hand-adjusted cover matches no preset, which is exactly what the panel's
-  // status line should say.
-  state.preset = matchCoverPreset(state, compOf(project.aspect as AspectId));
+  // status line should say. With the lyric block in the frame the numbers are
+  // the lyrics-aware variant, so both families are asked.
+  const comp = compOf(project.aspect as AspectId);
+  state.preset = matchCoverPreset(state, comp) ?? (lyricsLayerOf(layers)?.visible ? matchLyricsLayout(state, comp) : null);
   return state;
+}
+
+/** The lyric layer of the scene, if it has one. */
+export function lyricsLayerOf(layers: Layer[]): Extract<Layer, { type: 'lyrics' }> | null {
+  return layers.find((layer): layer is Extract<Layer, { type: 'lyrics' }> => layer.type === 'lyrics') ?? null;
+}
+
+/** The layout a scene currently sits in — the lyric variant when lyrics show. */
+export function activeLyricsLayout(project: Pick<ProjectState, 'layers' | 'aspect'>): CoverPresetId {
+  return readCoverState(project).preset ?? 'cover-left';
+}
+
+/**
+ * The lyric block's own state, read from the scene: which presentation authored
+ * it, where it sits and everything the panel shows.
+ */
+export interface CoverLyricsState {
+  visible: boolean;
+  presentation: LyricsPresentationId;
+  followCover: boolean;
+  slot: CoverLyricsSlot;
+  data: Extract<Layer, { type: 'lyrics' }>['data'] | null;
+}
+
+export function readCoverLyrics(project: Pick<ProjectState, 'layers' | 'aspect'>): CoverLyricsState {
+  const comp = compOf(project.aspect as AspectId);
+  const layer = lyricsLayerOf(project.layers);
+  const presentation = isLyricsPresentationId(layer?.data.presentation) ? layer.data.presentation : DEFAULT_LYRICS_PRESENTATION;
+  const fallbackSlot = lyricsSlotFor('cover-left', comp, presentation);
+  return {
+    visible: Boolean(layer?.visible),
+    presentation,
+    followCover: layer ? layer.data.followCover === true : false,
+    slot: layer
+      ? { x: layer.transform.x, y: layer.transform.y, w: layer.transform.w, h: layer.transform.h, align: layer.data.align }
+      : fallbackSlot,
+    data: layer?.data ?? null,
+  };
 }
 
 function textContentFor(role: CoverTextRole, existing: TextData | null): string {
@@ -358,17 +412,38 @@ export function applyCoverState(
     layers = [...layers, layer];
   }
 
+  // ── the lyric block borrows the cover's type ───────────────────────────
+  // Only when it was asked to: a lyric layer the module dressed follows the
+  // Title, so editing the title's family/weight/spacing/colour keeps the two in
+  // one typographic system. A hand-set lyric layer is left alone.
+  const lyrics = lyricsLayerOf(layers);
+  if (lyrics && lyrics.data.followCover === true && isLyricsPresentationId(lyrics.data.presentation)) {
+    const patch = coverTypographyPatch(state);
+    layers = layers.map((layer) =>
+      layer.id === lyrics.id ? ({ ...layer, data: { ...lyrics.data, ...patch } } as Layer) : layer,
+    );
+  }
+
   return { ...project, layers };
 }
 
 /**
- * Applies one layout to a scene: backdrop, cover frame, the three type roles
- * and the box the spectrum breathes in — one project update, one undo step.
+ * Applies one layout to a scene: backdrop, cover frame, the three type roles,
+ * the box the spectrum breathes in and — when the lyric layer is showing — the
+ * band the lyrics live in. One project update, one undo step.
+ *
+ * The lyric layer's ON/OFF is the user's: a layout never hides it. With lyrics
+ * off the preset's original numbers are used, so an existing cover is untouched;
+ * with lyrics on the lyrics-aware variant of the same layout is used, which is
+ * what keeps art, title, spectrum and lyrics from overlapping.
  */
 export function applyCoverPreset(project: ProjectState, id: CoverPresetId): ProjectState {
   const comp = compOf(project.aspect as AspectId);
-  const withCover = applyCoverState(project, coverPresetState(id, comp), { clearAnimation: true });
-  const placement = coverPresetVisualizer(id, comp);
+  const lyrics = lyricsLayerOf(project.layers);
+  const withLyrics = Boolean(lyrics?.visible);
+  const state = withLyrics ? coverPresetWithLyrics(id, comp) : coverPresetState(id, comp);
+  const withCover = applyCoverState(project, state, { clearAnimation: true });
+  const placement = withLyrics ? coverLyricsVisualizer(id, comp) : coverPresetVisualizer(id, comp);
   return {
     ...withCover,
     layers: withCover.layers.map((layer) => {
@@ -386,18 +461,158 @@ export function applyCoverPreset(project: ProjectState, id: CoverPresetId): Proj
           },
         };
       }
-      // A cover frame carries a title, a subtitle and a meta line; a lyric line
-      // is a different frame's job. The layer is hidden, not deleted — its eye
-      // in the layer list brings it back, and Undo returns the previous layout.
-      if (layer.type === 'lyrics') return { ...layer, visible: false };
+      if (layer.type === 'lyrics') return withLyrics ? placeLyrics(layer, state, comp) : layer;
       return layer;
     }),
+  };
+}
+
+/**
+ * Puts a lyric layer in a layout's band and dresses it for the presentation it
+ * already carries. Its visibility is left exactly as it was.
+ */
+function placeLyrics(
+  layer: Extract<Layer, { type: 'lyrics' }>,
+  cover: CoverState | null,
+  comp: CompSize,
+  options: { presentation?: LyricsPresentationId; slot?: CoverLyricsSlot } = {},
+): Extract<Layer, { type: 'lyrics' }> {
+  const presentation = options.presentation ?? (isLyricsPresentationId(layer.data.presentation) ? layer.data.presentation : DEFAULT_LYRICS_PRESENTATION);
+  const slot = options.slot ?? (cover?.preset ? lyricsSlotFor(cover.preset, comp, presentation) : lyricsSlotFor('cover-left', comp, presentation));
+  // A layout dresses a block that has no presentation yet; a block the user
+  // already tuned only moves, so switching layouts never undoes their numbers.
+  const restyle = !isLyricsPresentationId(layer.data.presentation) || layer.data.presentation !== presentation;
+  const style = cover && restyle
+    ? lyricsStyleFor(presentation, comp, cover, { followCover: layer.data.followCover === true, align: slot.align })
+    : null;
+  return {
+    ...layer,
+    transform: {
+      ...layer.transform,
+      x: slot.x,
+      y: slot.y,
+      w: slot.w,
+      h: slot.h,
+      rotation: 0,
+    },
+    data: style
+      ? { ...layer.data, ...style, align: slot.align, boxPadding: style.boxPadding, boxRadius: style.boxRadius }
+      : { ...layer.data, align: slot.align },
   };
 }
 
 /** The preset the scene currently matches, for the panel's status line. */
 export function activeCoverPreset(project: Pick<ProjectState, 'layers' | 'aspect'>): CoverState['preset'] {
   return readCoverState(project).preset;
+}
+
+// ── lyrics in the frame ─────────────────────────────────────────────────────
+
+const SAFE_TOP = 0.045;
+const SAFE_BOTTOM = 0.955;
+
+/**
+ * Where a hand-adjusted cover can still hold a lyric block: the larger of the
+ * free band below everything and the free band above everything. A preset never
+ * needs this (it has an authored band); a cover the user moved by hand does,
+ * and the answer is measured from the frame itself rather than guessed.
+ */
+export function freeLyricsSlot(
+  cover: CoverState,
+  layers: Layer[],
+  comp: CompSize,
+  presentation: LyricsPresentationId,
+): CoverLyricsSlot {
+  const artTop = cover.art.y - squareHeight(cover.art.scale, comp) / 2;
+  const artBottom = cover.art.y + squareHeight(cover.art.scale, comp) / 2;
+  const lows = [artBottom];
+  const highs = [artTop];
+  for (const role of COVER_TEXT_ROLES) {
+    const style = cover.text[role.id];
+    const half = textHeight(style.size, comp) / 2;
+    lows.push(style.y + half);
+    highs.push(style.y - half);
+  }
+  const visualizer = layers.find((layer) => layer.type === 'visualizer');
+  if (visualizer) {
+    lows.push(visualizer.transform.y + visualizer.transform.h / 2);
+    highs.push(visualizer.transform.y - visualizer.transform.h / 2);
+  }
+  const lowTop = Math.max(...lows) + 0.02;
+  const lowHeight = SAFE_BOTTOM - lowTop;
+  const highBottom = Math.min(...highs) - 0.02;
+  const highHeight = highBottom - SAFE_TOP;
+  const below = lowHeight >= highHeight;
+  const available = Math.max(0.05, below ? lowHeight : highHeight);
+  const bottom = below ? SAFE_BOTTOM : highBottom;
+  const h = Math.min(available, Math.max(0.08, lyricsNeededHeight(presentation, comp)));
+  return { x: cover.text.title.x, y: bottom - h / 2, w: cover.text.title.width, h, align: cover.text.title.align };
+}
+
+export interface CoverLyricsOptions {
+  presentation?: LyricsPresentationId;
+  visible?: boolean;
+  followCover?: boolean;
+  slot?: Partial<CoverLyricsSlot>;
+  style?: Partial<LyricsData>;
+  /**
+   * Re-dress the block for the presentation (size, spacing, colours, context).
+   * Picking a presentation does; dragging the block or toggling its eye does
+   * not, so a hand-tuned block keeps its numbers.
+   */
+  restyle?: boolean;
+}
+
+/**
+ * One lyrics edit, as one project state, so the Studio commits it as one undo
+ * step.
+ *
+ * Picking a presentation (or switching the lyric layer on/off) is a layout
+ * change: the current presets re-runs in its lyrics-aware form, which is what
+ * makes room for the block. Moving, resizing or styling the block changes only
+ * the lyric layer and leaves the cover group where the user put it.
+ */
+export function applyCoverLyrics(project: ProjectState, options: CoverLyricsOptions = {}): ProjectState {
+  const comp = compOf(project.aspect as AspectId);
+  const layer = lyricsLayerOf(project.layers);
+  if (!layer) return project;
+  const presentation = options.presentation
+    ?? (isLyricsPresentationId(layer.data.presentation) ? layer.data.presentation : DEFAULT_LYRICS_PRESENTATION);
+  const visible = options.visible ?? layer.visible;
+  const followCover = options.followCover ?? layer.data.followCover === true;
+  const preset = readCoverState(project).preset;
+  const restyle = options.restyle ?? options.presentation !== undefined;
+  const reflow = Boolean(preset) && (options.visible !== undefined || restyle);
+
+  let next = reflow
+    ? applyCoverPreset({ ...project, layers: project.layers.map((item) => (item.type === 'lyrics' ? { ...item, visible } : item)) }, preset as CoverPresetId)
+    : project;
+
+  const cover = readCoverState(next);
+  const authored = preset ? lyricsSlotFor(preset, comp, presentation) : freeLyricsSlot(cover, next.layers, comp, presentation);
+  const slot: CoverLyricsSlot = { ...authored, ...options.slot, align: options.slot?.align ?? authored.align };
+  const linkJustOn = followCover && layer.data.followCover !== true;
+  const place = restyle || reflow || Boolean(options.slot);
+
+  next = {
+    ...next,
+    layers: next.layers.map((item) => {
+      if (item.type !== 'lyrics') return item;
+      let data: LyricsData = { ...item.data, presentation, followCover };
+      let transform = item.transform;
+      if (restyle) {
+        data = { ...data, ...lyricsStyleFor(presentation, comp, cover, { followCover, align: slot.align }), align: slot.align };
+      }
+      if (place) {
+        data = { ...data, align: slot.align };
+        transform = { ...transform, x: slot.x, y: slot.y, w: slot.w, h: slot.h };
+      }
+      if (linkJustOn) data = { ...data, ...coverTypographyPatch(cover) };
+      if (options.style) data = { ...data, ...options.style };
+      return { ...item, visible, transform, data };
+    }),
+  };
+  return next;
 }
 
 export { COVER_TEXT_ROLES };
