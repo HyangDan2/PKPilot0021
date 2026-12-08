@@ -102,6 +102,7 @@ npx vitest run         # 468 tests (커버 29 포함)
 node tools/cover-layout/run.mjs     # 실렌더 스틸·비교 시트
 node tools/cover-layout/parity.mjs  # Preview/Export PSNR·SSIM
 node tools/cover-layout/ui.mjs      # Desktop 1440×900 / Mobile 390×844
+node tools/cover-layout/live-smoke.mjs  # 배포된 /beta/ 라이브 스모크
 ```
 
 산출물: `/workspace/downloads/ljoma-cover-layout/`
