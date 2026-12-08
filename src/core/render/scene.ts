@@ -3,7 +3,9 @@ import { sortLayers } from '../scene/defaults';
 import { transformToPx } from '../scene/geometry';
 import { evaluateTransform } from '../scene/animation';
 import type {
+  ArtworkFrame,
   BackgroundVideoLayer,
+  CoverFrameStyle,
   EffectsConfig,
   Layer,
   LyricsData,
@@ -16,6 +18,13 @@ import type { AudioAnalysis } from '../audio/analysis';
 import { drawVisualizer, roundedRect } from '../visualizer/draw';
 import type { VisualizerFrame } from '../visualizer/frame';
 import { cameraAt, drawEffects } from './effects';
+import {
+  contentRect,
+  drawBackdropOverlays,
+  drawBackdropPicture,
+  pictureLuminance,
+  type BackdropSpec,
+} from './backdrop';
 import { lineOpacity, type LyricsView } from './lyrics';
 import { drawVfxLayer } from '../vfx/render';
 
@@ -71,51 +80,73 @@ function applyPaint(ctx: CanvasRenderingContext2D, layer: Layer, transform: Laye
   if (transform.rotation) ctx.rotate((transform.rotation * Math.PI) / 180);
 }
 
+type BackgroundPictureData =
+  | Extract<Layer, { type: 'background-image' }>['data']
+  | Extract<Layer, { type: 'background-video' }>['data'];
+
+/** The presentation fields a Cover Layout backdrop shares with a plain one. */
+function backdropSpec(data: BackgroundPictureData): BackdropSpec {
+  return {
+    fit: data.fit,
+    blur: data.blur,
+    brightness: data.brightness,
+    dim: data.dim,
+    coverSource: data.coverSource,
+    tint: data.tint,
+    tintOpacity: data.tintOpacity,
+    vignette: data.vignette,
+    scrim: data.scrim,
+    readability: data.readability,
+  };
+}
+
+/**
+ * Draws a backdrop picture (the layer's own, or the album cover when the cover
+ * layout says so) and then its presentation overlays.
+ */
+function drawBackdrop(
+  ctx: CanvasRenderingContext2D,
+  picture: CanvasImageSource,
+  rect: { w: number; h: number },
+  data: BackgroundPictureData,
+  cacheKey: string | null,
+): void {
+  const spec = backdropSpec(data);
+  drawBackdropPicture(ctx, picture, rect, spec, mediaView(data), mediaFilter(data), cacheKey);
+  drawBackdropOverlays(ctx, rect, spec, data.readability ? pictureLuminance(picture, cacheKey) : null);
+}
+
 function drawGradient(
   ctx: CanvasRenderingContext2D,
   layer: Extract<Layer, { type: 'background-image' }>,
   comp: CompSize,
   transform: Layer['transform'],
+  artwork: CanvasImageSource | null,
 ): void {
   const data = layer.data;
   const rect = transformToPx(transform, comp);
-  if (data.kind === 'image' && data.imageUrl) {
-    const image = imageCache.get(data.imageUrl);
-    ctx.save();
-    const filter = mediaFilter(data);
-    if (filter) ctx.filter = filter;
-    if (image) {
-      drawImageFit(
-        ctx,
-        image,
-        { x: -rect.w / 2, y: -rect.h / 2, w: rect.w, h: rect.h },
-        data.fit,
-        0,
-        mediaView(data),
-      );
-    } else {
-      ctx.fillStyle = data.gradient.from;
-      ctx.fillRect(-rect.w / 2, -rect.h / 2, rect.w, rect.h);
-    }
-    ctx.restore();
-  } else {
-    const angle = (data.gradient.angle * Math.PI) / 180;
-    const half = Math.hypot(rect.w, rect.h) / 2;
-    const gradient = ctx.createLinearGradient(
-      -Math.cos(angle) * half,
-      -Math.sin(angle) * half,
-      Math.cos(angle) * half,
-      Math.sin(angle) * half,
-    );
-    gradient.addColorStop(0, data.gradient.from);
-    gradient.addColorStop(1, data.gradient.to);
-    ctx.fillStyle = gradient;
-    ctx.fillRect(-rect.w / 2, -rect.h / 2, rect.w, rect.h);
+  const coverBackdrop = data.coverSource === 'artwork' && artwork;
+  const image = data.kind === 'image' && data.imageUrl ? imageCache.get(data.imageUrl) : null;
+  const picture = coverBackdrop ? artwork : image;
+  if (picture) {
+    drawBackdrop(ctx, picture, rect, data, coverBackdrop ? null : data.imageUrl);
+    return;
   }
-  if (data.dim > 0) {
-    ctx.fillStyle = `rgba(0,0,0,${Math.min(1, data.dim)})`;
-    ctx.fillRect(-rect.w / 2, -rect.h / 2, rect.w, rect.h);
-  }
+  const angle = (data.gradient.angle * Math.PI) / 180;
+  const half = Math.hypot(rect.w, rect.h) / 2;
+  const gradient = ctx.createLinearGradient(
+    -Math.cos(angle) * half,
+    -Math.sin(angle) * half,
+    Math.cos(angle) * half,
+    Math.sin(angle) * half,
+  );
+  gradient.addColorStop(0, data.gradient.from);
+  gradient.addColorStop(1, data.gradient.to);
+  ctx.save();
+  ctx.fillStyle = gradient;
+  ctx.fillRect(-rect.w / 2, -rect.h / 2, rect.w, rect.h);
+  ctx.restore();
+  drawBackdropOverlays(ctx, rect, backdropSpec(data), null);
 }
 
 const imageCache = new Map<string, CanvasImageSource>();
@@ -178,23 +209,11 @@ function drawImageFit(
   const iw = source.videoWidth ?? source.width ?? rect.w;
   const ih = source.videoHeight ?? source.height ?? rect.h;
   if (!iw || !ih) return;
-  let scaleX = rect.w / iw;
-  let scaleY = rect.h / ih;
-  if (fit === 'cover' || fit === 'crop') {
-    const scale = Math.max(scaleX, scaleY);
-    scaleX = scale;
-    scaleY = scale;
-  } else if (fit === 'contain') {
-    const scale = Math.min(scaleX, scaleY);
-    scaleX = scale;
-    scaleY = scale;
-  }
-  scaleX *= view.zoom;
-  scaleY *= view.zoom;
-  const w = iw * scaleX;
-  const h = ih * scaleY;
-  const x = rect.x + (rect.w - w) / 2 + view.offsetX * rect.w;
-  const y = rect.y + (rect.h - h) / 2 + view.offsetY * rect.h;
+  const box = contentRect(iw, ih, rect, fit, view);
+  const w = box.w;
+  const h = box.h;
+  const x = rect.x + rect.w / 2 + box.x;
+  const y = rect.y + rect.h / 2 + box.y;
 
   ctx.save();
   if (radius > 0) {
@@ -217,30 +236,26 @@ function drawVideo(
   comp: CompSize,
   transform: Layer['transform'],
   video: CanvasImageSource | null,
+  artwork: CanvasImageSource | null,
 ): void {
   const data = layer.data;
   const rect = transformToPx(transform, comp);
+  const coverBackdrop = data.coverSource === 'artwork' && artwork;
+  if (coverBackdrop) {
+    drawBackdrop(ctx, artwork, rect, data, null);
+    return;
+  }
   if (video) {
-    ctx.save();
-    const filter = mediaFilter(data);
-    if (filter) ctx.filter = filter;
-    drawImageFit(
-      ctx,
-      video,
-      { x: -rect.w / 2, y: -rect.h / 2, w: rect.w, h: rect.h },
-      data.fit,
-      0,
-      mediaView(data),
-    );
-    ctx.restore();
-  } else {
-    ctx.fillStyle = '#0a0d16';
-    ctx.fillRect(-rect.w / 2, -rect.h / 2, rect.w, rect.h);
+    // A video's every frame is new, so its blur is a direct destination-space
+    // filter (no half-size cache) — the decoded source is already smooth.
+    drawBackdrop(ctx, video, rect, data, null);
+    return;
   }
-  if (data.dim > 0) {
-    ctx.fillStyle = `rgba(0,0,0,${Math.min(1, data.dim)})`;
-    ctx.fillRect(-rect.w / 2, -rect.h / 2, rect.w, rect.h);
-  }
+  ctx.save();
+  ctx.fillStyle = '#0a0d16';
+  ctx.fillRect(-rect.w / 2, -rect.h / 2, rect.w, rect.h);
+  ctx.restore();
+  drawBackdropOverlays(ctx, rect, backdropSpec(data), null);
 }
 
 function drawVfx(
@@ -366,6 +381,74 @@ export function wrapText(ctx: CanvasRenderingContext2D, content: string, maxWidt
   return result;
 }
 
+const COVER_FRAMES: CoverFrameStyle[] = [
+  'plain-square',
+  'rounded-cover',
+  'thin-border',
+  'soft-shadow',
+  'glass-frame',
+  'glow-frame',
+];
+
+/** Frame IDs a Cover Layout frame paints (the three original ids do not). */
+export function isCoverFrame(frame: string): frame is CoverFrameStyle {
+  return COVER_FRAMES.includes(frame as CoverFrameStyle);
+}
+
+/** `#rrggbb` → `rgba(r,g,b,a)`; anything else is passed through as-is. */
+function withAlpha(color: string, alpha: number): string {
+  const match = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(color.trim());
+  if (!match) return color;
+  const hex = match[1].length === 3 ? match[1].split('').map((part) => part + part).join('') : match[1];
+  const value = Number.parseInt(hex, 16);
+  const r = (value >> 16) & 255;
+  const g = (value >> 8) & 255;
+  const b = value & 255;
+  return `rgba(${r},${g},${b},${Math.max(0, Math.min(1, alpha)).toFixed(3)})`;
+}
+
+interface FrameLook {
+  /** Outer corner radius, composition px. */
+  radius: number;
+  /** Hairline width; 0 = none. */
+  border: number;
+  /** Soft shadow strength 0…1. */
+  shadow: number;
+  /** Breathing room between the frame and the picture, composition px. */
+  padding: number;
+  /** Translucent plate behind the picture (glass frame). */
+  plate: boolean;
+  /** Outer glow strength 0…1. */
+  glow: number;
+}
+
+/**
+ * The six Cover Layout frames as one look descriptor.
+ *
+ * They are quiet by design: no bevels, no thick outlines, no bright rim — a
+ * hairline of at most a couple of pixels, a shadow a screen can swallow, and a
+ * glow that reads as light rather than as a sticker.
+ */
+function frameLook(frame: CoverFrameStyle, data: ArtworkFrame, size: number): FrameLook {
+  const intensity = typeof data.shadowIntensity === 'number' ? Math.max(0, Math.min(1, data.shadowIntensity)) : data.shadow ? 0.55 : 0;
+  const radius = Math.max(0, Math.min(size / 2, data.radius));
+  const border = Math.max(0, Math.min(4, data.borderWidth ?? 1.5));
+  switch (frame) {
+    case 'plain-square':
+      return { radius: 0, border: 0, shadow: intensity, padding: 0, plate: false, glow: 0 };
+    case 'rounded-cover':
+      return { radius: Math.max(radius, 16), border: 0, shadow: intensity, padding: 0, plate: false, glow: 0 };
+    case 'thin-border':
+      return { radius: Math.max(4, radius), border, shadow: Math.min(0.35, intensity), padding: 0, plate: false, glow: 0 };
+    case 'soft-shadow':
+      return { radius: Math.max(radius, 12), border: 0, shadow: Math.max(0.6, intensity), padding: 0, plate: false, glow: 0 };
+    case 'glass-frame':
+      return { radius: Math.max(radius, 10), border: 1, shadow: Math.min(0.4, intensity), padding: data.padding ?? 14, plate: true, glow: 0 };
+    case 'glow-frame':
+      return { radius: Math.max(radius, 12), border: 0, shadow: 0.2, padding: data.padding ?? 18, plate: false, glow: 0.55 };
+  }
+}
+
 function drawArtwork(
   ctx: CanvasRenderingContext2D,
   layer: Extract<Layer, { type: 'album-artwork' }>,
@@ -376,21 +459,71 @@ function drawArtwork(
 ): void {
   const rect = transformToPx(transform, comp);
   const data = layer.data;
+  const frame = data.frame;
+  const coverFrame = isCoverFrame(frame) ? frame : null;
+  const look = coverFrame ? frameLook(coverFrame, data, Math.min(rect.w, rect.h)) : null;
+  const outerRadius = look ? look.radius : data.radius;
+  const padding = look ? Math.max(0, Math.min(Math.min(rect.w, rect.h) / 3, look.padding)) : 0;
+  const artW = Math.max(1, rect.w - padding * 2);
+  const artH = Math.max(1, rect.h - padding * 2);
   const x = -rect.w / 2;
   const y = -rect.h / 2;
+  const ax = x + padding;
+  const ay = y + padding;
 
   ctx.save();
-  if (data.shadow) {
+  const shadowStrength = look ? look.shadow : data.shadow ? 1 : 0;
+  if (shadowStrength > 0) {
     ctx.save();
-    ctx.shadowColor = 'rgba(0,0,0,0.55)';
-    ctx.shadowBlur = Math.min(80, rect.w * 0.08);
-    ctx.shadowOffsetY = Math.min(30, rect.h * 0.04);
+    ctx.shadowColor = `rgba(0,0,0,${(0.55 * Math.min(1, shadowStrength)).toFixed(3)})`;
+    ctx.shadowBlur = Math.min(110, (coverFrame === 'soft-shadow' ? rect.w * 0.14 : rect.w * 0.075) * (0.6 + shadowStrength * 0.6));
+    ctx.shadowOffsetY = Math.min(40, rect.h * (coverFrame === 'soft-shadow' ? 0.05 : 0.025));
     ctx.fillStyle = 'rgba(0,0,0,0.001)';
-    roundedRect(ctx, x, y, rect.w, rect.h, data.radius);
+    roundedRect(ctx, x, y, rect.w, rect.h, outerRadius);
     ctx.fill();
     ctx.restore();
   }
-  if (data.frame === 'card') {
+  if (look && look.glow > 0) {
+    // The glow is the picture's own light, not a neon rim: a wide, low-alpha
+    // halo the colour of the frame's accent. The radial pass is what reads as
+    // light in both rasterisers; the shadow pass below deepens it.
+    const color = data.glowColor ?? '#8f7bff';
+    const halo = ctx.createRadialGradient(0, 0, Math.min(rect.w, rect.h) * 0.34, 0, 0, Math.max(rect.w, rect.h) * 0.66);
+    halo.addColorStop(0, withAlpha(color, 0.62 * look.glow));
+    halo.addColorStop(0.4, withAlpha(color, 0.34 * look.glow));
+    halo.addColorStop(1, withAlpha(color, 0));
+    ctx.save();
+    ctx.fillStyle = halo;
+    ctx.fillRect(-rect.w * 0.85, -rect.h * 0.85, rect.w * 1.7, rect.h * 1.7);
+    ctx.restore();
+    ctx.save();
+    ctx.shadowColor = data.glowColor ?? '#8f7bff';
+    ctx.shadowBlur = Math.min(150, rect.w * (0.16 + look.glow * 0.12));
+    ctx.shadowOffsetY = 0;
+    ctx.globalAlpha = Math.min(0.75, look.glow);
+    ctx.fillStyle = 'rgba(0,0,0,0.001)';
+    roundedRect(ctx, x, y, rect.w, rect.h, outerRadius);
+    ctx.fill();
+    ctx.restore();
+  }
+  if (look?.plate) {
+    ctx.save();
+    ctx.fillStyle = 'rgba(255,255,255,0.07)';
+    roundedRect(ctx, x, y, rect.w, rect.h, outerRadius);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.20)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    // One soft sheen across the top of the plate — the only highlight allowed.
+    const sheen = ctx.createLinearGradient(0, y, 0, y + rect.h * 0.42);
+    sheen.addColorStop(0, 'rgba(255,255,255,0.10)');
+    sheen.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = sheen;
+    roundedRect(ctx, x, y, rect.w, rect.h, outerRadius);
+    ctx.fill();
+    ctx.restore();
+  }
+  if (frame === 'card') {
     ctx.fillStyle = 'rgba(255,255,255,0.06)';
     roundedRect(ctx, x - 10, y - 10, rect.w + 20, rect.h + 20, data.radius + 8);
     ctx.fill();
@@ -401,26 +534,34 @@ function drawArtwork(
       return;
     }
     ctx.fillStyle = 'rgba(255,255,255,0.07)';
-    roundedRect(ctx, x, y, rect.w, rect.h, data.radius);
+    roundedRect(ctx, ax, ay, artW, artH, outerRadius);
     ctx.fill();
     ctx.strokeStyle = 'rgba(255,255,255,0.18)';
     ctx.lineWidth = 2;
     ctx.stroke();
     ctx.fillStyle = 'rgba(255,255,255,0.35)';
-    ctx.font = `${Math.round(rect.h * 0.09)}px system-ui, sans-serif`;
+    ctx.font = `${Math.round(artH * 0.09)}px system-ui, sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText('NO ARTWORK', 0, 0);
     ctx.restore();
     return;
   }
-  if (data.frame === 'vinyl') {
+  if (frame === 'vinyl') {
     ctx.beginPath();
     ctx.arc(0, 0, Math.min(rect.w, rect.h) / 2, 0, Math.PI * 2);
     ctx.clip();
     drawImageFit(ctx, artwork, { x, y, w: rect.w, h: rect.h }, data.fit, 0);
   } else {
-    drawImageFit(ctx, artwork, { x, y, w: rect.w, h: rect.h }, data.fit, data.radius);
+    drawImageFit(ctx, artwork, { x: ax, y: ay, w: artW, h: artH }, data.fit, outerRadius);
+    if (look && look.border > 0) {
+      ctx.save();
+      ctx.strokeStyle = coverFrame === 'glass-frame' ? 'rgba(255,255,255,0.28)' : 'rgba(255,255,255,0.42)';
+      ctx.lineWidth = look.border;
+      roundedRect(ctx, ax, ay, artW, artH, outerRadius);
+      ctx.stroke();
+      ctx.restore();
+    }
   }
   ctx.restore();
 }
@@ -525,9 +666,9 @@ export function renderScene(ctx: CanvasRenderingContext2D, input: SceneRenderInp
     ctx.save();
     applyPaint(ctx, layer, transform, comp);
     if (layer.type === 'background-image') {
-      drawGradient(ctx, layer, comp, transform);
+      drawGradient(ctx, layer, comp, transform, input.artwork);
     } else if (layer.type === 'background-video') {
-      drawVideo(ctx, layer, comp, transform, input.backgroundVideo ?? null);
+      drawVideo(ctx, layer, comp, transform, input.backgroundVideo ?? null, input.artwork);
     } else if (layer.type === 'album-artwork') {
       drawArtwork(ctx, layer, comp, input.artwork, transform, input.showPlaceholders !== false);
     } else if (layer.type === 'visualizer') {

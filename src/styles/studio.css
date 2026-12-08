@@ -5216,3 +5216,191 @@ body {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* ── Cover Layout Module ────────────────────────────────────────────────────
+   Four layout cards, a chip row per named mode/frame, and the typography role
+   tabs. The cards carry a small diagram instead of a screenshot so the panel
+   stays light and the diagram reads in both themes. */
+
+.cover-presets {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.cover-preset {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  align-items: flex-start;
+  text-align: left;
+  padding: 7px 8px 8px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--panel-2);
+  color: var(--text-dim);
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.cover-preset:hover {
+  border-color: rgba(143, 123, 255, 0.5);
+}
+
+.cover-preset.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--text);
+  box-shadow: 0 0 0 1px rgba(143, 123, 255, 0.35);
+}
+
+.cover-preset-label {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.cover-preset-note {
+  font-size: 9.5px;
+  color: var(--muted);
+  line-height: 1.25;
+}
+
+/* The diagram: a stage rectangle with a cover block and three text rules. */
+.cover-preset-art {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 5px;
+  background: linear-gradient(140deg, var(--panel-3), var(--bg-deep));
+  border: 1px solid var(--hairline);
+  overflow: hidden;
+}
+
+.cover-preset-art::before,
+.cover-preset-art::after {
+  content: '';
+  position: absolute;
+  background: var(--text-faint);
+  border-radius: 1px;
+}
+
+.cover-preset-art::before {
+  /* the album cover block */
+  background: linear-gradient(160deg, rgba(143, 123, 255, 0.75), rgba(63, 230, 208, 0.55));
+}
+
+.cover-preset-art::after {
+  /* the text rules */
+  height: 3px;
+  box-shadow: 0 5px 0 -0.5px var(--text-faint-2), 0 10px 0 -1px var(--text-faint-3);
+  opacity: 0.85;
+}
+
+.cover-preset-art.frame-cover-left::before {
+  left: 9%;
+  top: 22%;
+  width: 30%;
+  height: 56%;
+  border-radius: 3px;
+}
+
+.cover-preset-art.frame-cover-left::after {
+  left: 47%;
+  top: 34%;
+  width: 34%;
+}
+
+.cover-preset-art.frame-center-focus::before {
+  left: 36%;
+  top: 14%;
+  width: 28%;
+  height: 50%;
+  border-radius: 6px;
+}
+
+.cover-preset-art.frame-center-focus::after {
+  left: 33%;
+  top: 72%;
+  width: 34%;
+}
+
+.cover-preset-art.frame-bottom-card::before {
+  left: 7%;
+  top: 62%;
+  width: 16%;
+  height: 28%;
+  border-radius: 2px;
+}
+
+.cover-preset-art.frame-bottom-card::after {
+  left: 30%;
+  top: 66%;
+  width: 46%;
+}
+
+.cover-preset-art.frame-floating-frame::before {
+  left: 34%;
+  top: 12%;
+  width: 32%;
+  height: 56%;
+  border-radius: 8px;
+  box-shadow: 0 0 12px rgba(143, 123, 255, 0.55);
+}
+
+.cover-preset-art.frame-floating-frame::after {
+  left: 31%;
+  top: 76%;
+  width: 38%;
+}
+
+.cover-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.cover-chip {
+  padding: 5px 7px;
+  font-size: 10.5px;
+  line-height: 1.15;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--panel-2);
+  color: var(--muted);
+  text-align: left;
+}
+
+.cover-chip:hover {
+  border-color: rgba(143, 123, 255, 0.45);
+  color: var(--text-dim);
+}
+
+.cover-chip.active {
+  border-color: var(--accent);
+  color: var(--text);
+  background: var(--accent-soft);
+}
+
+.cover-role-tabs {
+  border-bottom: 1px solid var(--line-soft);
+  padding: 0 0 2px;
+  margin-bottom: 6px;
+}
+
+.cover-role-tabs .tab {
+  flex: 1;
+  text-align: center;
+  font-size: 11px;
+}
+
+@media (max-width: 520px) {
+  .cover-presets {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .cover-chip {
+    font-size: 10px;
+    padding: 5px 6px;
+  }
+}

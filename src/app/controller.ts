@@ -48,6 +48,18 @@ import {
   type ParsedLrc,
 } from '../upstream/sona';
 import type { TrackMeta } from '../upstream/sona';
+import { applyCoverPreset as applyCoverPresetToProject, applyCoverState, activeCoverPreset as activeCoverPresetOf, modeFromBackdrop, readCoverState } from '../core/cover/apply';
+import { resetText } from '../core/cover/presets';
+import {
+  backdropModePatch,
+  COVER_PRESETS_META,
+  type CoverArtState,
+  type CoverBackdropState,
+  type CoverPresetId,
+  type CoverState,
+  type CoverTextRole,
+  type CoverTextState,
+} from '../core/cover/types';
 
 export interface StudioMessage {
   id: number;
@@ -836,6 +848,64 @@ export class StudioController {
    * its VFX stack in one step. One `commit`, so the whole switch is one undo
    * step and Undo puts the previous composition back exactly.
    */
+  // ── Cover Layout Module ────────────────────────────────────────────────
+  // The module writes the scene's own layers, so every edit here is one undo
+  // step and the preview, the export and the saved project all agree.
+
+  /** The cover as the current scene draws it (preset id included). */
+  coverState(): CoverState {
+    return readCoverState(this.store.project);
+  }
+
+  /** Applies one of the four layouts: backdrop + art + typography, one commit. */
+  applyCoverPreset(id: CoverPresetId): boolean {
+    this.store.commit((project) => applyCoverPresetToProject(project, id));
+    const label = COVER_PRESETS_META.find((preset) => preset.id === id)?.label ?? id;
+    this.message('info', `Cover Layout — ${label} 적용`);
+    return true;
+  }
+
+  /** Switches the named backdrop mode (its own numbers come with it). */
+  setCoverBackgroundMode(mode: CoverBackdropState['mode']): void {
+    this.updateCoverBackdrop(backdropModePatch(mode));
+  }
+
+  /** One backdrop control; the named mode is re-read from the numbers. */
+  updateCoverBackdrop(patch: Partial<CoverBackdropState>): void {
+    this.commitCover((state) => {
+      const backdrop = { ...state.backdrop, ...patch };
+      return { ...state, backdrop: { ...backdrop, mode: modeFromBackdrop(backdrop) } };
+    });
+  }
+
+  /** One album-art control (frame, radius, shadow, padding, size, position). */
+  updateCoverArt(patch: Partial<CoverArtState>): void {
+    this.commitCover((state) => ({ ...state, art: { ...state.art, ...patch } }));
+  }
+
+  /** One typography control on one of the three roles. */
+  updateCoverText(role: CoverTextRole, patch: Partial<CoverTextState>): void {
+    this.commitCover((state) => ({ ...state, text: { ...state.text, [role]: { ...state.text[role], ...patch } } }));
+  }
+
+  /** Puts one role back to the module's default type for it. */
+  resetCoverText(role: CoverTextRole): void {
+    const fallback = resetText(role);
+    this.commitCover((state) => ({
+      ...state,
+      text: { ...state.text, [role]: { ...fallback, x: state.text[role].x, y: state.text[role].y, width: state.text[role].width } },
+    }));
+  }
+
+  private commitCover(mutate: (state: CoverState) => CoverState, options: { clearAnimation?: boolean } = {}): void {
+    this.store.commit((project) => applyCoverState(project, mutate(readCoverState(project)), options));
+  }
+
+  /** The preset the scene currently matches, or null when hand-adjusted. */
+  activeCoverPreset(): CoverPresetId | null {
+    return activeCoverPresetOf(this.store.project);
+  }
+
   applyCompositionPreset(id: string): boolean {
     const preset = compositionPresetById(id);
     if (!preset) return false;

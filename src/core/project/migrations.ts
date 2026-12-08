@@ -27,6 +27,7 @@ import { isSpectrumMap } from '../visualizer/v2/mapping';
 import { isSupportedShader } from '../visualizer/v2/shader';
 import { isColorRenderMode } from '../visualizer/v3/colorRender';
 import { repairVfxData } from '../vfx/types';
+import { COVER_BACKGROUND_MODES } from '../cover/types';
 import {
   clampDirection,
   clampGeometry,
@@ -216,12 +217,32 @@ export function repairBackgroundImage(raw: unknown): BackgroundData {
     },
     imageUrl: typeof data.imageUrl === 'string' && data.imageUrl ? data.imageUrl : null,
     fit: MEDIA_FITS.includes(data.fit as MediaFit) ? (data.fit as MediaFit) : 'cover',
-    blur: clampNumber(data.blur, 0, 40, 0),
+    blur: clampNumber(data.blur, 0, 80, 0),
     dim: clampNumber(data.dim, 0, 1, 0),
     brightness: clampNumber(data.brightness, 0.1, 3, 1),
     offsetX: clampNumber(data.offsetX, -1, 1, 0),
     offsetY: clampNumber(data.offsetY, -1, 1, 0),
     zoom: clampNumber(data.zoom, 0.1, 8, 1),
+    ...repairCoverBackdrop(data),
+  };
+}
+
+/**
+ * Cover Layout fields on a backdrop layer. They are optional everywhere, so a
+ * project written before the module opens with none of them and draws exactly
+ * as it did; a project written after keeps them through save/open.
+ */
+function repairCoverBackdrop(data: Record<string, unknown>): Partial<BackgroundData> {
+  const mode = typeof data.coverMode === 'string' ? data.coverMode : undefined;
+  const coverMode = mode && COVER_BACKGROUND_MODES.some((entry) => entry.id === mode) ? (mode as BackgroundData['coverMode']) : undefined;
+  return {
+    ...(coverMode ? { coverMode } : {}),
+    tint: typeof data.tint === 'string' && data.tint ? data.tint : undefined,
+    tintOpacity: clampNumber(data.tintOpacity, 0, 1, 0),
+    vignette: clampNumber(data.vignette, 0, 1, 0),
+    scrim: clampNumber(data.scrim, 0, 1, 0),
+    readability: Boolean(data.readability),
+    coverSource: data.coverSource === 'artwork' ? 'artwork' : 'own',
   };
 }
 
@@ -270,7 +291,7 @@ export function repairLayer(raw: unknown): Layer | null {
       data: {
         ...data,
         fit: MEDIA_FITS.includes(data.fit as MediaFit) ? data.fit : 'cover',
-        blur: clampNumber(data.blur, 0, 40, 0),
+        blur: clampNumber(data.blur, 0, 80, 0),
         dim: clampNumber(data.dim, 0, 1, 0.25),
         trimStart: clampNumber(data.trimStart, 0, 24 * 3600, 0),
         trimEnd: clampNumber(data.trimEnd, 0, 24 * 3600, 0),
@@ -280,6 +301,7 @@ export function repairLayer(raw: unknown): Layer | null {
         offsetX: clampNumber(data.offsetX, -1, 1, 0),
         offsetY: clampNumber(data.offsetY, -1, 1, 0),
         zoom: clampNumber(data.zoom, 0.1, 8, 1),
+        ...repairCoverBackdrop(data),
       },
     } as Layer;
   }

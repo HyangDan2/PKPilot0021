@@ -24,6 +24,7 @@ import { VisualizerStudio } from './visualizer/VisualizerStudio';
 import { applyVisualizerPreset } from '../core/visualizer/unified/presets';
 import { visualizerCapabilities } from '../core/visualizer/unified/capabilities';
 import { CompositionPresetSection } from './CompositionPresetSection';
+import { CoverLayoutPanel } from './CoverLayoutPanel';
 
 interface Props {
   controller: StudioController;
@@ -128,7 +129,7 @@ function StyleInspector({ controller, state }: { controller: StudioController; s
   );
 }
 
-type InspectorTab = 'style' | 'transform' | 'motion';
+type InspectorTab = 'cover' | 'style' | 'transform' | 'motion';
 
 function FullInspector({
   controller,
@@ -282,9 +283,19 @@ function FullInspector({
         </div>
       </div>
 
-      {/* Tab bar when a layer is selected — Style is default so Visualizer/Text options show immediately */}
-      {selected && (
-        <div className="tabs inspector-tabs" role="tablist" aria-label="인스펙터 탭">
+      {/* Cover is always reachable; the layer tabs appear with a selection. */}
+      <div className="tabs inspector-tabs" role="tablist" aria-label="인스펙터 탭">
+        <button
+          role="tab"
+          aria-selected={tab === 'cover'}
+          className={`tab ${tab === 'cover' ? 'active' : ''}`}
+          onClick={() => setTab('cover')}
+          data-testid="inspector-tab-cover"
+        >
+          커버
+        </button>
+        {selected && (
+          <>
           <button
             role="tab"
             aria-selected={tab === 'style'}
@@ -312,11 +323,16 @@ function FullInspector({
           >
             모션{keyframeCount > 0 ? ` (${keyframeCount})` : ''}
           </button>
-        </div>
-      )}
+          </>
+        )}
+      </div>
 
       <div className="inspector-body">
-        {!selected && (
+        {tab === 'cover' && (
+          <CoverLayoutPanel controller={controller} state={state} />
+        )}
+
+        {!selected && tab !== 'cover' && (
           <div className="section">
             <div className="section-head">Scene</div>
             <div className="section-body">
