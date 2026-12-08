@@ -30,9 +30,12 @@
 
 import type { VisualizerConfig, VisualizerShaderId } from '../../scene/types';
 import type { VisualizerFrame } from '../frame';
-import { coreColorFor, coreColorMode, glowColorAt, hexToRgba, rampColorAt } from './color';
+import { coreColorFor, coreColorMode, glowColorAt, hexToRgba, isHexColor, rampColorAt } from './color';
+import { unitColorizer } from '../v3/colorRender';
 import { MOTION_PROFILES, motionProfile } from './motion';
 import { MAX_UNIT_REACH, unitReach } from './reach';
+import { resolveAeParams, type AeParams } from '../unified/contract';
+import type { ColorPlan } from '../unified/colorPlan';
 
 export interface ShaderRect {
   x: number;
@@ -207,13 +210,15 @@ export function aeLayout(
   config: VisualizerConfig,
   rect: ShaderRect,
   amplitude: (index: number, u: number) => number,
+  resolved?: AeParams,
 ): AeLayout {
+  const aeParams = resolved ?? resolveAeParams({ ...config, shader });
   const count = aeUnitCount(shader, config);
   const cx = rect.x + rect.w / 2;
   const cy = rect.y + rect.h / 2;
   const short = Math.min(rect.w, rect.h);
-  const radius = clamp(config.radius ?? 0.45, 0.05, 0.95);
-  const direction = config.direction ?? 'outward';
+  const radius = aeParams.radius;
+  const direction = aeParams.direction;
   const units: AeUnit[] = [];
 
   if (!isAeRing(shader)) {
@@ -238,7 +243,7 @@ export function aeLayout(
   }
 
   // ── ring ────────────────────────────────────────────────────────────────
-  const geometry = config.geometry;
+  const geometry = aeParams.geometry;
   const circular = geometry === 'circular';
   const rx = (circular ? short / 2 : rect.w / 2) * radius;
   const ry = (circular ? short / 2 : rect.h / 2) * radius;
@@ -246,7 +251,7 @@ export function aeLayout(
   const params = arcLengthParameters(rx, ry, count);
   const arc = ellipsePerimeter(rx, ry) / count;
   const width = clamp(arc * 0.42, 1.4, 5.5);
-  const asym = shader === 'ae-eclipse' ? clamp01(config.asymmetry ?? 0.85) : 0;
+  const asym = shader === 'ae-eclipse' ? clamp01(aeParams.asymmetry) : 0;
   // The ring grows towards a *concentric* copy of itself at the layer edge. A
   // circle therefore grows by the same amount all the way round instead of
   // stretching into a blob towards the wide sides of a wide box, and an ellipse
@@ -314,11 +319,12 @@ export function aeUnitValues(
   config: VisualizerConfig,
   field: Float32Array,
   count: number,
+  resolved?: AeParams,
 ): Float32Array {
   const out = new Float32Array(count);
   if (!field.length || count <= 0) return out;
   const ring = isAeRing(shader);
-  const intensity = clamp(config.intensity ?? 1, 0.2, 2.5);
+  const intensity = (resolved ?? resolveAeParams({ ...config, shader })).intensity;
   const raw = new Float32Array(count);
 
   for (let i = 0; i < count; i += 1) {
@@ -382,6 +388,18 @@ export function aeColorAt(config: VisualizerConfig, u: number, time: number): st
   return rampColorAt(config, u, time);
 }
 
+/**
+ * Colour of one AE unit, V3-aware (Gate 1).
+ *
+ * With a colour rendering mode set the unit takes that mode's colour at its own
+ * position and amplitude; without one it keeps the ramp it always used, so an
+ * AE overlay that predates V3 draws the same picture.
+ */
+export function aeUnitColorAt(config: VisualizerConfig, u: number, amp: number, time: number): string {
+  const colorAt = unitColorizer(config, time);
+  return colorAt ? colorAt(u, amp) : glowColorAt(config, u, time);
+}
+
 // ── drawing ───────────────────────────────────────────────────────────────
 
 /**
@@ -401,6 +419,7 @@ function strokeUnits(
   time: number,
   glowAmount: number,
   scale: number,
+  plan?: ColorPlan,
 ): void {
   const glow = clamp01(glowAmount);
   const width = layout.width;
@@ -416,6 +435,15 @@ function strokeUnits(
     }
   };
 
+  const meanAmp = (units: AeUnit[]) => (units.length ? units.reduce((sum, unit) => sum + unit.amp, 0) / units.length : 0.5);
+  // The aura always takes the palette ramp (or the V3 field) and is never taken
+  // from the core colour; the plan resolves both once, so the aura cannot
+  // disagree with the geometric engine's halo for the same layer.
+  const auraColour = (u: number, amp: number) =>
+    plan ? (plan.unitColor ? plan.unitColor(u, amp) : plan.haloAt(u, time)) : aeUnitColorAt(config, u, amp, time);
+  const coreColour = (u: number, amp: number) =>
+    plan ? (plan.unitColor ? plan.unitColor(u, amp) : plan.coreAt(u, time)) : aeUnitColorAt(config, u, amp, time);
+
   ctx.save();
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
@@ -429,7 +457,7 @@ function strokeUnits(
     for (let b = 0; b < buckets; b += 1) {
       const units = groups[b];
       if (!units.length) continue;
-      const colour = glowColorAt(config, (b + 0.5) / buckets, time);
+      const colour = auraColour((b + 0.5) / buckets, meanAmp(units));
       ctx.strokeStyle = hexToRgba(colour, 0.4 * glow);
       ctx.shadowColor = hexToRgba(colour, 0.85 * glow);
       path(units);
@@ -444,7 +472,7 @@ function strokeUnits(
     for (let b = 0; b < buckets; b += 1) {
       const units = groups[b];
       if (!units.length) continue;
-      const colour = glowColorAt(config, (b + 0.5) / buckets, time);
+      const colour = auraColour((b + 0.5) / buckets, meanAmp(units));
       ctx.strokeStyle = hexToRgba(colour, 0.62 * Math.min(1, glow + 0.25));
       ctx.shadowColor = hexToRgba(colour, 0.8 * glow);
       path(units);
@@ -456,7 +484,7 @@ function strokeUnits(
   // Pass 3 — the centre line, always on top of its own glow and never blurred.
   ctx.lineWidth = width;
   ctx.shadowBlur = 0;
-  if (coreColorMode(config) === 'white') {
+  if (coreColorMode(config) === 'white' && !isHexColor(config.coreColor)) {
     ctx.strokeStyle = 'rgba(255,255,255,0.97)';
     path(layout.units);
     ctx.stroke();
@@ -464,7 +492,8 @@ function strokeUnits(
     for (let b = 0; b < buckets; b += 1) {
       const units = groups[b];
       if (!units.length) continue;
-      ctx.strokeStyle = hexToRgba(coreColorFor(config, (b + 0.5) / buckets, time), 0.97);
+      const colour = coreColour((b + 0.5) / buckets, meanAmp(units));
+      ctx.strokeStyle = hexToRgba(colour, 0.97);
       path(units);
       ctx.stroke();
     }
@@ -520,10 +549,13 @@ function drawAnalogWave(
   config: VisualizerConfig,
   rect: ShaderRect,
   field: Float32Array,
+  resolved?: AeParams,
+  plan?: ColorPlan,
 ): void {
-  const glow = clamp01(config.glow ?? 0.62);
-  const intensity = clamp(config.intensity ?? 1, 0.2, 2.5);
-  const speed = clamp(config.speed ?? 1, 0.05, 4);
+  const params = resolved ?? resolveAeParams({ ...config, shader: 'ae-wave' });
+  const glow = params.glow;
+  const intensity = params.intensity;
+  const speed = params.speed;
   const scale = Math.max(0.35, Math.max(rect.w, rect.h) / 1280);
   const cy = rect.y + rect.h / 2;
   const t = frame.time * speed;
@@ -599,18 +631,30 @@ function drawAnalogWave(
 
   // The echoes are part of the design: two quieter pastel lines behind the main.
   for (let k = 2; k >= 1; k -= 1) {
-    strokeCurve(curves[k], Math.max(0.9, (1.5 - k * 0.25) * scale), (u) => aeColorAt(config, u, time), 0.42 - k * 0.1, false);
+    strokeCurve(
+      curves[k],
+      Math.max(0.9, (1.5 - k * 0.25) * scale),
+      (u) => (plan ? plan.paletteAt(u, time) : aeColorAt(config, u, time)),
+      0.42 - k * 0.1,
+      false,
+    );
   }
 
   if (glow > 0.02) {
     ctx.save();
-    strokeCurve(curves[0], Math.max(2.4, 5.5 * scale), (u) => glowColorAt(config, u, time), 0.55 * glow, true);
+    strokeCurve(
+      curves[0],
+      Math.max(2.4, 5.5 * scale),
+      (u) => (plan ? plan.haloAt(u, time) : glowColorAt(config, u, time)),
+      0.55 * glow,
+      true,
+    );
     ctx.restore();
   }
 
   // The centre line: crisp, never blurred, white by default or the palette when
   // the layer follows it (FIX-03). With Glow at 0 the coloured line still reads.
-  if (coreColorMode(config) === 'white') {
+  if (coreColorMode(config) === 'white' && !isHexColor(config.coreColor)) {
     ctx.globalCompositeOperation = 'source-over';
     ctx.shadowColor = 'transparent';
     ctx.shadowBlur = 0;
@@ -620,7 +664,7 @@ function drawAnalogWave(
     curves[0].forEach((point, index) => (index === 0 ? ctx.moveTo(point.x, point.y) : ctx.lineTo(point.x, point.y)));
     ctx.stroke();
   } else {
-    strokeCurve(curves[0], coreWidth, (u) => coreColorFor(config, u, time), 0.97, false);
+    strokeCurve(curves[0], coreWidth, (u) => (plan ? plan.coreAt(u, time) : coreColorFor(config, u, time)), 0.97, false);
   }
   ctx.restore();
 }
@@ -640,6 +684,10 @@ export interface AeDrawInput {
   shiftX?: number;
   shiftY?: number;
   shiftRotation?: number;
+  /** Parameters already resolved by the pipeline (the one Config Resolver). */
+  params?: AeParams;
+  /** Colour plan already resolved by the pipeline. */
+  plan?: ColorPlan;
 }
 
 /**
@@ -654,11 +702,12 @@ export function drawShaderVisualizer(input: AeDrawInput): void {
   if (rect.w <= 0 || rect.h <= 0) return;
   if (!field.length) return;
 
+  const params = input.params ?? resolveAeParams({ ...config, shader });
   const isWave = shader === 'ae-wave';
-  const values = isWave ? null : aeUnitValues(shader, config, field, aeUnitCount(shader, config));
+  const values = isWave ? null : aeUnitValues(shader, config, field, aeUnitCount(shader, config), params);
   // The wave keeps its own sample count (a smooth analog line needs more points
   // than the spectrum has bins); its layout only supplies the centre and width.
-  const layout = aeLayout(shader, config, rect, (index) => (values ? values[index] ?? 0 : MAX_UNIT_REACH));
+  const layout = aeLayout(shader, config, rect, (index) => (values ? values[index] ?? 0 : MAX_UNIT_REACH), params);
   // The aura is measured off the frame like the original effect: a 1080p layer
   // gets the wide AE glow, a small one a proportionally smaller halo.
   const scale = Math.max(rect.w, rect.h) / 1280;
@@ -672,8 +721,8 @@ export function drawShaderVisualizer(input: AeDrawInput): void {
     if (passScale !== 1) ctx.scale(passScale, passScale);
   }
   ctx.translate(-layout.cx, -layout.cy);
-  if (isWave) drawAnalogWave(ctx, frame, config, rect, field);
-  else strokeUnits(ctx, layout, config, time, config.glow ?? 0.62, scale);
+  if (isWave) drawAnalogWave(ctx, frame, config, rect, field, params, input.plan);
+  else strokeUnits(ctx, layout, config, time, params.glow, scale, input.plan);
   ctx.restore();
 }
 
@@ -718,13 +767,14 @@ function auraPad(width: number, glowAmount: number, scale: number): number {
 export function aeEnvelope(shader: VisualizerShaderId, config: VisualizerConfig, rect: ShaderRect): AeEnvelope {
   const width = rect.w;
   const height = rect.h;
-  const layout = aeLayout(shader, config, rect, () => MAX_UNIT_REACH);
+  const params = resolveAeParams({ ...config, shader });
+  const layout = aeLayout(shader, config, rect, () => MAX_UNIT_REACH, params);
   const profile = MOTION_PROFILES[config.motionStyle ?? 'serene'] ?? MOTION_PROFILES.serene;
   const echo = echoMetrics(config);
   const scale = Math.max(width, height) / 1280;
   const short = Math.min(width, height);
   const sway = Math.abs(profile.sway) * short * echo.swayFactor;
-  const glow = config.glow ?? 0.62;
+  const glow = params.glow;
 
   // The wave is a full-width row of three harmonics; its tallest excursion is
   // the main harmonic at its clamped reach, plus the same sway / echo / glow the

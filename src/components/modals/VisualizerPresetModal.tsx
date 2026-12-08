@@ -1,152 +1,94 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { VisualizerConfig } from '../../core/scene/types';
-import { DEFAULT_VISUALIZER } from '../../core/scene/defaults';
-import { drawVisualizerV2 } from '../../core/visualizer/v2/draw';
+import { PALETTES, type VisualizerGeometryId } from '../../core/visualizer/unified/vocabulary';
 import {
-  PALETTES,
-  classicPresets,
-  cuttingEdgePresets,
-  premiumPresets,
-  type VisualizerV2Preset,
-} from '../../core/visualizer/v2/types';
-import type { VisualizerFrame } from '../../core/visualizer/frame';
+  PRESET_LIBRARY,
+  activePresetFor,
+  presetShapeGroups,
+  type VisualizerPresetEntry,
+} from '../../core/visualizer/unified/presets';
 import { StudioModal } from '../StudioModal';
 import { Icons } from '../Icons';
+import { VisualizerThumb } from '../visualizer/VisualizerThumb';
 
 interface Props {
   current: VisualizerConfig;
-  onApply: (config: Partial<VisualizerConfig>) => void;
+  onApply: (entry: VisualizerPresetEntry) => void;
   onClose: () => void;
 }
 
-/** Deterministic synthetic musical spectrum used to render crisp preset thumbnails. */
-function makePreviewFrame(count: number): VisualizerFrame {
-  const bars = new Float32Array(count);
-  const wave = new Float32Array(64);
-  for (let i = 0; i < count; i += 1) {
-    const u = i / Math.max(1, count - 1);
-    const bass = Math.exp(-Math.pow((u - 0.16) / 0.14, 2)) * 0.92;
-    const mid = Math.exp(-Math.pow((u - 0.48) / 0.18, 2)) * 0.72;
-    const high = Math.exp(-Math.pow((u - 0.78) / 0.14, 2)) * 0.56;
-    const ripple = 0.14 * Math.sin(u * Math.PI * 11) + 0.08 * Math.cos(u * Math.PI * 23);
-    bars[i] = Math.min(1, Math.max(0.06, bass + mid + high + ripple));
-  }
-  for (let i = 0; i < wave.length; i += 1) {
-    const u = i / wave.length;
-    wave[i] = Math.sin(u * Math.PI * 6) * 0.6 + Math.sin(u * Math.PI * 15) * 0.25;
-  }
-  return { bars, wave, level: 0.72, bass: 0.85, mid: 0.65, treble: 0.5, peak: 0.94, progress: 0.42, time: 1.8 };
-}
+type Filter = 'all' | VisualizerGeometryId;
 
-function PresetCanvasThumb({ preset }: { preset: VisualizerV2Preset }) {
-  const ref = useRef<HTMLCanvasElement | null>(null);
-  useEffect(() => {
-    const canvas = ref.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-    const w = canvas.width;
-    const h = canvas.height;
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.clearRect(0, 0, w, h);
-
-    // Deep studio vignette backdrop
-    const bg = ctx.createRadialGradient(w * 0.5, h * 0.48, 8, w * 0.5, h * 0.5, w * 0.68);
-    bg.addColorStop(0, '#12182d');
-    bg.addColorStop(1, '#060811');
-    ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, w, h);
-
-    const cfg: VisualizerConfig = {
-      ...DEFAULT_VISUALIZER,
-      ...preset.config,
-    };
-    const count = Math.max(24, Math.min(96, cfg.barCount ?? 56));
-    const frame = makePreviewFrame(count);
-    ctx.save();
-    if (preset.id === 'eclipse') {
-      ctx.translate(w / 2, h / 2);
-      ctx.rotate((-22 * Math.PI) / 180);
-      ctx.translate(-w / 2, -h / 2);
-    }
-    const rect = { x: w * 0.04, y: h * 0.12, w: w * 0.92, h: h * 0.76 };
-    drawVisualizerV2(ctx, frame, cfg, rect);
-    ctx.restore();
-  }, [preset]);
-
-  return <canvas ref={ref} width={320} height={180} className="viz-card-canvas" />;
-}
-
-type Category = 'all' | 'cutting-edge' | 'premium' | 'classic';
-
+/**
+ * Unified Preset Library.
+ *
+ * One library, grouped by the shape each look draws — no Classic / Premium / AE /
+ * V3 separations, because a user choosing a look is choosing a shape and a feel,
+ * not a release generation. Every card is drawn by the same thumbnail renderer on
+ * the same backdrop with the same synthetic track, applied through the same
+ * function and judged active by the same comparison, so the library, the Shape
+ * tab and the Quick paths can never disagree about what a preset is.
+ */
 export function VisualizerPresetModal({ current, onApply, onClose }: Props) {
-  const [category, setCategory] = useState<Category>('all');
-  const groups = useMemo(
-    () => [
-      { id: 'cutting-edge' as const, label: 'AE Audio Spectrum · 투명 오버레이', items: cuttingEdgePresets() },
-      { id: 'premium' as const, label: 'Premium Reference', items: premiumPresets() },
-      { id: 'classic' as const, label: 'Classic', items: classicPresets() },
-    ],
-    [],
-  );
+  const [filter, setFilter] = useState<Filter>('all');
+  const groups = useMemo(() => presetShapeGroups(), []);
+  const active = activePresetFor(current);
 
-  const visibleGroups = category === 'all' ? groups : groups.filter((g) => g.id === category);
-
-  const isSelected = (preset: VisualizerV2Preset) =>
-    (current.shader ?? undefined) === (preset.config.shader ?? undefined) &&
-    current.geometry === preset.config.geometry &&
-    current.renderStyle === preset.config.renderStyle &&
-    current.motionStyle === preset.config.motionStyle &&
-    current.palette === preset.config.palette;
+  const tabs = [
+    { id: 'all', label: '전체', badge: PRESET_LIBRARY.length },
+    ...groups.map((group) => ({ id: group.shape, label: group.label, badge: group.items.length })),
+  ];
+  const visible = filter === 'all' ? groups : groups.filter((group) => group.shape === filter);
 
   return (
     <StudioModal
-      title="Visualizer Preset Studio"
-      subtitle="실시간 캔버스 프리뷰를 비교하고 클릭 한 번으로 비주얼라이저 스타일을 적용합니다."
+      title="Preset Library"
+      subtitle="Shape별로 정리된 22종 프리셋 — 같은 배경·같은 음원·같은 미리보기로 비교하고 한 번에 적용합니다."
       size="xl"
       testId="visualizer-preset-modal"
-      tabs={[
-        { id: 'all', label: '전체', badge: groups.reduce((s, g) => s + g.items.length, 0) },
-        { id: 'cutting-edge', label: 'AE Spectrum', badge: cuttingEdgePresets().length },
-        { id: 'premium', label: 'Premium', badge: premiumPresets().length },
-        { id: 'classic', label: 'Classic', badge: classicPresets().length },
-      ]}
-      activeTab={category}
-      onTabChange={(id) => setCategory(id as Category)}
+      tabs={tabs}
+      activeTab={filter}
+      onTabChange={(id) => setFilter(id as Filter)}
       onClose={onClose}
     >
-      {visibleGroups.map((group) => (
-        <div key={group.id} className="viz-modal-group">
+      <div className="viz-library-state" data-testid="viz-library-state">
+        {active ? (
+          <>
+            현재 프리셋 <strong>{active.name}</strong>
+          </>
+        ) : (
+          <>현재 상태 <strong>Custom</strong> — 어떤 프리셋과도 정확히 일치하지 않습니다.</>
+        )}
+      </div>
+      {visible.map((group) => (
+        <div key={group.shape} className="viz-modal-group">
           <div className="viz-modal-group-head">{group.label}</div>
           <div className="viz-card-grid">
-            {group.items.map((preset) => {
-              const active = isSelected(preset);
-              const palette = preset.config.palette ? PALETTES[preset.config.palette] : null;
+            {group.items.map((entry) => {
+              const isActive = active?.id === entry.id;
+              const palette = entry.config.palette ? PALETTES[entry.config.palette] : null;
               return (
                 <button
-                  key={preset.id}
-                  className={`viz-card ${active ? 'active' : ''}`}
-                  data-testid={`modal-preset-${preset.id}`}
+                  key={entry.id}
+                  className={`viz-card ${isActive ? 'active' : ''}`}
+                  data-testid={`modal-preset-${entry.id}`}
                   onClick={() => {
-                    onApply({
-                      ...preset.config,
-                      preset: current.preset === 'off' ? 'linear' : current.preset,
-                    });
+                    onApply(entry);
                     onClose();
                   }}
                 >
                   <div className="viz-card-thumb">
-                    <PresetCanvasThumb preset={preset} />
-                    {active && (
+                    <VisualizerThumb config={{ ...entry.config, smoothing: 0 }} label={`${entry.name} 프리셋 미리보기`} />
+                    {isActive && (
                       <span className="viz-card-check">
                         <Icons.check size={12} />
                       </span>
                     )}
-                    {preset.config.shader ? <span className="viz-card-badge">AE</span> : null}
+                    {entry.config.shader ? <span className="viz-card-badge">AE</span> : null}
                   </div>
                   <div className="viz-card-meta">
                     <div className="viz-card-title-row">
-                      <strong>{preset.name}</strong>
+                      <strong>{entry.name}</strong>
                       {palette && (
                         <span className="viz-swatch-dots">
                           {palette.stops.map((hex, idx) => (
@@ -155,7 +97,7 @@ export function VisualizerPresetModal({ current, onApply, onClose }: Props) {
                         </span>
                       )}
                     </div>
-                    <small>{preset.note}</small>
+                    <small>{entry.note}</small>
                   </div>
                 </button>
               );

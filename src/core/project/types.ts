@@ -5,7 +5,28 @@ import { ASPECT_IDS, FRAME_RATES, BLEND_MODES, type AspectId, type EffectsConfig
 import { CURRENT_SCHEMA_VERSION, migrateProject, repairEffects, repairLayer } from './migrations';
 
 export const PROJECT_SCHEMA_VERSION = CURRENT_SCHEMA_VERSION;
-export const PROJECT_STORAGE_KEY = 'ljoma.project.v1';
+
+/**
+ * The build channel, read from the Vite base path.
+ *
+ * The beta preview is deployed under `/beta/` beside the production Studio, and
+ * the two must never read each other's autosave: a project opened in a preview
+ * build must not overwrite the one the user is working on in production. The
+ * channel prefix is the same one `beta/build-info.json` records at deploy time
+ * (`storagePrefix: "ljoma.beta."`), so the deployed artefact and the running app
+ * agree about where the data lives.
+ */
+export function buildChannelPrefix(): string {
+  try {
+    const base = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/';
+    return /\/beta\/?$/.test(base) ? 'ljoma.beta.' : 'ljoma.';
+  } catch {
+    return 'ljoma.';
+  }
+}
+
+/** Production key: `ljoma.project.v1`; beta preview: `ljoma.beta.project.v1`. */
+export const PROJECT_STORAGE_KEY = `${buildChannelPrefix()}project.v1`;
 
 export interface ProjectState {
   schemaVersion: number;

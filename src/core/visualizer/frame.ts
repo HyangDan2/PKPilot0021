@@ -79,6 +79,19 @@ function bandLevel(sum: number, count: number, max: number): number {
 const BASS_TOP = 250;
 const TREBLE_FROM = 4000;
 
+/**
+ * Response curve constants (Reactive Polish 02).
+ *
+ * The dB map is honest but flat: on a mastered track most bins sit between
+ * −45 and −25 dB, which is 0.5…0.72 of the scale, so a kick and the tail of a
+ * hi-hat drew almost the same bar. The lift below treats the bottom of that
+ * band as a floor, expands what is above it and then applies a soft gamma, so
+ * a quiet bin falls back to a stub and a hit climbs to the top of its slot.
+ * `RESPONSE_FLOOR` is the value the meter treats as silence in a mix.
+ */
+const RESPONSE_FLOOR = 0.1;
+const RESPONSE_GAMMA = 1.22;
+
 export function buildFrame(source: AnalysisSource, config: VisualizerConfig, progress: number, time: number): VisualizerFrame {
   const barCount = Math.max(8, Math.min(256, Math.round(config.barCount || VISUALIZER_BARS)));
   const ranges = barRanges(config, source.sampleRate, barCount);
@@ -107,7 +120,10 @@ export function buildFrame(source: AnalysisSource, config: VisualizerConfig, pro
     // the way ears weight a mix (~+1 dB per octave above 200 Hz) without
     // touching the bass bars.
     const tilt = Math.min(2.6, Math.pow(Math.max(1, centerHz / 200), 0.3));
-    const value = clamp01(raw * sensitivity * Math.max(0, weight) * tilt);
+    // Floor + expand (see RESPONSE_FLOOR): quiet bins lose their head start, so
+    // the difference between a quiet passage and a kick survives into the bar.
+    const shaped = Math.pow(clamp01((raw - RESPONSE_FLOOR) / (1 - RESPONSE_FLOOR)), RESPONSE_GAMMA);
+    const value = clamp01(shaped * sensitivity * Math.max(0, weight) * tilt);
     bars[index] = value;
     if (value > peak) peak = value;
     if (centerHz < BASS_TOP) {
@@ -160,14 +176,25 @@ export function buildFrame(source: AnalysisSource, config: VisualizerConfig, pro
   };
 }
 
-/** Time-based smoothing; `amount` 0 = instant, 0.95 = long tail. */
+/**
+ * Time-based smoothing; `amount` 0 = instant, 0.95 = long tail.
+ *
+ * Attack and release are not symmetric. A symmetric filter (the first pass) is
+ * what made the bars look tame: with the default smoothing 0.72 a kick needed
+ * about four frames to reach its height — an eighth of a second — so the very
+ * transient that should punch through arrived as a gentle rise. The attack is
+ * now nearly instant while the release keeps the amount, so the shape snaps to
+ * a hit and still decays with the tail the style asks for. At 0 the frame is
+ * passed through untouched; only a very high amount (0.9+) slows the attack.
+ */
 export function smoothFrame(previous: VisualizerFrame | null, next: VisualizerFrame, amount: number): VisualizerFrame {
   if (!previous || previous.bars.length !== next.bars.length) return next;
   const alpha = Math.min(0.99, Math.max(0, amount));
+  const attack = alpha === 0 ? 1 : 1 - 0.35 * alpha * alpha;
   const bars = new Float32Array(next.bars.length);
   for (let i = 0; i < bars.length; i += 1) {
     const old = previous.bars[i] ?? 0;
-    bars[i] = next.bars[i] > old ? next.bars[i] * (1 - alpha * 0.35) + old * alpha * 0.35 : old * alpha + next.bars[i] * (1 - alpha);
+    bars[i] = next.bars[i] > old ? next.bars[i] * attack + old * (1 - attack) : old * alpha + next.bars[i] * (1 - alpha);
   }
   const wave = new Float32Array(next.wave.length);
   for (let i = 0; i < wave.length; i += 1) {

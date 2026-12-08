@@ -10,6 +10,9 @@
  *   v2  Phase B: effect stack, keyframes, richer type/lyrics styling,
  *       background-video layer, template id.
  *   v3  RC2: background-video trim window and playback rate.
+ *   v4  V3 Creative: VFX layers (Stardust / Lens Flare / Aurora Mist) and the
+ *       colour rendering settings. Both are additive — a v3 file draws the same
+ *       picture after the upgrade.
  */
 
 import {
@@ -22,6 +25,8 @@ import type { BackgroundData, EffectsConfig, Layer, MediaFit, VisualizerConfig }
 import { MEDIA_FITS } from '../scene/types';
 import { isSpectrumMap } from '../visualizer/v2/mapping';
 import { isSupportedShader } from '../visualizer/v2/shader';
+import { isColorRenderMode } from '../visualizer/v3/colorRender';
+import { repairVfxData } from '../vfx/types';
 import {
   clampDirection,
   clampGeometry,
@@ -64,7 +69,7 @@ export function fallbackGeometryForShader(shader: unknown): VisualizerGeometryId
   }
 }
 
-export const CURRENT_SCHEMA_VERSION = 3;
+export const CURRENT_SCHEMA_VERSION = 4;
 
 export const SCHEMA_CHANGELOG: Array<{ version: number; note: string }> = [
   { version: 1, note: 'Phase A foundation: playlist tracks + five scene layers' },
@@ -165,7 +170,30 @@ export function repairVisualizer(raw: unknown): VisualizerConfig {
     // V2.4.1 (FIX-03) — an old project carries no core colour and must keep
     // drawing its white centre line; only a real value is kept.
     coreColorMode: data.coreColorMode === 'palette' ? 'palette' : undefined,
+    // V3 colour rendering — every field stays absent unless the project carries
+    // it, so a pre-V3 file keeps the exact paint it had.
+    ...repairColorRender(data),
   };
+}
+
+/** The V3 colour fields, clamped, keeping "absent means absent". */
+function repairColorRender(data: VisualizerConfig): Partial<VisualizerConfig> {
+  const out: Partial<VisualizerConfig> = {};
+  if (isColorRenderMode(data.colorRender)) out.colorRender = data.colorRender;
+  if (data.colorSaturation !== undefined) out.colorSaturation = clampNumber(data.colorSaturation, 0, 1, 0.82);
+  if (data.colorSpread !== undefined) out.colorSpread = clampNumber(data.colorSpread, 0, 2, 0.9);
+  if (data.colorSpeed !== undefined) out.colorSpeed = clampNumber(data.colorSpeed, 0, 2, 0.4);
+  if (data.colorAudioReactivity !== undefined) {
+    out.colorAudioReactivity = clampNumber(data.colorAudioReactivity, 0, 1, 0.55);
+  }
+  if (data.colorDirection === 'reverse' || data.colorDirection === 'pingpong' || data.colorDirection === 'forward') {
+    out.colorDirection = data.colorDirection;
+  }
+  if (typeof data.coreColor === 'string' && /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(data.coreColor)) {
+    out.coreColor = data.coreColor;
+  }
+  if (data.glowIntensity !== undefined) out.glowIntensity = clampNumber(data.glowIntensity, 0, 2, 1);
+  return out;
 }
 
 /**
@@ -255,6 +283,11 @@ export function repairLayer(raw: unknown): Layer | null {
       },
     } as Layer;
   }
+  if (layer.type === 'vfx') {
+    // V3 VFX layer — the kind and every control are clamped; a file that only
+    // carries a kind (or nothing) opens with that effect's defaults.
+    return { ...base, data: repairVfxData(layer.data) } as Layer;
+  }
   return base;
 }
 
@@ -295,6 +328,16 @@ export function migrateProject(raw: unknown): { project: Dict | null; report: Mi
     project = { ...project, schemaVersion: 3, layers };
     report.steps.push('v2 → v3: background video trim window (trimStart/trimEnd), playbackRate and crop fit');
     report.to = 3;
+  }
+  if ((project.schemaVersion as number) < 4) {
+    // Both V3 additions are additive layers/settings; `repairLayer` fills in the
+    // defaults, so a v3 file opens drawing exactly the picture it drew before.
+    const layers = Array.isArray(project.layers)
+      ? (project.layers.map(repairLayer).filter(Boolean) as Layer[])
+      : [];
+    project = { ...project, schemaVersion: 4, layers };
+    report.steps.push('v3 → v4: VFX layers (Stardust / Lens Flare / Aurora Mist) and V3 colour rendering added');
+    report.to = 4;
   }
   // V2.4 / FIX-05 — a file that is already on the current schema is still
   // repaired. The shader table changed in V2.4 (four WebGL2 looks retired, six

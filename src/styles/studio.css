@@ -4658,6 +4658,7 @@ body {
   background: rgba(63, 230, 208, 0.18);
   border: 1px solid rgba(63, 230, 208, 0.45);
   color: var(--accent-2);
+  padding: 2px 8px;
 }
 
 .viz-card-meta {
@@ -4697,6 +4698,69 @@ body {
   height: 8px;
   border-radius: 50%;
   border: 1px solid rgba(255, 255, 255, 0.25);
+}
+
+/* Aurora Mist Polish 01: the four preferred colour directions, as swatches
+   under the Color field. Same shape as the palette dots the preset cards use. */
+.aurora-palette {
+  display: flex;
+  gap: 7px;
+  padding: 2px 0 6px;
+}
+
+.aurora-palette button {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  cursor: pointer;
+  transition: transform 120ms ease, box-shadow 120ms ease;
+}
+
+.aurora-palette button:hover {
+  transform: translateY(-1px);
+}
+
+.aurora-palette button.active {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+.aurora-palette button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Composition Preset (Gate 2): the VFX kinds a composition stacks, and the
+   quick-apply chips in the Inspector. */
+.composition-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 7px;
+}
+
+.composition-tag {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  padding: 2px 5px;
+  border-radius: 4px;
+  color: var(--muted);
+  border: 1px solid var(--line);
+  background: rgba(143, 123, 255, 0.08);
+}
+
+.composition-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.composition-chips .btn.tiny.active {
+  border-color: var(--accent);
+  color: var(--text);
+  box-shadow: 0 0 0 1px rgba(143, 123, 255, 0.5);
 }
 
 /* Template & Sample Modal Grids */
@@ -4902,4 +4966,253 @@ body {
 .preview-history .btn:disabled {
   opacity: 0.35;
   cursor: default;
+}
+
+/* ── Unified Visualizer Studio (Shape · Motion · Color · Advanced) ───────── */
+
+.viz-studio {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.viz-studio-section .section-body {
+  padding-top: 8px;
+}
+
+.viz-studio-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.viz-studio-title {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.viz-studio-title span {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text);
+  letter-spacing: 0.02em;
+}
+
+.viz-studio-title small {
+  font-size: 10.5px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.viz-library-button {
+  flex: 0 0 auto;
+  padding: 6px 10px;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.viz-preset-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--muted);
+  padding: 5px 8px;
+  border: 1px dashed var(--line);
+  border-radius: 7px;
+}
+
+.viz-preset-status .viz-preset-name {
+  color: var(--text);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.viz-preset-status[data-state='custom'] {
+  border-color: rgba(143, 123, 255, 0.5);
+}
+
+.viz-studio-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 3px;
+  background: var(--panel-2);
+  border-radius: 8px;
+}
+
+.viz-studio-tabs .tab {
+  flex: 1;
+  text-align: center;
+  padding: 6px 4px;
+  font-size: 11.5px;
+  border-radius: 6px;
+}
+
+.viz-studio-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.viz-group-head {
+  margin-top: 6px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.viz-shape-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.viz-shape-tile,
+.viz-style-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel-2);
+  transition: border-color 0.12s ease, box-shadow 0.12s ease, transform 0.12s ease;
+}
+
+.viz-shape-tile:hover,
+.viz-style-tile:hover {
+  border-color: rgba(143, 123, 255, 0.55);
+}
+
+.viz-shape-tile canvas,
+.viz-style-tile canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 5px;
+}
+
+.viz-shape-tile span,
+.viz-style-tile span {
+  font-size: 10px;
+  line-height: 1.25;
+  text-align: center;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.viz-shape-tile.active,
+.viz-style-tile.active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent), 0 8px 18px rgba(143, 123, 255, 0.18);
+}
+
+.viz-shape-tile.active span,
+.viz-style-tile.active span {
+  color: var(--text);
+}
+
+.viz-style-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.viz-motion-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.viz-motion-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  text-align: left;
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel-2);
+}
+
+.viz-motion-tile strong {
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  color: var(--text);
+}
+
+.viz-motion-tile small {
+  font-size: 10px;
+  color: var(--muted);
+  line-height: 1.3;
+}
+
+.viz-motion-tile.active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.viz-palette-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.viz-palette-chip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 7px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--panel-2);
+  font-size: 10.5px;
+  color: var(--muted);
+  text-align: left;
+}
+
+.viz-palette-chip > span:last-child {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.viz-palette-chip.active {
+  border-color: var(--accent);
+  color: var(--text);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.viz-library-state {
+  font-size: 11.5px;
+  color: var(--muted);
+  margin-bottom: 8px;
+}
+
+.viz-library-state strong {
+  color: var(--text);
+}
+
+.viz-modal-group + .viz-modal-group {
+  margin-top: 14px;
+}
+
+@media (max-width: 420px) {
+  .viz-shape-grid,
+  .viz-style-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .viz-motion-grid,
+  .viz-palette-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }

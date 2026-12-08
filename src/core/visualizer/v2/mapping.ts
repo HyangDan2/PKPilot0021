@@ -128,13 +128,13 @@ export function ringBalance(values: Float32Array): Float32Array {
   const out = new Float32Array(count);
   for (let i = 0; i < count; i += 1) {
     const t = count === 1 ? 0 : i / (count - 1);
-    // 0.75 → 1.6: the quiet end is lifted above where it would sit raw, the
+    // 0.86 → 1.64: the quiet end is lifted above where it would sit raw, the
     // loud end is held just under the renderer's ceiling, and the gamma keeps
     // the bass lobe the tallest part of the circle. Every sector moves; no
     // sector owns the ring.
-    const gain = 0.75 + 0.85 * Math.pow(Math.min(1, Math.max(0, t)), 0.8);
+    const gain = 0.86 + 0.78 * Math.pow(Math.min(1, Math.max(0, t)), 0.8);
     const gained = Math.min(1.15, Math.max(0, (values[i] ?? 0) * gain));
-    out[i] = gained <= 0 ? 0 : Math.pow(gained, 1.2);
+    out[i] = gained <= 0 ? 0 : Math.pow(gained, 1.08);
   }
   return out;
 }
@@ -166,13 +166,22 @@ export function repeatCount(count: number): number {
   return 2;
 }
 
-/** Per-unit gain of the balanced layout (low end trimmed, top end lifted). */
+/**
+ * Per-unit gain of the balanced layout (low end trimmed, top end lifted).
+ *
+ * Reactive Polish 02 — the old 0.78 gamma made every sector of a ring arrive
+ * at about the same height, which is part of what turned CHROMA into a picket
+ * fence: the layout guaranteed motion, but it did so by erasing the difference
+ * between a kick and the tail of a hat. The compression is now 0.85 (the top
+ * end is still lifted past 1 so the far side of a ring wakes up), and the extra
+ * range comes from the response curve and the motion punch instead.
+ */
 export function balanceGain(t: number): number {
-  return 0.72 + 1.0 * Math.pow(Math.min(1, Math.max(0, t)), 0.8);
+  return 0.75 + 1.0 * Math.pow(Math.min(1, Math.max(0, t)), 0.8);
 }
 
 /** Soft compression of the balanced layout: quiet units still move. */
-export const BALANCE_GAMMA = 0.78;
+export const BALANCE_GAMMA = 0.85;
 
 /** Wrapped ping-pong sample: 0…0.5 runs forwards, 0.5…1 back. */
 function sampleWrappedMirror(values: Float32Array, position: number): number {

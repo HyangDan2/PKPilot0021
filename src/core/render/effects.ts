@@ -219,28 +219,38 @@ export function setTileCanvasFactory(factory: ((width: number, height: number) =
   grainCache.clear();
 }
 
-function createTileCanvas(size: number): TileCanvasLike | null {
+/**
+ * An offscreen 2D surface, or null where the environment has no canvas at all.
+ * The grain tile and the Aurora Mist sprite both need one; the factory the
+ * companion installs gives them a Skia surface, the browser gets an
+ * OffscreenCanvas (or a detached DOM canvas).
+ */
+export function createOffscreenSurface(width: number, height: number): TileCanvasLike | null {
   if (tileCanvasFactory) {
     try {
-      return tileCanvasFactory(size, size);
+      return tileCanvasFactory(width, height);
     } catch {
       return null;
     }
   }
   if (typeof OffscreenCanvas !== 'undefined') {
     try {
-      return new OffscreenCanvas(size, size) as unknown as TileCanvasLike;
+      return new OffscreenCanvas(width, height) as unknown as TileCanvasLike;
     } catch {
       /* fall through to the DOM path */
     }
   }
   if (typeof document !== 'undefined') {
     const canvas = document.createElement('canvas');
-    canvas.width = size;
-    canvas.height = size;
+    canvas.width = width;
+    canvas.height = height;
     return canvas as unknown as TileCanvasLike;
   }
   return null;
+}
+
+function createTileCanvas(size: number): TileCanvasLike | null {
+  return createOffscreenSurface(size, size);
 }
 
 const grainCache = new Map<string, TileCanvasLike | null>();

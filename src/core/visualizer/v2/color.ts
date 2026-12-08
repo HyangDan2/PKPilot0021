@@ -124,6 +124,9 @@ export function coreColorMode(config: Pick<VisualizerConfig, 'coreColorMode'>): 
  *           overlay reads in one colour even with no glow at all.
  */
 export function coreColorFor(config: VisualizerConfig, u: number, time: number): string {
+  // V3 — a Core Colour the user picked wins over the mode; it is drawn on the
+  // AE overlay's centre line, which is the one place a core exists.
+  if (isHexColor(config.coreColor)) return config.coreColor;
   if (coreColorMode(config) === 'white') return '#FFFFFF';
   return rampColorAt(config, u, time);
 }

@@ -10,12 +10,14 @@ import type {
   MediaFit,
   TextData,
   VisualizerConfig,
+  VfxLayer,
 } from '../scene/types';
 import type { AudioAnalysis } from '../audio/analysis';
 import { drawVisualizer, roundedRect } from '../visualizer/draw';
 import type { VisualizerFrame } from '../visualizer/frame';
 import { cameraAt, drawEffects } from './effects';
 import { lineOpacity, type LyricsView } from './lyrics';
+import { drawVfxLayer } from '../vfx/render';
 
 type LyricsInput = LyricsView | { lines: string[]; active: number } | null;
 
@@ -239,6 +241,18 @@ function drawVideo(
     ctx.fillStyle = `rgba(0,0,0,${Math.min(1, data.dim)})`;
     ctx.fillRect(-rect.w / 2, -rect.h / 2, rect.w, rect.h);
   }
+}
+
+function drawVfx(
+  ctx: CanvasRenderingContext2D,
+  layer: VfxLayer,
+  comp: CompSize,
+  transform: Layer['transform'],
+  time: number,
+  analysis: AudioAnalysis | undefined,
+): void {
+  const rect = transformToPx(transform, comp);
+  drawVfxLayer(ctx, layer.data, { w: rect.w, h: rect.h }, time, analysis);
 }
 
 function drawTextLayer(
@@ -526,6 +540,11 @@ export function renderScene(ctx: CanvasRenderingContext2D, input: SceneRenderInp
       );
     } else if (layer.type === 'text') {
       drawTextLayer(ctx, layer, comp, input.tokens, transform);
+    } else if (layer.type === 'vfx') {
+      // VFX layers are ordinary layers: their z decides whether they sit over
+      // the visualizer (foreground) or under it (ambient), and the transform
+      // decides where and how large the effect field is.
+      drawVfx(ctx, layer, comp, transform, input.time, input.analysis);
     } else if (layer.type === 'lyrics') {
       drawLyricsLayer(ctx, layer, comp, input.lyrics, transform, input.tokens, input.showPlaceholders !== false);
     }

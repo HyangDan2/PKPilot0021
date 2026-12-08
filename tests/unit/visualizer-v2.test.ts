@@ -273,6 +273,40 @@ describe('visualizer v2 — motion styles', () => {
     expect(Math.max(...Array.from(loud))).toBeGreaterThan(Math.max(...Array.from(slow)));
   });
 
+  it('keeps a quiet bar short and lets a hit fill the slot and step past it (Reactive Polish 02)', () => {
+    const profile = motionProfile(v2Config({ motionStyle: 'serene' }));
+    const body = new Float32Array(72).fill(0.32);
+    const hit = new Float32Array(72).fill(0.82);
+    const quietFrame = { ...frameAt(2), bars: body, bass: 0.2, level: 0.1, peak: 0.32 };
+    const loudFrame = { ...frameAt(2), bars: hit, bass: 0.95, level: 1, peak: 0.82 };
+    const quiet = modulateBars(body, quietFrame, profile, { speed: 1, intensity: 1 });
+    const loud = modulateBars(hit, loudFrame, profile, { speed: 1, intensity: 1 });
+    const quietMax = Math.max(...Array.from(quiet));
+    const loudMax = Math.max(...Array.from(loud));
+    // A hit leaves the slot (unitReach turns that into a peak that protrudes)…
+    expect(loudMax).toBeGreaterThan(1);
+    // …while the same fill value in a quiet moment stays inside the lower half.
+    expect(quietMax).toBeLessThan(0.55);
+    expect(loudMax / quietMax).toBeGreaterThan(2);
+    // The kick, not the sustained body, is what moves the shape.
+    const noKick = modulateBars(body, { ...loudFrame, bass: 0 }, profile, { speed: 1, intensity: 1 });
+    expect(Math.max(...Array.from(noKick))).toBeLessThan(quietMax * 1.6);
+  });
+
+  it('shapes the whole layer on a kick without ever leaving the renderer ceiling', () => {
+    for (const motionStyle of MOTION_STYLE_IDS) {
+      const profile = motionProfile(v2Config({ motionStyle }));
+      for (const bass of [0, 0.4, 1]) {
+        const frame = { ...frameAt(3.1), bass, level: bass, peak: bass };
+        const shift = shapeShift(profile, frame, 1);
+        expect(shift.scale).toBeGreaterThanOrEqual(1);
+        expect(shift.scale).toBeLessThanOrEqual(1.15);
+        const field = modulateBars(frame.bars, frame, profile, { speed: 1, intensity: 1 });
+        for (const value of Array.from(field)) expect(value).toBeLessThanOrEqual(1.3 + 1e-6);
+      }
+    }
+  });
+
   it('never produces NaN or a negative unit', () => {
     for (const motionStyle of MOTION_STYLE_IDS) {
       const profile = motionProfile(v2Config({ motionStyle }));
@@ -379,6 +413,10 @@ describe('visualizer v2 — dynamic colour', () => {
 describe('visualizer v2 — presets', () => {
   it('ships the six AE Audio Spectrum designs, four V2.1 premium designs, and eight classic looks', () => {
     expect(V2_PRESETS.map((preset) => preset.name)).toEqual([
+      'CHROMA',
+      'SPECTRA',
+      'PULSE',
+      'IRIS',
       'AE HORIZON',
       'AE CENTER',
       'AE RING',

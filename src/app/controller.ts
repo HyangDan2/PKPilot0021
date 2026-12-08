@@ -6,8 +6,9 @@ import { PREVIEW_END_MODE, afterPlaybackEnd } from '../core/audio/playbackPolicy
 import { Autosaver, autosaveStorage, loadProject } from '../core/project/autosave';
 import { ProjectStore, type StudioState } from '../core/project/store';
 import { createProject, parseProject, serializeProject, type ProjectState } from '../core/project/types';
-import { createLayer, compOf, createBackgroundVideoLayer } from '../core/scene/defaults';
+import { createLayer, compOf, createBackgroundVideoLayer, createVfxLayer } from '../core/scene/defaults';
 import { SCENE_PRESETS } from '../core/scene/presets';
+import { activeCompositionId, applyCompositionToProject, compositionPresetById } from '../core/scene/composition';
 import {
   SAMPLE_PROJECT,
   fetchSampleAsFile,
@@ -18,7 +19,7 @@ import {
   type SampleBackground,
   type SampleVideo,
 } from '../core/samples';
-import type { AspectId, EffectGroupId, EffectsConfig, FrameRate, Layer, LayerAnimation, TransformKey, VisualizerConfig } from '../core/scene/types';
+import type { AspectId, EffectGroupId, EffectsConfig, FrameRate, Layer, LayerAnimation, TransformKey, VisualizerConfig, VfxKind } from '../core/scene/types';
 import { evaluateTransform, moveKeyframe, removeKeyframe, updateKeyframe, upsertKeyframe } from '../core/scene/animation';
 import {
   applyCustomTemplate as buildFromCustomTemplate,
@@ -32,7 +33,7 @@ import { silentFrame, smoothFrame, buildFrame, type VisualizerFrame } from '../c
 import { monoMix } from '../core/visualizer/fft';
 import { ensureImage, loadedImage } from '../core/render/images';
 import type { LyricsView } from '../core/render/lyrics';
-import { analysisAtTimeline, lyricsAt } from '../core/render/sources';
+import { analysisAtTimeline, lyricsAt, visualizerWarmup } from '../core/render/sources';
 import { tokensAt } from '../core/render/tokens';
 import { renderFrame, sceneAt, type SceneSnapshot } from '../core/render/frame';
 import { ensureVideo, syncVideo, videoFor, videoReady } from '../core/render/video';
@@ -815,6 +816,41 @@ export class StudioController {
     this.store.select([layer.id]);
   }
 
+  /**
+   * Adds a VFX layer of a kind (Gate 1 / TRACK 2). The layer lands in the
+   * default composite order for its kind — foreground effects above the
+   * visualizer, ambient ones beneath it — and is selected so the Inspector
+   * opens on its own controls.
+   */
+  addVfxLayer(kind: VfxKind): void {
+    const project = this.store.project;
+    const layer = createVfxLayer(kind, compOf(project.aspect), project.layers, {
+      id: `layer-vfx-${kind}-${Date.now().toString(36)}`,
+    });
+    this.store.commit((next) => ({ ...next, layers: [...next.layers, layer] }));
+    this.store.select([layer.id]);
+  }
+
+  /**
+   * Applies a Composition Preset (Gate 2): the visualizer's colour rendering +
+   * its VFX stack in one step. One `commit`, so the whole switch is one undo
+   * step and Undo puts the previous composition back exactly.
+   */
+  applyCompositionPreset(id: string): boolean {
+    const preset = compositionPresetById(id);
+    if (!preset) return false;
+    this.store.commit((project) => applyCompositionToProject(project, preset));
+    const visualizer = this.store.project.layers.find((layer) => layer.type === 'visualizer');
+    if (visualizer) this.store.select([visualizer.id]);
+    this.message('info', `Composition Preset 적용 — ${preset.name}`);
+    return true;
+  }
+
+  /** The composition the current project shows, derived from its layers. */
+  activeCompositionPreset(): string | null {
+    return activeCompositionId(this.store.project);
+  }
+
   deleteLayer(id: string): void {
     this.store.commit((project) => ({ ...project, layers: project.layers.filter((layer) => layer.id !== id) }));
     this.store.select(this.store.getSnapshot().selection.filter((selected) => selected !== id));
@@ -1291,7 +1327,16 @@ export class StudioController {
     // Same shared window the offline renderer uses (crossfades sum both clips).
     const source = analysisAtTimeline((id) => this.analysisAudio(id), timeline, time, config.fftSize);
     if (!source) return null;
-    const frame = buildFrame(source, config, progress, time);
+    // A paused preview is a still, and a still has to show what the exported
+    // still shows: the smoothing chain warmed from 1.5 s before this moment
+    // (Reactive Polish 02). Returning the raw frame here made an audio-reactive
+    // layer — the Aurora Mist veil, a pulsing glow — visibly brighter or dimmer
+    // on the canvas than in the file, because the render warms the chain and
+    // the canvas did not.
+    const frame =
+      config.smoothing > 0.001
+        ? visualizerWarmup((id) => this.analysisAudio(id), timeline, config, time) ?? buildFrame(source, config, progress, time)
+        : buildFrame(source, config, progress, time);
     this.lastFrameKey = key;
     this.lastFrame = frame;
     return frame;
