@@ -143,7 +143,8 @@
 | `tools/cover-layout/lyrics.ts` · `lyrics-run.mjs` | 가사 실렌더 QA(레이아웃×표현 16장, 언어 12장, 무가사 4장, 세로 8장, 비교 시트) |
 | `tools/cover-layout/lyrics-parity.mjs` | 가사 Preview/Export PSNR·SSIM (11 케이스) |
 | `tools/cover-layout/lyrics-ui.mjs` | Desktop/Mobile UI 스크린샷 |
-| `tools/cover-layout/masan-e2e.mjs` · `masan-project.ts` | 실곡 E2E — 원곡 전체 MP4 제작·검증 |
+| `tools/cover-layout/lyrics-video.ts` · `lyrics-video.mjs` | 가사 레이아웃별 실제 재생 클립 4종(MP4 30초) |
+| `tools/cover-layout/masan-e2e.mjs` · `masan-project.ts` · `masan-render.mjs` | 실곡 E2E — 원곡 전체 MP4 제작·검증(분할 렌더·이음) |
 
 ## 9. 검증
 
@@ -154,13 +155,14 @@ node tools/build-companion.mjs      # 컴패니언 재빌드(내보내기 경로
 node tools/cover-layout/run.mjs     # 커버 실렌더 스틸·비교 시트
 node tools/cover-layout/lyrics-run.mjs   # 가사 실렌더 스틸·비교 시트
 node tools/cover-layout/lyrics-parity.mjs # 가사 Preview/Export PSNR·SSIM
+node tools/cover-layout/lyrics-video.mjs  # 가사 레이아웃별 재생 클립 4종
 node tools/cover-layout/lyrics-ui.mjs    # Desktop 1440×900 / Mobile 390×844
 node tools/cover-layout/live-smoke.mjs   # 배포된 /beta/ 라이브 스모크
 ```
 
 산출물:
 - `/workspace/downloads/ljoma-cover-layout/` — `01-presets/` · `02-ui/` · `03-background-modes/` · `04-album-frames/` · `05-typography/` · `06-parity/` · `samples/`
-- `/workspace/downloads/ljoma-cover-lyrics/` — `02-ui/`(데스크톱·모바일) · `03-lyrics/`(레이아웃×표현 16장 + 표현별 시트 4장) · `04-languages/`(한글·영문·일본어) · `05-no-lyrics/` · `06-portrait/` · `07-comparison.png` · `08-parity/`(비교 이미지 + `lyrics-parity-report.json`)
+- `/workspace/downloads/ljoma-cover-lyrics/` — `01-video/`(가사 레이아웃별 재생 MP4 4종) · `02-ui/`(데스크톱·모바일) · `03-lyrics/`(레이아웃×표현 16장 + 표현별 시트 4장) · `04-languages/`(한글·영문·일본어) · `05-no-lyrics/` · `06-portrait/` · `07-comparison.png` · `08-parity/`(비교 이미지 + `lyrics-parity-report.json`)
 - `/workspace/downloads/ljoma-masan-e2e/` — 원곡 전체 MP4 + 프로젝트 파일 + 대표 장면 + 정합성 수치
 
 ## 10. UNVERIFIED
