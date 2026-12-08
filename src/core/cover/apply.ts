@@ -157,9 +157,6 @@ export function readCoverState(project: Pick<ProjectState, 'layers' | 'aspect'>)
   return state;
 }
 
-/** Thrown at the Studio so it can report a scene it cannot lay out. */
-export class CoverApplyError extends Error {}
-
 function textContentFor(role: CoverTextRole, existing: TextData | null): string {
   if (existing && existing.content.trim()) return existing.content;
   switch (role) {

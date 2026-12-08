@@ -83,6 +83,8 @@ try {
   // One layout per card, so the four layouts are visible in the real Studio too.
   for (const preset of ['cover-left', 'center-focus', 'bottom-card', 'floating-frame']) {
     await page.click(`[data-testid="cover-preset-${preset}"]`);
+    // No selection handles in a layout screenshot: the frame is the subject.
+    await page.evaluate(() => window.__ljoma.selectLayer(null));
     await page.waitForTimeout(500);
     const file = path.join(dir, `desktop-stage-${preset}.png`);
     await page.locator('.stage-preview, .preview-stage, [data-testid="preview-canvas"]').first().screenshot({ path: file }).catch(async () => {

@@ -21,7 +21,6 @@
  *   the excess, so a white album cover cannot swallow the title.
  */
 
-import type { CompSize } from '../scene/defaults';
 import type { CoverBackdropSource, MediaFit } from '../scene/types';
 import { createOffscreenSurface, type TileCanvasLike } from './effects';
 
@@ -326,9 +325,4 @@ export function drawBackdropOverlays(
     ctx.fillRect(x, y, rect.w, rect.h);
     ctx.restore();
   }
-}
-
-/** Composition-scale helper: cover values are authored at 1080p. */
-export function coverScale(comp: CompSize): number {
-  return Math.max(0.35, Math.min(3, Math.min(comp.width, comp.height) / 1080));
 }
