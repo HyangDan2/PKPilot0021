@@ -13,6 +13,7 @@ import { extname, join } from 'node:path';
 import { Canvas, FontLibrary, Image } from 'skia-canvas';
 import { registerImage } from '../../src/core/render/scene';
 import { setTileCanvasFactory } from '../../src/core/render/effects';
+import { clearBackdropCaches } from '../../src/core/render/backdrop';
 
 export interface Surface {
   canvas: Canvas;
@@ -41,6 +42,9 @@ export function createSurface(width: number, height: number): Surface {
  * export would differ from the preview.
  */
 export function installGrainSurface(): void {
+  // The half-resolution backdrop pass uses the same factory, so anything it
+  // cached before the factory existed (a null, or a browser surface) is stale.
+  clearBackdropCaches();
   setTileCanvasFactory((width, height) => {
     const canvas = new Canvas(width, height);
     return canvas as unknown as { width: number; height: number; getContext(type: '2d'): CanvasRenderingContext2D | null };

@@ -48,6 +48,29 @@ import {
   type ParsedLrc,
 } from '../upstream/sona';
 import type { TrackMeta } from '../upstream/sona';
+import {
+  applyCoverLyrics,
+  applyCoverPreset as applyCoverPresetToProject,
+  applyCoverState,
+  activeCoverPreset as activeCoverPresetOf,
+  modeFromBackdrop,
+  readCoverLyrics,
+  readCoverState,
+  type CoverLyricsState,
+} from '../core/cover/apply';
+import { resetText } from '../core/cover/presets';
+import { LYRICS_PRESENTATIONS, type LyricsPresentationId } from '../core/cover/lyrics';
+import {
+  backdropModePatch,
+  COVER_PRESETS_META,
+  type CoverArtState,
+  type CoverBackdropState,
+  type CoverPresetId,
+  type CoverState,
+  type CoverTextRole,
+  type CoverTextState,
+} from '../core/cover/types';
+import type { LyricsData } from '../core/scene/types';
 
 export interface StudioMessage {
   id: number;
@@ -448,7 +471,6 @@ export class StudioController {
     }
     if (!patches.size) return { added: [], failed: [], lyrics: 0 };
     for (const [id, { track, loaded }] of patches) {
-      this.warmArtwork(id);
       this.media.set(id, {
         file: matched.find((file) => file.name.toLowerCase() === track.fileName.toLowerCase()) ?? null,
         buffer: loaded.buffer,
@@ -457,6 +479,10 @@ export class StudioController {
         artworkUrl: loaded.artworkUrl,
         lrc: track.lyrics ? parseLrc(track.lyrics) : null,
       });
+      // After the entry exists: warming first looked up a media entry that was
+      // not there yet, so a reopened project drew "NO ARTWORK" in the Studio
+      // while the export drew the cover.
+      this.warmArtwork(id);
     }
     this.store.commit((project) => ({
       ...project,
@@ -836,6 +862,145 @@ export class StudioController {
    * its VFX stack in one step. One `commit`, so the whole switch is one undo
    * step and Undo puts the previous composition back exactly.
    */
+  // ── Cover Layout Module ────────────────────────────────────────────────
+  // The module writes the scene's own layers, so every edit here is one undo
+  // step and the preview, the export and the saved project all agree.
+
+  /** The cover as the current scene draws it (preset id included). */
+  coverState(): CoverState {
+    return readCoverState(this.store.project);
+  }
+
+  /** Applies one of the four layouts: backdrop + art + typography, one commit. */
+  applyCoverPreset(id: CoverPresetId): boolean {
+    this.store.commit((project) => applyCoverPresetToProject(project, id));
+    const label = COVER_PRESETS_META.find((preset) => preset.id === id)?.label ?? id;
+    this.message('info', `Cover Layout — ${label} 적용`);
+    return true;
+  }
+
+  /** Switches the named backdrop mode (its own numbers come with it). */
+  setCoverBackgroundMode(mode: CoverBackdropState['mode']): void {
+    this.updateCoverBackdrop(backdropModePatch(mode));
+  }
+
+  /** One backdrop control; the named mode is re-read from the numbers. */
+  updateCoverBackdrop(patch: Partial<CoverBackdropState>): void {
+    this.commitCover((state) => {
+      const backdrop = { ...state.backdrop, ...patch };
+      return { ...state, backdrop: { ...backdrop, mode: modeFromBackdrop(backdrop) } };
+    });
+  }
+
+  /** One album-art control (frame, radius, shadow, padding, size, position). */
+  updateCoverArt(patch: Partial<CoverArtState>): void {
+    this.commitCover((state) => ({ ...state, art: { ...state.art, ...patch } }));
+  }
+
+  /** One typography control on one of the three roles. */
+  updateCoverText(role: CoverTextRole, patch: Partial<CoverTextState>): void {
+    this.commitCover((state) => ({ ...state, text: { ...state.text, [role]: { ...state.text[role], ...patch } } }));
+  }
+
+  /** Puts one role back to the module's default type for it. */
+  resetCoverText(role: CoverTextRole): void {
+    const fallback = resetText(role);
+    this.commitCover((state) => ({
+      ...state,
+      text: { ...state.text, [role]: { ...fallback, x: state.text[role].x, y: state.text[role].y, width: state.text[role].width } },
+    }));
+  }
+
+  private commitCover(mutate: (state: CoverState) => CoverState, options: { clearAnimation?: boolean } = {}): void {
+    this.store.commit((project) => applyCoverState(project, mutate(readCoverState(project)), options));
+  }
+
+  /** The preset the scene currently matches, or null when hand-adjusted. */
+  activeCoverPreset(): CoverPresetId | null {
+    return activeCoverPresetOf(this.store.project);
+  }
+
+  // ── Lyrics in the frame (Cover Layout — Lyrics Integration) ────────────
+
+  /** The lyric block as the scene holds it: presentation, slot and style. */
+  coverLyricsState(): CoverLyricsState {
+    return readCoverLyrics(this.store.project);
+  }
+
+  /**
+   * Chooses one of the four lyric presentations. The layout re-runs with the
+   * lyric block in it (one commit), so the cover group makes room and nothing
+   * overlaps; the lyric layer is switched on because that is what picking a
+   * lyric layout means.
+   */
+  applyLyricsPresentation(id: LyricsPresentationId): boolean {
+    if (!readCoverLyrics(this.store.project).data) return false;
+    this.store.commit((project) =>
+      applyCoverLyrics(project, { presentation: id, visible: true, followCover: true, restyle: true }),
+    );
+    const label = LYRICS_PRESENTATIONS.find((entry) => entry.id === id)?.label ?? id;
+    this.message('info', `가사 레이아웃 — ${label} 적용`);
+    return true;
+  }
+
+  /** One lyric style value (size, spacing, colours, transition, …). */
+  updateLyricsStyle(patch: Partial<LyricsData>): void {
+    const current = this.coverLyricsState();
+    // A field the cover also owns means the user is taking the type into their
+    // own hands: the link comes off, or the next cover edit would undo this.
+    const follows = ['family', 'weight', 'letterSpacing', 'lineHeight', 'color', 'activeColor'] as const;
+    const breaksLink = follows.some((key) => key in patch);
+    this.store.commit((project) =>
+      applyCoverLyrics(project, {
+        style: patch,
+        followCover: breaksLink ? false : current.followCover,
+        slot: current.slot,
+      }),
+    );
+  }
+
+  /** Keeps the lyric type in step with the cover Title (or frees it). */
+  setLyricsFollowCover(on: boolean): void {
+    const current = this.coverLyricsState();
+    this.store.commit((project) =>
+      applyCoverLyrics(project, {
+        followCover: on,
+        presentation: current.presentation,
+        slot: current.slot,
+      }),
+    );
+  }
+
+  /** Moves/resizes the lyric block inside the frame, as a fraction of it. */
+  updateLyricsPlacement(patch: Partial<{ x: number; y: number; w: number; h: number }>): void {
+    const current = this.coverLyricsState();
+    this.store.commit((project) =>
+      applyCoverLyrics(project, {
+        presentation: current.presentation,
+        slot: { ...current.slot, ...patch },
+        followCover: current.followCover,
+      }),
+    );
+  }
+
+  /**
+   * The lyric layer's eye. Switching it on re-runs the current layout with the
+   * lyric block in it, so it comes back where it belongs instead of on top of
+   * the cover; switching it off returns the cover's own numbers.
+   */
+  setLyricsVisible(visible: boolean): void {
+    const layer = this.store.project.layers.find((item) => item.type === 'lyrics');
+    if (!layer) return;
+    const current = this.coverLyricsState();
+    this.store.commit((project) =>
+      applyCoverLyrics(project, {
+        presentation: current.presentation,
+        visible,
+        followCover: current.followCover,
+      }),
+    );
+  }
+
   applyCompositionPreset(id: string): boolean {
     const preset = compositionPresetById(id);
     if (!preset) return false;

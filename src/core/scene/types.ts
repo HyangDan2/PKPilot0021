@@ -161,6 +161,24 @@ export interface BackgroundData {
   /** Darkening overlay 0…1 drawn over the picture. */
   dim: number;
   /**
+   * Cover Layout — the six background presentations are one named mode on top
+   * of the numbers below, so the Studio can show which look is active and a
+   * preset can be recognised again after a save/load.
+   */
+  coverMode?: CoverBackgroundMode;
+  /** Cover Layout — flat colour wash over the backdrop. */
+  tint?: string;
+  /** Cover Layout — tint strength 0…1. */
+  tintOpacity?: number;
+  /** Cover Layout — darkening towards the corners, 0…1. */
+  vignette?: number;
+  /** Cover Layout — bottom-up scrim that protects a lower text block, 0…1. */
+  scrim?: number;
+  /** Cover Layout — dim a bright backdrop enough for text to stay readable. */
+  readability?: boolean;
+  /** Cover Layout — what the presentation treats as its picture. */
+  coverSource?: CoverBackdropSource;
+  /**
    * Picture brightness multiplier (1 = unchanged). Optional so every project
    * written before it keeps rendering exactly as it did.
    */
@@ -179,6 +197,14 @@ export interface BackgroundVideoData {
   fit: MediaFit;
   blur: number;
   dim: number;
+  /** Cover Layout presentation, exactly as on a still backdrop. */
+  coverMode?: CoverBackgroundMode;
+  tint?: string;
+  tintOpacity?: number;
+  vignette?: number;
+  scrim?: number;
+  readability?: boolean;
+  coverSource?: CoverBackdropSource;
   /** Picture brightness multiplier (1 = unchanged); optional for old files. */
   brightness?: number;
   /** Content pan within the layer box, as a fraction of the box (-1…1). */
@@ -203,7 +229,19 @@ export interface ArtworkFrame {
   fit: 'cover' | 'contain';
   radius: number;
   shadow: boolean;
-  frame: 'none' | 'card' | 'vinyl';
+  /**
+   * The original three frame ids stay exactly as they were drawn; the six
+   * Cover Layout frames are additive looks on the same artwork layer.
+   */
+  frame: 'none' | 'card' | 'vinyl' | CoverFrameStyle;
+  /** Cover Layout — hairline weight in composition px (thin border). */
+  borderWidth?: number;
+  /** Cover Layout — 0…1, soft shadow strength. */
+  shadowIntensity?: number;
+  /** Cover Layout — frame breathing room around the picture, composition px. */
+  padding?: number;
+  /** Cover Layout — glow colour of the glow frame. */
+  glowColor?: string;
 }
 
 export type VisualizerPresetId =
@@ -367,8 +405,31 @@ export type VisualizerShaderId =
   | 'ae-wave'
   | 'ae-needle';
 
+export type CoverTextRole = 'title' | 'subtitle' | 'meta';
+
+export type CoverBackgroundMode =
+  | 'original'
+  | 'blurred'
+  | 'dimmed'
+  | 'tinted'
+  | 'blurred-dimmed'
+  | 'blurred-cover';
+
+/** What a backdrop presentation treats as its picture. */
+export type CoverBackdropSource = 'own' | 'artwork';
+
+export type CoverFrameStyle =
+  | 'plain-square'
+  | 'rounded-cover'
+  | 'thin-border'
+  | 'soft-shadow'
+  | 'glass-frame'
+  | 'glow-frame';
+
 export interface TextData {
   content: string;
+  /** Cover Layout — which of the three typography roles this layer is. */
+  role?: CoverTextRole;
   family: string;
   size: number;
   weight: number;
@@ -389,6 +450,15 @@ export interface TextData {
 }
 
 export type LyricsTransition = 'fade' | 'scroll';
+
+/**
+ * Cover-integrated lyric layouts (WO — Cover Layout Lyrics Integration).
+ *
+ * The value is stored on the layer so a project remembers which presentation
+ * authored its numbers; the numbers themselves are ordinary `LyricsData`, so
+ * every build — old or new — draws exactly what was saved.
+ */
+export type LyricsPresentationId = 'minimal-caption' | 'lyric-focus' | 'scrolling' | 'cinematic';
 
 export interface LyricsData {
   family: string;
@@ -415,6 +485,22 @@ export interface LyricsData {
   uppercase: boolean;
   /** Placeholder when the track has no LRC file. */
   fallback: string;
+  /** Cover presentation that last authored this style (absent on legacy layers). */
+  presentation?: LyricsPresentationId | null;
+  /** Keep type family, weight, spacing and colours in step with the cover Title. */
+  followCover?: boolean;
+  /** Letter spacing in px (0/absent = the engine's own). */
+  letterSpacing?: number;
+  /** Opacity of the previous/next lines (0…1). 0.72 when absent. */
+  contextOpacity?: number;
+  /** Neighbour lines are drawn at this fraction of the active line's size. */
+  contextScale?: number;
+  /**
+   * Keep every drawn row inside the layer box: wrap long lines to its width and
+   * drop context rows that would overflow its height. Off (absent) on layers
+   * made before the cover integration, which keep their own rhythm.
+   */
+  fitToBox?: boolean;
 }
 
 export interface BackgroundLayer extends LayerBase {

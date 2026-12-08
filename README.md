@@ -65,6 +65,7 @@ npm run dev              # http://127.0.0.1:5177
 | [docs/QA-UIUX-FINAL.md](./docs/QA-UIUX-FINAL.md) | UI/UX 최종 교정 227항목 (뷰포트 8종 × 두 테마) |
 | [docs/QA-FINAL-CLOSURE.md](./docs/QA-FINAL-CLOSURE.md) | 배경 합성 12항목 감사, 대표 시나리오 4종, V2 매트릭스·릴리스 게이트 |
 | [docs/FFMPEG.md](./docs/FFMPEG.md) | FFmpeg 설치·탐지·인코더 확인 |
+| [docs/COVER-LAYOUT-POLISH.md](./docs/COVER-LAYOUT-POLISH.md) | Cover Layout 모듈 — 6 배경 모드·6 아트 프레임·타이포그래피·4 레이아웃 + 가사 통합(레이아웃별 배치·표현 4종·타이포 연동), Preview/Export 정합성 |
 | [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) | 코드 구조와 계약 |
 | [docs/UPSTREAM.md](./docs/UPSTREAM.md) | SONA 업스트림 고정 규칙 |
 
