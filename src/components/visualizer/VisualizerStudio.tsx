@@ -163,7 +163,6 @@ export function VisualizerStudio({
         <span className="viz-preset-name">{presetState.preset ? presetState.preset.name : legacy ? '레거시 엔진' : 'Custom'}</span>
         {presetState.status === 'custom' && <span className="pill">Custom</span>}
         {presetState.status === 'preset' && <span className="pill">Preset</span>}
-        {presetState.preset && presetState.status === 'custom' && <small>수동 편집됨</small>}
       </div>
 
       <div className="tabs viz-studio-tabs" role="tablist" aria-label="Visualizer Studio 탭">
@@ -633,7 +632,9 @@ export function VisualizerStudio({
               />
             )}
 
-            <div className="viz-group-head">Shape Detail</div>
+            {(caps.advanced.reflection || caps.advanced.peakCaps || caps.advanced.asymmetry) && (
+              <div className="viz-group-head">Shape Detail</div>
+            )}
             {caps.advanced.reflection && (
               <Slider
                 label="바닥 반사 (Reflection)"

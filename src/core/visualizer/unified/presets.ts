@@ -896,7 +896,11 @@ export function presetStateOf(config: VisualizerConfig): PresetState {
   const sameShape = PRESET_LIBRARY.filter(
     (entry) => !entry.config.shader && clampGeometry(entry.config.geometry) === geometry,
   );
+  const palette = config.palette;
   const family =
+    sameShape.find(
+      (entry) => entry.config.renderStyle === style && entry.config.motionStyle === motion && entry.config.palette === palette,
+    ) ??
     sameShape.find((entry) => entry.config.renderStyle === style && entry.config.motionStyle === motion) ??
     sameShape.find((entry) => entry.config.renderStyle === style) ??
     sameShape[0] ??
