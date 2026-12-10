@@ -670,16 +670,16 @@ export class RenderRunner {
           '-s', `${outputSize.width}x${outputSize.height}`,
           '-r', String(settings.fps), '-i', 'pipe:0',
           ...(() => {
-            const seek = Math.max(0, segmentStart - (settings.mixFrom ?? 0));
+            const seek = Math.max(0, segmentStart - (reuseMix ? settings.mixFrom ?? 0 : 0));
             return seek > 1e-4 ? ['-ss', seek.toFixed(4)] : [];
           })(),
-          ...(segment && !reuseMix ? ['-ss', segmentStart.toFixed(4)] : []),
           '-i', wavPath,
           '-map', '0:v:0', '-map', '1:a:0',
           ...encoderArgs(ENCODERS.find((entry) => entry.id === useEncoder)!, settings.quality, outputSize.width, outputSize.height, settings.fps),
           ...audioArgs(settings.quality),
-          '-frames:v', String(framesTotal),
-          '-shortest',
+          // The raw-video pipe ends after framesTotal frames. Trim the WAV
+          // independently so older FFmpeg muxers can flush the AAC tail.
+          '-af', `atrim=duration=${segmentDuration.toFixed(6)}`,
           '-metadata', `title=${project.name}`,
           '-metadata', 'comment=Created with SONALUX / HD2Lab',
           '-movflags', '+faststart',
