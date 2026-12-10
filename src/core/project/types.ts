@@ -52,7 +52,7 @@ export const UPSTREAM_SOURCE = { repo: 'HyangDan2/PKPilot0016', sha: 'fe9d58ac27
 
 export function newProjectId(): string {
   const rand = Math.random().toString(36).slice(2, 10);
-  return `ljoma-${Date.now().toString(36)}-${rand}`;
+  return `sonalux-${Date.now().toString(36)}-${rand}`;
 }
 
 export function createProject(name = 'Untitled Playlist', aspect: AspectId = '16:9'): ProjectState {

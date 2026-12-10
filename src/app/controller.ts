@@ -124,14 +124,14 @@ export class StudioController {
   private lastFrameKey = '';
   private destroyed = false;
 
-  constructor(initial?: ProjectState | null) {
+  constructor(initial?: ProjectState | null, enableAutosave = true) {
     const project = initial ?? createProject();
     this.store = new ProjectStore(project);
     this.autosaver = new Autosaver(autosaveStorage());
     this.autosaver.onSave = (result) => {
       if (!result.ok) this.message('warn', '자동 저장 실패 — 저장 공간을 확인하세요.');
     };
-    this.store.onCommit = (next) => this.autosaver.schedule(next);
+    if (enableAutosave) this.store.onCommit = (next) => this.autosaver.schedule(next);
     this.engine = new PlaybackEngine();
     // FIX-05 — the preview transport returns to 00:00 and stops. The scene is
     // evaluated at 0 again, so the background and every open-ended layer stay
@@ -268,7 +268,7 @@ export class StudioController {
     }
   }
 
-  openProjectText(raw: string): boolean {
+  openProjectText(raw: string, server = false): boolean {
     const report = parseProject(raw);
     if (!report.project) {
       this.message('error', `프로젝트를 열 수 없습니다: ${report.error ?? '알 수 없는 형식'}`);
@@ -283,7 +283,7 @@ export class StudioController {
     this.registerLayerMedia(report.project.layers);
     this.rebuildAudio();
     const missing = report.project.tracks.length;
-    if (missing > 0) {
+    if (missing > 0 && !server) {
       this.message('warn', `오디오 파일 ${missing}곡을 다시 연결해야 합니다. 파일을 놓아 주세요.`);
     }
     return true;
@@ -495,6 +495,27 @@ export class StudioController {
     this.rebuildAudio({ keepTime: true });
     this.message('info', `오디오 ${patches.size}곡을 다시 연결했습니다.`);
     return { added: [...patches.values()].map((entry) => entry.track.fileName), failed: [], lyrics: 0 };
+  }
+
+  async attachServerClip(projectId: string, clipId: string, file: File, coverUrl: string | null) {
+    const loaded = await this.decode(file);
+    if (this.project.id !== projectId) return;
+    const clip = this.project.tracks.find((track) => track.id === clipId);
+    if (!loaded || !clip) throw new Error('SONA 오디오를 연결하지 못했습니다.');
+    this.media.set(clip.id, {
+      file,
+      buffer: loaded.buffer,
+      mono: null,
+      peaks: computePeaks(loaded.buffer, 900, clip.trimStart, clip.trimEnd),
+      artworkUrl: coverUrl ?? loaded.artworkUrl,
+      lrc: clip.lyrics ? parseLrc(clip.lyrics) : null,
+    });
+    this.store.setProject({
+      ...this.project,
+      tracks: this.project.tracks.map((track) => track.id === clip.id ? { ...track, missing: false } : track),
+    }, { autosave: false });
+    this.warmArtwork(clip.id);
+    this.rebuildAudio({ keepTime: true });
   }
 
   async importSnapshotJson(text: string): Promise<{ matched: number; unmatched: number } | null> {

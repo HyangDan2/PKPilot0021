@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { StudioController } from './app/controller';
+import { ProductionManager, type ProductionTab } from './components/ProductionManager';
+import { serverStudio } from './app/serverClient';
 import { TopBar } from './components/TopBar';
 import { LeftPanel } from './components/LeftPanel';
 import { PreviewStage } from './components/PreviewStage';
@@ -22,7 +24,7 @@ import { moveTransform } from './core/scene/geometry';
 import { compOf } from './core/scene/defaults';
 
 export function App() {
-  const [controller] = useState(() => StudioController.boot());
+  const [controller] = useState(() => serverStudio ? new StudioController(null, false) : StudioController.boot());
   const state = useStudio(controller);
   const busy = useBusy(controller);
   const layout = useLayoutMode();
@@ -33,6 +35,12 @@ export function App() {
   const [rightOpen, setRightOpen] = useState(true);
   const [timelineOpen, setTimelineOpen] = useState(true);
   const [dragging, setDragging] = useState(false);
+  const [productionTab, setProductionTab] = useState<ProductionTab | null>(() => {
+    const query = new URLSearchParams(location.search);
+    return serverStudio && (query.has('track') || query.has('album')) ? 'library' : null;
+  });
+  const openProduction = serverStudio ? () => setProductionTab('projects') : undefined;
+  const openExport = () => serverStudio ? setProductionTab('queue') : setExportOpen(true);
   const [exportOpen, setExportOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [templatesOpen, setTemplatesOpen] = useState(false);
@@ -67,7 +75,7 @@ export function App() {
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement('a');
     anchor.href = url;
-    anchor.download = `${controller.project.name.replace(/[^\w가-힣\-. ]+/g, '_')}.ljoma.json`;
+    anchor.download = `${controller.project.name.replace(/[^\w가-힣\-. ]+/g, '_')}.sonalux.json`;
     anchor.click();
     setTimeout(() => URL.revokeObjectURL(url), 4000);
     controller.message('info', '프로젝트 JSON을 저장했습니다. (오디오는 원본 파일을 그대로 사용합니다)');
@@ -132,6 +140,7 @@ export function App() {
   // Keyboard shortcuts.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      if (productionTab) return;
       const target = event.target as HTMLElement | null;
       const typing =
         target &&
@@ -218,7 +227,7 @@ export function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [controller, save, state.project.layers, state.selection]);
+  }, [controller, productionTab, save, state.project.layers, state.selection]);
 
   const timeline = buildTimeline(state.project.tracks);
   const layoutProps = {
@@ -227,7 +236,8 @@ export function App() {
     busy,
     onOpen: () => openInput.current?.click(),
     onSave: save,
-    onExport: () => setExportOpen(true),
+    onExport: openExport,
+    onProduction: openProduction,
     onAbout: () => setAboutOpen(true),
     onOpenSamples: () => setSamplesOpen(true),
     onOpenTemplates: () => setTemplatesOpen(true),
@@ -254,7 +264,8 @@ export function App() {
             busy={busy}
             onOpen={() => openInput.current?.click()}
             onSave={save}
-            onExport={() => setExportOpen(true)}
+            onExport={openExport}
+            onProduction={openProduction}
             onAbout={() => setAboutOpen(true)}
             onOpenTemplates={() => setTemplatesOpen(true)}
             onOpenSamples={() => setSamplesOpen(true)}
@@ -346,6 +357,8 @@ export function App() {
       <span className="sr-only" data-testid="timeline-summary">
         {timeline.clips.length} tracks, {Math.round(timeline.total)} seconds
       </span>
+
+      {serverStudio && <ProductionManager controller={controller} tab={productionTab} onTab={setProductionTab} />}
 
       {aboutOpen && <AboutDialog onClose={() => setAboutOpen(false)} />}
 

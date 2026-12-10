@@ -32,7 +32,7 @@ function flag(name: string): boolean {
 
 function usage(): void {
   const presets = EXPORT_PRESETS.map((preset) => `    ${preset.id.padEnd(18)} ${preset.note}`).join('\n');
-  process.stdout.write(`LJÓMA Rendering Companion
+  process.stdout.write(`SONALUX Rendering Companion
 
   ljoma-companion serve [--port 8765] [--host 127.0.0.1]
   ljoma-companion capabilities

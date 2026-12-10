@@ -1,8 +1,12 @@
-# LJÓMA — Music Visualization Studio
+# SONALUX — Music Visualization Studio
 
-> **버전 `1.0.0`** · Product ID `ljoma` · 조직 HD2Lab · 슬로건 *Let the music become light.*
+> **버전 `1.0.0`** · Product ID `sonalux` · 조직 HD2Lab · 슬로건 *Let the music become light.*
 
-음악 플레이리스트를 **유튜브에 바로 올릴 수 있는 비주얼라이저 영상**으로 만드는 로컬 스튜디오입니다. 음원·플레이리스트·메타데이터·LRC 가사는 상위 프로젝트 **SONA Music**(`HyangDan2/PKPilot0016`, `fe9d58a`) 규격을 그대로 이어받고, 렌더링은 사용자의 컴퓨터에서 도는 **로컬 컴패니언 + FFmpeg**가 맡습니다.
+음악 플레이리스트를 비주얼라이저 영상으로 만드는 HD2Lab 스튜디오입니다. 서버 Beta는 SONA 카탈로그의 음원, 앨범아트, LRC를 연결해 편집 상태를 저장하고 Pi에서 영상을 렌더링합니다. 독립 실행판은 SONA Music(`HyangDan2/PKPilot0016`, `fe9d58a`) 파일 규격과 로컬 컴패니언을 사용합니다.
+
+[서버 아키텍처와 SONA 연동 계약](docs/SONALUX_SERVER.md)
+
+### 로컬 Studio
 
 - 음원과 프로젝트 파일은 기기 밖으로 나가지 않습니다. 컴패니언은 `127.0.0.1`에만 열립니다.
 - 미리보기와 최종 영상은 **같은 렌더 함수**를 씁니다(`sceneAt` / `analysisAtBuffer` / `renderFrame`). 미리보기에서 본 그림이 그대로 MP4가 됩니다.
@@ -23,7 +27,7 @@
 | iOS Safari 실기 | **미검증 (UNVERIFIED)** — Chromium 모바일 뷰포트 검증만 완료 |
 | CI | **미설치**(GitHub App `workflows` 권한 없음) — `docs/ci.yml.example` |
 
-**공식 지원 기준:** Linux x86_64 컴패니언 + 데스크톱 Chromium 계열 브라우저(Chrome · Edge · Chromium), 그리고 컴패니언 없이 화면만 보는 정적 웹 프리뷰. 그 밖의 조합은 동작할 수 있지만 검증된 지원 대상으로 표기하지 않습니다.
+**기존 로컬 배포 지원 기준** Linux x86_64 컴패니언 + 데스크톱 Chromium 계열 브라우저(Chrome · Edge · Chromium), 그리고 컴패니언 없이 화면만 보는 정적 웹 프리뷰. 그 밖의 조합은 동작할 수 있지만 검증된 지원 대상으로 표기하지 않습니다.
 
 ## 빠르게 시작
 

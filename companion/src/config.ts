@@ -33,7 +33,7 @@ export interface CompanionConfig {
  * release; `LJOMA_APP_ROOT` overrides it for an unusual layout.
  */
 export function companionPublicDir(child = ''): string {
-  const override = process.env.LJOMA_APP_ROOT;
+  const override = configEnv('APP_ROOT');
   if (override) return join(resolve(override), 'public', child);
   try {
     return join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'public', child);
@@ -42,8 +42,12 @@ export function companionPublicDir(child = ''): string {
   }
 }
 
+export function configEnv(name: string): string | undefined {
+  return process.env[`SONALUX_${name}`] ?? process.env[`LJOMA_${name}`];
+}
+
 function envList(name: string, fallback: string[]): string[] {
-  const raw = process.env[name];
+  const raw = configEnv(name);
   if (!raw) return fallback;
   return raw.split(delimiter).map((entry) => entry.trim()).filter(Boolean);
 }
@@ -57,7 +61,7 @@ function envList(name: string, fallback: string[]): string[] {
  * the browser's `Origin` header, which never has one.
  */
 function envOrigins(name: string, fallback: string[]): string[] {
-  const raw = process.env[name];
+  const raw = configEnv(name);
   if (!raw) return fallback;
   return raw
     .split(/[\s,]+/)
@@ -66,7 +70,7 @@ function envOrigins(name: string, fallback: string[]): string[] {
 }
 
 export function defaultTempDir(): string {
-  return process.env.LJOMA_TEMP_DIR ?? join(process.cwd(), '.ljoma-tmp');
+  return configEnv('TEMP_DIR') ?? join(process.cwd(), '.ljoma-tmp');
 }
 
 /** A concurrent job count a person can set: whole numbers, 1..4. */
@@ -79,10 +83,10 @@ export function clampMaxJobs(value: unknown, fallback = 1): number {
 export function defaultConfig(overrides: Partial<CompanionConfig> = {}): CompanionConfig {
   const home = homedir();
   return {
-    host: process.env.LJOMA_HOST ?? '127.0.0.1',
-    port: Number(process.env.LJOMA_PORT ?? 8765),
-    token: process.env.LJOMA_TOKEN ?? '',
-    allowedOrigins: envOrigins('LJOMA_ORIGINS', [
+    host: configEnv('HOST') ?? '127.0.0.1',
+    port: Number(configEnv('PORT') ?? 8765),
+    token: configEnv('TOKEN') ?? '',
+    allowedOrigins: envOrigins('ORIGINS', [
       'http://127.0.0.1:5177',
       'http://localhost:5177',
       'http://127.0.0.1:4177',
@@ -93,7 +97,7 @@ export function defaultConfig(overrides: Partial<CompanionConfig> = {}): Compani
     ]),
     ffmpegPath: process.env.FFMPEG ?? null,
     ffprobePath: process.env.FFPROBE ?? null,
-    outputRoots: envList('LJOMA_OUTPUT_ROOTS', [
+    outputRoots: envList('OUTPUT_ROOTS', [
       join(home, 'Movies'),
       join(home, 'Videos'),
       join(home, 'Downloads'),
@@ -105,7 +109,7 @@ export function defaultConfig(overrides: Partial<CompanionConfig> = {}): Compani
     // FIX-09 — the app's own Pretendard files come first, so a title or lyric
     // renders in the same face the Studio shows (the preview loads the WOFF2,
     // Skia needs the OTF, both live in public/fonts of this repository).
-    fontDirs: envList('LJOMA_FONT_DIRS', [
+    fontDirs: envList('FONT_DIRS', [
       companionPublicDir('fonts'),
       join(home, 'Library/Fonts'),
       '/Library/Fonts',
@@ -113,7 +117,7 @@ export function defaultConfig(overrides: Partial<CompanionConfig> = {}): Compani
       '/usr/share/fonts',
       join(home, '.fonts'),
     ]),
-    maxConcurrentJobs: clampMaxJobs(process.env.LJOMA_MAX_JOBS ?? 1),
+    maxConcurrentJobs: clampMaxJobs(configEnv('MAX_JOBS') ?? 1),
     ...overrides,
   };
 }

@@ -20,6 +20,7 @@ interface Props {
   onSave: () => void;
   onExport: () => void;
   onAbout: () => void;
+  onProduction?: () => void;
   /** Both galleries live in App; the phone shell only opens them. */
   onOpenSamples?: () => void;
   onOpenTemplates?: () => void;
@@ -46,7 +47,7 @@ const PANEL_LABEL: Record<MobilePanel, string> = {
  * panel scrolls inside itself. The project menu is the one modal left, because
  * it is a list of actions rather than an editor.
  */
-export function MobileStudio({ controller, state, busy, onOpen, onSave, onExport, onAbout, onOpenSamples }: Props) {
+export function MobileStudio({ controller, state, busy, onOpen, onSave, onExport, onAbout, onProduction, onOpenSamples }: Props) {
   const [panel, setPanel] = useState<MobilePanel>('media');
   // WO-03: on a short phone the preview and the nav bar come first; the context
   // panel opens when its tab is pressed. Tall phones keep it open.
@@ -103,9 +104,9 @@ export function MobileStudio({ controller, state, busy, onOpen, onSave, onExport
         </button>
         <div className="brand m-brand">
           <span className="brand-mark">
-            <Icons.sparkle size={15} />
+            <img src={`${import.meta.env.BASE_URL}favicon.svg`} width="20" height="20" alt="" />
           </span>
-          <div className="brand-name">LJÓMA</div>
+          <div className="brand-name">SONALUX</div>
         </div>
         <div className="topbar-spacer" />
         {busy && <span className="spinner" aria-label="불러오는 중" />}
@@ -253,6 +254,9 @@ export function MobileStudio({ controller, state, busy, onOpen, onSave, onExport
             >
               <Icons.export size={16} /> 영상 내보내기
             </button>
+            {onProduction && <button className="menu-item" onClick={() => { setMenuOpen(false); onProduction(); }}>
+              <Icons.folder size={16} /> Production Manager
+            </button>}
             <div className="menu-sep" />
             <button
               className="menu-item"
@@ -262,13 +266,13 @@ export function MobileStudio({ controller, state, busy, onOpen, onSave, onExport
               }}
               data-testid="mobile-about"
             >
-              <Icons.sparkle size={16} /> 정보 (About LJÓMA)
+              <Icons.sparkle size={16} /> 정보 (About SONALUX)
             </button>
           </div>
-          <p className="tiny-note">
+          {!onProduction && <p className="tiny-note">
             모바일에서는 편집과 프로젝트 저장을 그대로 할 수 있고, MP4 내보내기는 로컬 Rendering Companion(FFmpeg)이 연결된 데스크톱에서
             실행합니다.
-          </p>
+          </p>}
         </div>
       </Sheet>
     </div>

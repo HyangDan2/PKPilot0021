@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * LJÓMA Studio static server (distribution launcher helper).
+ * SONALUX Studio static server (distribution launcher helper).
  *
  * The Studio is a static build; without Electron it needs something to serve
  * `studio/` over http://127.0.0.1 so the browser can load modules and talk to
@@ -65,5 +65,5 @@ const server = createServer(async (request, response) => {
 });
 
 server.listen(port, '127.0.0.1', () => {
-  process.stdout.write(`LJÓMA Studio: http://127.0.0.1:${port}${BASE}\n`);
+  process.stdout.write(`SONALUX Studio: http://127.0.0.1:${port}${BASE}\n`);
 });

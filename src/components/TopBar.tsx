@@ -15,6 +15,7 @@ interface Props {
   onSave: () => void;
   onExport: () => void;
   onAbout: () => void;
+  onProduction?: () => void;
   onOpenTemplates?: () => void;
   onOpenSamples?: () => void;
   onOpenEffects?: () => void;
@@ -37,6 +38,7 @@ export function TopBar({
   onSave,
   onExport,
   onAbout,
+  onProduction,
   onOpenTemplates,
   onOpenSamples,
   onOpenEffects,
@@ -77,10 +79,10 @@ export function TopBar({
     <header className="topbar">
       <div className="brand">
         <span className="brand-mark">
-          <Icons.sparkle size={15} />
+          <img src={`${import.meta.env.BASE_URL}favicon.svg`} width="21" height="21" alt="" />
         </span>
         <div>
-          <div className="brand-name">LJÓMA</div>
+          <div className="brand-name">SONALUX</div>
         </div>
       </div>
 
@@ -109,9 +111,12 @@ export function TopBar({
             >
               <Icons.export size={13} /> 영상 내보내기
             </button>
+            {onProduction && <button className="menu-item" onClick={() => { setMenuOpen(false); onProduction(); }}>
+              <Icons.folder size={13} /> Production Manager
+            </button>}
             <div className="menu-sep" />
             <button className="menu-item" onClick={() => { setMenuOpen(false); onAbout(); }} data-testid="about-menu-item">
-              <Icons.sparkle size={13} /> 정보 (About LJÓMA {APP_INFO.version})
+              <Icons.sparkle size={13} /> 정보 (About SONALUX {APP_INFO.version})
             </button>
             <div className="menu-sep" />
             <div className="menu-keys">

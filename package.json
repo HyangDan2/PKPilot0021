@@ -1,9 +1,9 @@
 {
-  "name": "ljoma",
+  "name": "sonalux",
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "description": "LJÓMA — Music Visualization Studio (HD2Lab). Turn a music playlist into a YouTube-ready visualization video on your own machine.",
+  "description": "SONALUX — HD2Lab music visualization and playlist video studio.",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
@@ -21,7 +21,8 @@
     "qa:phase-d:uat": "node tools/qa-phase-d-uat.mjs",
     "qa:phase-d:security": "node tools/qa-phase-security.mjs",
     "qa:phase-d:templates": "node tools/qa-phase-d-templates.mjs",
-    "qa:phase-d:package": "node tools/qa-package.mjs"
+    "qa:phase-d:package": "node tools/qa-package.mjs",
+    "server:build": "tsc -p tsconfig.companion.json && node tools/build-server.mjs"
   },
   "dependencies": {
     "@ffmpeg/ffmpeg": "0.12.10",

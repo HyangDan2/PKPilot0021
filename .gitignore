@@ -21,3 +21,5 @@ build/
 
 # Python QA helpers
 __pycache__/
+
+server/dist/

@@ -8,7 +8,7 @@
  * build: `studio/` is `vite build` output and `companion/dist/companion.mjs` is
  * the esbuild bundle the QA ran against.
  *
- * Output: <out>/release/ljoma-<version>/ and <out>/release/ljoma-<version>.zip,
+ * Output: <out>/release/sonalux-<version>/ and <out>/release/sonalux-<version>.zip,
  * where the version comes from package.json (one source of truth).
  */
 
@@ -27,7 +27,7 @@ const readArg = (name, fallback) => {
 };
 const OUT = readArg('out', '/workspace/downloads/ljoma-phase-d-qa');
 const VERSION = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8')).version;
-const NAME = `ljoma-${VERSION}`;
+const NAME = `sonalux-${VERSION}`;
 const stage = path.join(OUT, 'release', NAME);
 const releaseRoot = path.join(OUT, 'release');
 
@@ -88,11 +88,11 @@ await writeFile(
   path.join(stage, 'companion', 'package.json'),
   JSON.stringify(
     {
-      name: 'ljoma-companion',
+      name: 'sonalux-companion',
       private: true,
       version: VERSION,
       type: 'module',
-      description: 'LJÓMA local rendering companion (HD2Lab)',
+      description: 'SONALUX local rendering companion (HD2Lab)',
       engines: { node: '>=20.10' },
       dependencies: { 'skia-canvas': '^4.0.1', ws: '^8.23.1' },
     },
@@ -116,8 +116,8 @@ for (const file of files) {
 }
 const packageJson = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'));
 const manifest = {
-  product: 'LJÓMA',
-  productId: 'ljoma',
+  product: 'SONALUX',
+  productId: 'sonalux',
   version: VERSION,
   subtitle: 'Music Visualization Studio',
   slogan: 'Let the music become light.',

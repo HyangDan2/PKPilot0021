@@ -7,13 +7,13 @@
  */
 
 export const APP_INFO = {
-  name: 'LJÓMA',
-  productId: 'ljoma',
+  name: 'SONALUX',
+  productId: 'sonalux',
   version: '1.0.0',
   subtitle: 'Music Visualization Studio',
   slogan: 'Let the music become light.',
   organization: 'HD2Lab',
-  description: 'Turn a real music playlist into a YouTube-ready visualization video, on your own machine.',
+  description: 'Turn a real music playlist into a YouTube-ready visualization video, with SONA and HD2Lab.',
   upstream: {
     repo: 'HyangDan2/PKPilot0016',
     product: 'SONA Music',

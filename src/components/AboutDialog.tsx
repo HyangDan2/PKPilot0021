@@ -7,7 +7,7 @@ interface Props {
 }
 
 /**
- * About LJÓMA (D-08).
+ * About SONALUX (D-08).
  *
  * The first screen a person checks to see what build they are running: product,
  * product id, version, organisation and the pinned upstream, in one place.
@@ -22,7 +22,7 @@ export function AboutDialog({ onClose }: Props) {
   }, [onClose]);
 
   return (
-    <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="LJÓMA 정보" data-testid="about-dialog" onClick={onClose}>
+    <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="SONALUX 정보" data-testid="about-dialog" onClick={onClose}>
       <div className="about-dialog" onClick={(event) => event.stopPropagation()}>
         <div className="about-head">
           <span className="brand-mark about-mark">

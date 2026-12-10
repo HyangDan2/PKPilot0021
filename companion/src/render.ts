@@ -105,6 +105,8 @@ export interface ExportRequest {
   mediaDirectory: string;
   /** Optional explicit clipId → file path map (relink). */
   mediaFiles?: Record<string, string>;
+  /** Server-managed artwork snapshots, keyed by clip ID. */
+  artworkFiles?: Record<string, string>;
   settings: ExportSettings;
 }
 
@@ -235,6 +237,7 @@ export class MediaLibrary {
     private readonly mediaDirectory: string,
     private readonly explicit: Record<string, string>,
     private readonly sampleRate: number,
+    private readonly artworkFiles: Record<string, string> = {},
   ) {}
 
   fileFor(clip: TrackClip): string | null {
@@ -309,6 +312,11 @@ export class MediaLibrary {
     const entry = this.entries.get(clip.id) ?? { file: this.fileFor(clip) ?? '' };
     this.entries.set(clip.id, entry);
     if (entry.art !== undefined) return entry.art;
+    const artwork = this.artworkFiles[clip.id];
+    if (artwork) {
+      entry.art = await loadImage(artwork);
+      return entry.art;
+    }
     const file = this.fileFor(clip);
     if (!file) return null;
     const out = join(tempDir, `art-${clip.id}.png`);
@@ -540,6 +548,7 @@ export class RenderRunner {
         request.mediaDirectory,
         request.mediaFiles ?? {},
         DEFAULT_SAMPLE_RATE,
+        request.artworkFiles,
       );
       const missing = library.missing(timeline);
       if (missing.length) throw new RenderError(`missing audio files: ${missing.join(', ')}`, 'missing-asset');
@@ -671,6 +680,8 @@ export class RenderRunner {
           ...audioArgs(settings.quality),
           '-frames:v', String(framesTotal),
           '-shortest',
+          '-metadata', `title=${project.name}`,
+          '-metadata', 'comment=Created with SONALUX / HD2Lab',
           '-movflags', '+faststart',
           '-f', 'mp4', partialPath!,
         ];
@@ -1018,7 +1029,9 @@ export class RenderRunner {
 /** Mixes a project's timeline to a float WAV (used by `ljoma-companion mix`). */
 export async function mixProjectToWav(
   env: RendererEnvironment,
-  options: { project: ProjectState; mediaDirectory: string; mediaFiles?: Record<string, string>; outPath: string; fromSeconds?: number; toSeconds?: number },
+  options: { project: ProjectState; mediaDirectory: string; mediaFiles?: Record<string, string>;
+  /** Server-managed artwork snapshots, keyed by clip ID. */
+  artworkFiles?: Record<string, string>; outPath: string; fromSeconds?: number; toSeconds?: number },
 ): Promise<{ path: string; frames: number; duration: number; bytes: number; peak: number; fromSeconds: number }> {
   const timeline = buildTimeline(options.project.tracks);
   if (!timeline.clips.length) throw new RenderError('the project has no tracks', 'empty-timeline');
@@ -1060,6 +1073,8 @@ export async function renderStillFile(
     project: ProjectState;
     mediaDirectory: string;
     mediaFiles?: Record<string, string>;
+  /** Server-managed artwork snapshots, keyed by clip ID. */
+  artworkFiles?: Record<string, string>;
     time: number;
     width: number;
     height: number;

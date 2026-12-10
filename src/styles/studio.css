@@ -5404,3 +5404,11 @@ body {
     padding: 5px 6px;
   }
 }
+
+.production-manager { display: grid; gap: 12px; }
+.production-row, .production-actions, .production-track { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.production-row { padding: 10px 0; border-bottom: 1px solid var(--line); }
+.production-row > div:first-child, .production-job { flex: 1; min-width: 120px; }
+.production-row small, .production-track small { display: block; opacity: 0.8; }
+.production-track { padding: 7px 0; }
+.production-art { width: 44px; height: 44px; border-radius: 6px; object-fit: cover; }

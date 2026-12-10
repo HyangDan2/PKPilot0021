@@ -167,9 +167,9 @@ export function buildDescription(input: PackageInput, chapters: ChapterReport): 
   blocks.push(`Length ${formatClock(input.duration)} · ${input.settings.width}×${input.settings.height} · ${input.settings.fps} fps`);
   blocks.push('');
   blocks.push('CREDITS');
-  blocks.push(input.settings.copyright.trim() || 'Visuals generated with LJÓMA (HD2Lab). All music rights belong to their respective owners.');
+  blocks.push(input.settings.copyright.trim() || 'Visuals generated with SONALUX (HD2Lab). All music rights belong to their respective owners.');
   blocks.push('');
-  blocks.push('Rendered locally with LJÓMA — the audio comes from the project\'s own source files, untouched.');
+  blocks.push('Rendered locally with SONALUX — the audio comes from the project\'s own source files, untouched.');
   return `${blocks.join('\n')}\n`;
 }
 
