@@ -1,0 +1,108 @@
+:root {
+  color-scheme: dark;
+  --bg: #0F0D18;
+  --bg-deep: #0B0A13;
+  --panel: #171424;
+  --panel-2: #1D192B;
+  --panel-3: #25203A;
+  --line: #302A45;
+  --line-soft: #161d33;
+  --text: #F2EFFA;
+  --text-dim: #C0B7D3;
+  --muted: #7c86ac;
+  --accent: #9D80F2;
+  --accent-soft: rgba(143, 123, 255, 0.16);
+  --accent-2: #3fe6d0;
+  --warn: #ffcf6b;
+  --danger: #ff6b8b;
+  --ok: #6ee7a8;
+  --radius: 8px;
+  --radius-sm: 6px;
+  --font: 'Pretendard Variable', Pretendard, 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  /* Kept for code/JSON read-outs only; ordinary UI numbers are the sans face
+     with tabular figures (FIX-09 — no unnecessary monospace in the chrome). */
+  --mono: 'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace;
+
+  /* Theme-swapped surfaces (WO-02). Every chrome colour goes through one of
+     these, so a theme is a palette swap and never touches the canvas. */
+  --chrome: #171424;
+  --chrome-strong: #171424;
+  --panel-grad: linear-gradient(180deg, #211C32, #151223);
+  --stage-grad: linear-gradient(180deg, #0c1020, #070a13);
+  --dock-grad: linear-gradient(180deg, rgba(14, 18, 34, 0.96), rgba(8, 11, 20, 0.98));
+  --timeline-strip: rgba(8, 11, 20, 0.92);
+  --sheet-grad: linear-gradient(180deg, #1D192B, #0a0e1b);
+  --menu: #11162a;
+  --inset: rgba(8, 11, 20, 0.5);
+  --canvas-bg: #05060d;
+  --canvas-overlay: rgba(5, 7, 14, 0.55);
+  --overlay: rgba(4, 6, 14, 0.62);
+  --stroke: #2a3458;
+  --stroke-strong: #232c4a;
+  --hairline: #1a2138;
+  --inset-line: rgba(29, 37, 64, 0.5);
+  --scrollbar: #222a45;
+  --text-faint: #4e587e;
+  --text-faint-2: #333b5c;
+  --text-faint-3: #5d6891;
+  --accent-ink: #d5cfff;
+  --accent-ink-2: #cbc2ff;
+  --on-accent: #ffffff;
+  --grid-line: rgba(255, 255, 255, 0.018);
+  --row-hover: rgba(255, 255, 255, 0.03);
+  --row-hover-strong: rgba(255, 255, 255, 0.06);
+  --shadow-lg: 0 24px 60px rgba(0, 0, 0, 0.55);
+  --shadow-md: 0 18px 40px rgba(0, 0, 0, 0.5);
+  --shadow-sheet: 0 -24px 60px rgba(0, 0, 0, 0.6);
+  --dock-solid: #090c16;
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+  --bg: #F5F1FB;
+  --bg-deep: #EDE7F7;
+  --panel: #ffffff;
+  --panel-2: #FAF7FE;
+  --panel-3: #F0EAF9;
+  --line: #DCD3EC;
+  --line-soft: #E9E1F3;
+  --text: #1D192B;
+  --text-dim: #4B405F;
+  --muted: #685A7D;
+  --accent: #684ABF;
+  --accent-soft: rgba(106, 85, 232, 0.1);
+  --accent-2: #0d9184;
+  --warn: #9a6400;
+  --danger: #cf2f52;
+  --ok: #0f8a63;
+  --chrome: rgba(255, 255, 255, 0.88);
+  --chrome-strong: rgba(255, 255, 255, 0.97);
+  --panel-grad: linear-gradient(180deg, #ffffff, #fbfcff);
+  --stage-grad: linear-gradient(180deg, #EDE7F7, #E4DCF3);
+  --dock-grad: linear-gradient(180deg, #ffffff, #FAF7FE);
+  --timeline-strip: rgba(255, 255, 255, 0.94);
+  --sheet-grad: linear-gradient(180deg, #ffffff, #f8f9fe);
+  --menu: #ffffff;
+  --inset: rgba(240, 242, 250, 0.9);
+  --canvas-bg: #12162a;
+  --canvas-overlay: rgba(9, 12, 22, 0.62);
+  --overlay: rgba(23, 29, 51, 0.32);
+  --stroke: #c4cbdd;
+  --stroke-strong: #d4dae8;
+  --hairline: #e3e7f1;
+  --inset-line: rgba(217, 222, 238, 0.75);
+  --scrollbar: #c6ccde;
+  --text-faint: #8b93aa;
+  --text-faint-2: #b0b7c9;
+  --text-faint-3: #6f7893;
+  --accent-ink: #4a35c8;
+  --accent-ink-2: #4a35c8;
+  --on-accent: #ffffff;
+  --grid-line: rgba(23, 29, 51, 0.05);
+  --row-hover: rgba(23, 29, 51, 0.04);
+  --row-hover-strong: rgba(23, 29, 51, 0.07);
+  --shadow-lg: 0 24px 60px rgba(23, 29, 51, 0.16);
+  --shadow-md: 0 18px 40px rgba(23, 29, 51, 0.14);
+  --shadow-sheet: 0 -24px 60px rgba(23, 29, 51, 0.18);
+  --dock-solid: #ffffff;
+}

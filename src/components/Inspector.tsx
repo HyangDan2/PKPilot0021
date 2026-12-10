@@ -25,17 +25,13 @@ import { applyVisualizerPreset } from '../core/visualizer/unified/presets';
 import { visualizerCapabilities } from '../core/visualizer/unified/capabilities';
 import { CompositionPresetSection } from './CompositionPresetSection';
 import { CoverLayoutPanel } from './CoverLayoutPanel';
-import { LyricsPresentationChips } from './CoverLyricsPanel';
+import { CoverLyricsPanel, LyricsPresentationChips } from './CoverLyricsPanel';
 import { DEFAULT_LYRICS_PRESENTATION, isLyricsPresentationId } from '../core/cover/lyrics';
 
 interface Props {
   controller: StudioController;
   state: StudioState;
-  /**
-   * `style` is the mobile Style tab: only the visualizer settings of the chosen
-   * visualizer layer, with its own layer picker so the sheet is useful on a phone.
-   */
-  mode?: 'full' | 'style';
+  mode?: 'editor' | 'style' | 'selected';
   onOpenEffects?: () => void;
 }
 
@@ -67,9 +63,9 @@ function Accordion({
   );
 }
 
-export function Inspector({ controller, state, mode = 'full', onOpenEffects }: Props) {
+export function Inspector({ controller, state, mode = 'editor', onOpenEffects }: Props) {
   if (mode === 'style') return <StyleInspector controller={controller} state={state} />;
-  return <FullInspector controller={controller} state={state} onOpenEffects={onOpenEffects} />;
+  return <LayerEditor controller={controller} state={state} focused={mode === 'selected'} onOpenEffects={onOpenEffects} />;
 }
 
 function StyleInspector({ controller, state }: { controller: StudioController; state: StudioState }) {
@@ -131,47 +127,9 @@ function StyleInspector({ controller, state }: { controller: StudioController; s
   );
 }
 
-type InspectorTab = 'cover' | 'style' | 'transform' | 'motion';
-
-function FullInspector({
-  controller,
-  state,
-  onOpenEffects,
-}: {
-  controller: StudioController;
-  state: StudioState;
-  onOpenEffects?: () => void;
-}) {
-  const [tab, setTab] = useState<InspectorTab>('style');
+export function LayerList({ controller, state }: { controller: StudioController; state: StudioState }) {
   const [vfxMenu, setVfxMenu] = useState(false);
-  const selected = state.project.layers.find((layer) => layer.id === state.selection[0]) ?? null;
-  const timeline = controller.timeline();
-  const comp = compOf(state.project.aspect);
-  const selectedTime = controller.currentTime();
-  const selectedTransform = selected ? evaluateTransform(selected, selectedTime) : null;
-
-  const patchTransform = (layer: Layer, patch: Partial<Layer['transform']>) => {
-    const time = controller.currentTime();
-    for (const [key, value] of Object.entries(patch)) {
-      controller.setTransformValue(layer.id, key as import('../core/scene/types').TransformKey, Number(value), time);
-    }
-  };
-  const patchData = (layer: Layer, patch: Record<string, unknown>) => {
-    controller.updateLayer(layer.id, { data: { ...(layer.data as object), ...patch } } as unknown as Partial<Layer>);
-  };
-
-  const keyframeCount = selected
-    ? Object.values(selected.animation ?? {}).reduce((sum, list) => sum + (list?.length ?? 0), 0)
-    : 0;
-
   return (
-    <aside className="panel inspector-panel" aria-label="인스펙터">
-      <div className="panel-head">
-        <span className="panel-title">Inspector</span>
-        <span className="pill">{selected ? LAYER_TYPE_LABEL[selected.type] : 'Scene'}</span>
-      </div>
-
-      {/* Fixed compact Layers list at top of Inspector */}
       <div className="section layers-section">
         <div className="section-head">
           <Icons.layers size={12} /> Layers
@@ -288,18 +246,58 @@ function FullInspector({
             ))}
         </div>
       </div>
+  );
+}
+
+type InspectorTab = 'cover' | 'lyrics' | 'style' | 'transform' | 'motion';
+
+function LayerEditor({
+  controller,
+  state,
+  onOpenEffects,
+  focused,
+}: {
+  controller: StudioController;
+  state: StudioState;
+  onOpenEffects?: () => void;
+  focused: boolean;
+}) {
+  const [tab, setTab] = useState<InspectorTab>('style');
+  const selected = state.project.layers.find((layer) => layer.id === state.selection[0]) ?? null;
+  const timeline = controller.timeline();
+  const comp = compOf(state.project.aspect);
+  const selectedTime = controller.currentTime();
+  const selectedTransform = selected ? evaluateTransform(selected, selectedTime) : null;
+
+  const patchTransform = (layer: Layer, patch: Partial<Layer['transform']>) => {
+    const time = controller.currentTime();
+    for (const [key, value] of Object.entries(patch)) {
+      controller.setTransformValue(layer.id, key as import('../core/scene/types').TransformKey, Number(value), time);
+    }
+  };
+  const patchData = (layer: Layer, patch: Record<string, unknown>) => {
+    controller.updateLayer(layer.id, { data: { ...(layer.data as object), ...patch } } as unknown as Partial<Layer>);
+  };
+
+  const keyframeCount = selected
+    ? Object.values(selected.animation ?? {}).reduce((sum, list) => sum + (list?.length ?? 0), 0)
+    : 0;
+
+  return (
+    <aside className="panel inspector-panel" aria-label="인스펙터">
+      <div className="panel-head">
+        <span className="panel-title">편집 속성</span>
+        <span className="pill">{selected ? LAYER_TYPE_LABEL[selected.type] : 'Scene'}</span>
+      </div>
 
       {/* Cover is always reachable; the layer tabs appear with a selection. */}
       <div className="tabs inspector-tabs" role="tablist" aria-label="인스펙터 탭">
-        <button
-          role="tab"
-          aria-selected={tab === 'cover'}
-          className={`tab ${tab === 'cover' ? 'active' : ''}`}
-          onClick={() => setTab('cover')}
-          data-testid="inspector-tab-cover"
-        >
-          커버
-        </button>
+        {!focused && <>
+          <button role="tab" aria-selected={tab === 'cover'} className={`tab ${tab === 'cover' ? 'active' : ''}`}
+            onClick={() => setTab('cover')} data-testid="inspector-tab-cover">Cover</button>
+          <button role="tab" aria-selected={tab === 'lyrics'} className={`tab ${tab === 'lyrics' ? 'active' : ''}`}
+            onClick={() => setTab('lyrics')} data-testid="inspector-tab-lyrics">Lyrics</button>
+        </>}
         {selected && (
           <>
           <button
@@ -335,10 +333,12 @@ function FullInspector({
 
       <div className="inspector-body">
         {tab === 'cover' && (
-          <CoverLayoutPanel controller={controller} state={state} />
+          <CoverLayoutPanel controller={controller} state={state} includeLyrics={false} />
         )}
 
-        {!selected && tab !== 'cover' && (
+        {tab === 'lyrics' && <CoverLyricsPanel controller={controller} state={state} />}
+
+        {!selected && tab !== 'cover' && tab !== 'lyrics' && (
           <div className="section">
             <div className="section-head">Scene</div>
             <div className="section-body">

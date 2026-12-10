@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import type { StudioController } from '../../app/controller';
 import type { StudioState } from '../../core/project/store';
-import { TopBar } from '../TopBar';
+import { StudioActions, type SaveState } from '../../ui/shell/StudioActions';
+import { EditorTools } from '../../ui/shell/EditorTools';
 import { PreviewStage } from '../PreviewStage';
 import { Timeline } from '../Timeline';
 import { Transport } from '../Transport';
@@ -13,13 +14,16 @@ interface Props {
   controller: StudioController;
   state: StudioState;
   busy: boolean;
-  onOpen: () => void;
+  server: boolean;
+  saveState: SaveState;
+  renderIssue?: string | null;
   onSave: () => void;
   onExport: () => void;
-  onAbout: () => void;
-  onProduction?: () => void;
+  onLibrary?: () => void;
   onOpenSamples?: () => void;
   onOpenTemplates?: () => void;
+  onOpenEffects?: () => void;
+  onEditClip?: (id: string) => void;
 }
 
 type Drawer = 'left' | 'right' | null;
@@ -31,7 +35,7 @@ type Drawer = 'left' | 'right' | null;
  * Inspector panels become drawers that open over the stage, so a 768–1199px
  * window never has to squeeze three columns into the screen.
  */
-export function TabletStudio({ controller, state, busy, onOpen, onSave, onExport, onAbout, onProduction, onOpenSamples }: Props) {
+export function TabletStudio({ controller, state, busy, server, saveState, renderIssue, onSave, onExport, onLibrary, onOpenSamples, onOpenTemplates, onOpenEffects, onEditClip }: Props) {
   const [drawer, setDrawer] = useState<Drawer>(null);
   const [collapsed, setCollapsed] = useState(false);
 
@@ -45,22 +49,12 @@ export function TabletStudio({ controller, state, busy, onOpen, onSave, onExport
 
   return (
     <div className="app tablet-app" data-layout="tablet">
-      <TopBar
-        controller={controller}
-        state={state}
-        busy={busy}
-        onOpen={onOpen}
-        onSave={onSave}
-        onExport={onExport}
-        onAbout={onAbout}
-        onProduction={onProduction}
-        panels={{
-          leftOpen: drawer === 'left',
-          rightOpen: drawer === 'right',
-          onToggleLeft: () => setDrawer((current) => (current === 'left' ? null : 'left')),
-          onToggleRight: () => setDrawer((current) => (current === 'right' ? null : 'right')),
-        }}
-      />
+      <StudioActions {...{ controller, state, busy, server, saveState, renderIssue, onSave, onExport }}>
+        <EditorTools mediaOpen={drawer === 'left'} editingOpen={drawer === 'right'}
+          onToggleMedia={() => setDrawer((current) => current === 'left' ? null : 'left')}
+          onToggleEditing={() => setDrawer((current) => current === 'right' ? null : 'right')}
+          onTemplates={onOpenTemplates} onSamples={onOpenSamples} onEffects={onOpenEffects} />
+      </StudioActions>
 
       <div className="workspace tablet-workspace">
         <PreviewStage controller={controller} state={state} />
@@ -85,7 +79,7 @@ export function TabletStudio({ controller, state, busy, onOpen, onSave, onExport
             </button>
           </div>
           <div className="drawer-body">
-            <LeftPanel controller={controller} state={state} onOpenSamples={onOpenSamples} />
+            <LeftPanel {...{ controller, state, onOpenSamples, onOpenTemplates, onLibrary, onEditClip }} includeLayers />
           </div>
         </aside>
         <aside
@@ -100,7 +94,7 @@ export function TabletStudio({ controller, state, busy, onOpen, onSave, onExport
             </button>
           </div>
           <div className="drawer-body">
-            <Inspector controller={controller} state={state} />
+            <Inspector controller={controller} state={state} onOpenEffects={onOpenEffects} />
           </div>
         </aside>
       </div>

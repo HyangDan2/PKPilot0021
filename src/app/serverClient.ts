@@ -10,10 +10,10 @@ export type StoredProject = ProjectSummary & {
   sources: { clipId: string; trackId: string; revision: string; cover: unknown }[];
 };
 export type SonaCatalog = {
-  workspaces: { id: string; path: string; tracks: { id: string; title: string; artist: string; album: string; duration: number }[] }[];
+  workspaces: { id: string; path: string; tracks: { id: string; title: string; artist: string; album: string; duration: number; cover?: string | null }[] }[];
 };
 export type RenderJob = {
-  id: string; project_id: string; name: string; revision: number; state: string; error: string | null;
+  id: string; project_id: string; name: string; revision: number; state: string; error: string | null; created: number; updated: number;
   coverClip: string | null; cancel: number;
   progress: { framesDone: number; framesTotal: number; remainingMs: number | null } | null;
   result: { size: number; elapsedMs: number } | null;

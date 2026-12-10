@@ -40,7 +40,11 @@
     <script>
       (function () {
         try {
-          var saved = localStorage.getItem('ljoma.theme');
+          var saved = localStorage.getItem('hd2-theme');
+          if (saved !== 'light' && saved !== 'dark') {
+            saved = localStorage.getItem('ljoma.theme') || localStorage.getItem('hd2lab-theme');
+            if (saved === 'light' || saved === 'dark') localStorage.setItem('hd2-theme', saved);
+          }
           var theme = saved === 'light' || saved === 'dark' ? saved : null;
           if (!theme) {
             theme = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';

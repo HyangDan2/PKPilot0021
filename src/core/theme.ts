@@ -10,7 +10,8 @@
 
 export type ThemeMode = 'dark' | 'light';
 
-export const THEME_KEY = 'ljoma.theme';
+export const THEME_KEY = 'hd2-theme';
+export const LEGACY_THEME_KEYS = ['ljoma.theme', 'hd2lab-theme'];
 export const DEFAULT_THEME: ThemeMode = 'dark';
 
 export function isThemeMode(value: unknown): value is ThemeMode {
@@ -22,6 +23,13 @@ export function readTheme(): ThemeMode {
   try {
     const stored = localStorage.getItem(THEME_KEY);
     if (isThemeMode(stored)) return stored;
+    for (const key of LEGACY_THEME_KEYS) {
+      const previous = localStorage.getItem(key);
+      if (isThemeMode(previous)) {
+        saveTheme(previous);
+        return previous;
+      }
+    }
   } catch {
     /* private mode */
   }
@@ -40,7 +48,7 @@ export function applyTheme(theme: ThemeMode): void {
   root.dataset.theme = theme;
   root.style.colorScheme = theme;
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute('content', theme === 'light' ? '#f3f4fb' : '#080b14');
+  if (meta) meta.setAttribute('content', theme === 'light' ? '#FAFAFD' : '#0F0D18');
 }
 
 export function saveTheme(theme: ThemeMode): void {

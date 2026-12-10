@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { applyTheme, nextTheme, readTheme, saveTheme, type ThemeMode } from '../core/theme';
+import { applyTheme, nextTheme, readTheme, saveTheme, THEME_KEY, type ThemeMode } from '../core/theme';
 
 /**
  * Reads the saved theme once, keeps `<html data-theme>` in sync and persists
@@ -16,28 +16,27 @@ export function useTheme(): { theme: ThemeMode; setTheme: (theme: ThemeMode) => 
   // Two tabs of the Studio share one preference; follow the other one.
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {
-      if (event.key !== 'ljoma.theme') return;
+      if (event.key !== THEME_KEY && event.key !== null) return;
       const next = readTheme();
       setThemeState(next);
     };
     window.addEventListener('storage', onStorage);
-    return () => window.removeEventListener('storage', onStorage);
+    const onTheme = () => setThemeState(readTheme());
+    window.addEventListener('hd2lab:themechange', onTheme);
+    return () => {
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener('hd2lab:themechange', onTheme);
+    };
   }, []);
 
   const setTheme = useCallback((next: ThemeMode) => {
     saveTheme(next);
     applyTheme(next);
     setThemeState(next);
+    window.dispatchEvent(new CustomEvent('hd2lab:themechange', { detail: { theme: next } }));
   }, []);
 
-  const toggleTheme = useCallback(() => {
-    setThemeState((current) => {
-      const next = nextTheme(current);
-      saveTheme(next);
-      applyTheme(next);
-      return next;
-    });
-  }, []);
+  const toggleTheme = useCallback(() => setTheme(nextTheme(theme)), [setTheme, theme]);
 
   return { theme, setTheme, toggleTheme };
 }

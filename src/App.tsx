@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { StudioController } from './app/controller';
-import { ProductionManager, type ProductionTab } from './components/ProductionManager';
+import { ProductionWorkspace } from './components/ProductionWorkspace';
+import { ApplicationHeader, type Workspace } from './ui/shell/ApplicationHeader';
+import { StudioActions } from './ui/shell/StudioActions';
+import { EditorTools } from './ui/shell/EditorTools';
+import { useServerProject } from './hooks/useServerProject';
 import { serverStudio } from './app/serverClient';
-import { TopBar } from './components/TopBar';
 import { LeftPanel } from './components/LeftPanel';
 import { PreviewStage } from './components/PreviewStage';
 import { Inspector } from './components/Inspector';
@@ -35,12 +38,29 @@ export function App() {
   const [rightOpen, setRightOpen] = useState(true);
   const [timelineOpen, setTimelineOpen] = useState(true);
   const [dragging, setDragging] = useState(false);
-  const [productionTab, setProductionTab] = useState<ProductionTab | null>(() => {
+  const [workspace, setWorkspace] = useState<Workspace>(() => {
+    if (!serverStudio) return 'studio';
     const query = new URLSearchParams(location.search);
-    return serverStudio && (query.has('track') || query.has('album')) ? 'library' : null;
+    if (query.has('track') || query.has('album')) return 'library';
+    const page = location.hash.slice(1);
+    return page === 'studio' || page === 'queue' || page === 'exports' || page === 'library' ? page : 'projects';
   });
-  const openProduction = serverStudio ? () => setProductionTab('projects') : undefined;
-  const openExport = () => serverStudio ? setProductionTab('queue') : setExportOpen(true);
+  const session = useServerProject(controller, state.project);
+  const goTo = (next: Workspace) => {
+    setWorkspace(next);
+    if (serverStudio && next !== 'library') history.replaceState(history.state, '', location.pathname + location.search + '#' + next);
+  };
+  const openLibrary = serverStudio ? () => goTo('library') : undefined;
+  const openExport = () => {
+    if (!serverStudio) { setExportOpen(true); return; }
+    void session.enqueue().then(() => goTo('queue')).catch((error: Error) => controller.message('error', error.message));
+  };
+  const newProject = () => {
+    if (serverStudio && !session.canReplace()) return;
+    controller.newProject();
+    session.clearLink();
+    goTo('studio');
+  };
   const [exportOpen, setExportOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [templatesOpen, setTemplatesOpen] = useState(false);
@@ -64,12 +84,15 @@ export function App() {
   }, [controller]);
 
   useEffect(() => {
-    const flush = () => controller.flushAutosave();
+    const flush = (event: BeforeUnloadEvent) => {
+      controller.flushAutosave();
+      if (serverStudio && session.dirty) event.preventDefault();
+    };
     window.addEventListener('beforeunload', flush);
     return () => window.removeEventListener('beforeunload', flush);
-  }, [controller]);
+  }, [controller, session.dirty]);
 
-  const save = useCallback(() => {
+  const downloadProject = useCallback(() => {
     const json = controller.saveProjectJson();
     const blob = new Blob([json], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -82,19 +105,28 @@ export function App() {
     controller.flushAutosave();
   }, [controller]);
 
-  const openJson = useCallback(
-    async (file: File) => {
-      const text = await file.text();
-      if (/"schemaVersion"\s*:/.test(text)) controller.openProjectText(text);
-      else await controller.importSnapshotJson(text);
-    },
-    [controller],
-  );
+  const save = () => {
+    if (!serverStudio) { downloadProject(); return; }
+    void session.save().catch((error: Error) => controller.message('error', error.message));
+  };
+
+  const openJson = async (file: File) => {
+    const text = await file.text();
+    if (/"schemaVersion"\s*:/.test(text)) {
+      if ((!serverStudio || session.canReplace()) && controller.openProjectText(text)) {
+        session.clearLink();
+        goTo('studio');
+      }
+    } else {
+      await controller.importSnapshotJson(text);
+      goTo('studio');
+    }
+  };
 
   // Global drag & drop: audio, .lrc, image, project JSON.
   useEffect(() => {
     const onDragEnter = (event: DragEvent) => {
-      if (!event.dataTransfer?.types?.includes('Files')) return;
+      if (workspace !== 'studio' || !event.dataTransfer?.types?.includes('Files')) return;
       dragDepth.current += 1;
       setDragging(true);
     };
@@ -116,6 +148,7 @@ export function App() {
         await openJson(json);
         return;
       }
+      if (workspace !== 'studio') return;
       const images = files.filter((file) => file.type.startsWith('image/'));
       const rest = files.filter((file) => !file.type.startsWith('image/'));
       if (images.length) await controller.addBackgroundImage(images[0]);
@@ -135,12 +168,12 @@ export function App() {
       window.removeEventListener('dragleave', onDragLeave);
       window.removeEventListener('drop', onDrop);
     };
-  }, [controller, openJson]);
+  }, [controller, openJson, workspace]);
 
   // Keyboard shortcuts.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (productionTab) return;
+      if (workspace !== 'studio' || document.querySelector('[aria-modal=true]')) return;
       const target = event.target as HTMLElement | null;
       const typing =
         target &&
@@ -166,7 +199,7 @@ export function App() {
         save();
         return;
       }
-      if (event.code === 'Space') {
+      if (event.code === 'Space' && !target?.closest('button,a')) {
         event.preventDefault();
         void controller.togglePlay();
         return;
@@ -227,27 +260,24 @@ export function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [controller, productionTab, save, state.project.layers, state.selection]);
+  }, [controller, save, state.project.layers, state.selection, workspace]);
 
   const timeline = buildTimeline(state.project.tracks);
   const layoutProps = {
-    controller,
-    state,
-    busy,
-    onOpen: () => openInput.current?.click(),
-    onSave: save,
-    onExport: openExport,
-    onProduction: openProduction,
-    onAbout: () => setAboutOpen(true),
-    onOpenSamples: () => setSamplesOpen(true),
-    onOpenTemplates: () => setTemplatesOpen(true),
+    controller, state, busy, server: serverStudio, saveState: session.saveState, renderIssue: serverStudio ? session.renderIssue : null, onSave: save, onExport: openExport,
+    onLibrary: openLibrary, onOpenSamples: () => setSamplesOpen(true), onOpenTemplates: () => setTemplatesOpen(true),
+    onOpenEffects: () => setEffectsOpen(true), onEditClip: (id: string) => setEditingClipId(id),
   };
 
   const editingTrack = editingClipId ? state.project.tracks.find((t) => t.id === editingClipId) ?? null : null;
   const workspaceCols = `${leftOpen ? `${leftW}px 5px ` : ''}minmax(0, 1fr)${rightOpen ? ` 5px ${rightW}px` : ''}`;
 
   return (
-    <div className="app-shell" style={{ ['--timeline-h' as string]: `${timelineOpen ? timelineH : 0}px` }}>
+    <div className="app-shell r2-shell" data-shell-layout={layout} style={{ ['--timeline-h' as string]: `${timelineOpen ? timelineH : 0}px` }}>
+      <ApplicationHeader workspace={workspace} layout={layout} server={serverStudio} onNavigate={goTo}
+        onImport={() => openInput.current?.click()} onDownloadProject={downloadProject} onNew={newProject}
+        onAbout={() => setAboutOpen(true)} />
+      <div className="studio-screen" hidden={workspace !== 'studio'}>
       {layout === 'desktop' ? (
         <div
           className="app"
@@ -258,27 +288,12 @@ export function App() {
             ['--timeline-h' as string]: `${timelineH}px`,
           }}
         >
-          <TopBar
-            controller={controller}
-            state={state}
-            busy={busy}
-            onOpen={() => openInput.current?.click()}
-            onSave={save}
-            onExport={openExport}
-            onProduction={openProduction}
-            onAbout={() => setAboutOpen(true)}
-            onOpenTemplates={() => setTemplatesOpen(true)}
-            onOpenSamples={() => setSamplesOpen(true)}
-            onOpenEffects={() => setEffectsOpen(true)}
-            panels={{
-              leftOpen,
-              rightOpen,
-              timelineOpen,
-              onToggleLeft: () => setLeftOpen((v) => !v),
-              onToggleRight: () => setRightOpen((v) => !v),
-              onToggleTimeline: () => setTimelineOpen((v) => !v),
-            }}
-          />
+          <StudioActions {...layoutProps}>
+            <EditorTools mediaOpen={leftOpen} editingOpen={rightOpen} timelineOpen={timelineOpen}
+              onToggleMedia={() => setLeftOpen((value) => !value)} onToggleEditing={() => setRightOpen((value) => !value)}
+              onToggleTimeline={() => setTimelineOpen((value) => !value)} onTemplates={layoutProps.onOpenTemplates}
+              onSamples={layoutProps.onOpenSamples} onEffects={layoutProps.onOpenEffects} />
+          </StudioActions>
 
           <div className="workspace" style={{ gridTemplateColumns: workspaceCols }}>
             {leftOpen && (
@@ -289,6 +304,8 @@ export function App() {
                   onOpenSamples={() => setSamplesOpen(true)}
                   onOpenTemplates={() => setTemplatesOpen(true)}
                   onEditClip={(trackId) => setEditingClipId(trackId)}
+                  onLibrary={openLibrary}
+                  includeLayers
                 />
                 <Splitter
                   value={leftW}
@@ -332,6 +349,8 @@ export function App() {
       ) : (
         <MobileStudio {...layoutProps} />
       )}
+      </div>
+      {serverStudio && <ProductionWorkspace workspace={workspace} onNavigate={goTo} onNew={newProject} session={session} />}
 
       <Toasts controller={controller} />
 
@@ -351,14 +370,12 @@ export function App() {
           if (file) void openJson(file);
           event.target.value = '';
         }}
-        aria-label="프로젝트 열기"
+        aria-label="JSON 프로젝트 가져오기"
       />
 
       <span className="sr-only" data-testid="timeline-summary">
         {timeline.clips.length} tracks, {Math.round(timeline.total)} seconds
       </span>
-
-      {serverStudio && <ProductionManager controller={controller} tab={productionTab} onTab={setProductionTab} />}
 
       {aboutOpen && <AboutDialog onClose={() => setAboutOpen(false)} />}
 
@@ -375,7 +392,7 @@ export function App() {
           project={state.project}
           duration={timeline.total}
           mobile={layout !== 'desktop'}
-          onSaveProject={save}
+          onSaveProject={downloadProject}
           onClose={() => setExportOpen(false)}
           onRendered={(job) => {
             if (job.state === 'completed') controller.message('info', `렌더 완료: ${job.outputPath ?? job.fileName}`);

@@ -1,113 +1,5 @@
 @import './fonts.css';
 
-:root {
-  color-scheme: dark;
-  --bg: #070a12;
-  --bg-deep: #05070e;
-  --panel: #0c101c;
-  --panel-2: #101527;
-  --panel-3: #151b30;
-  --line: #1d2540;
-  --line-soft: #161d33;
-  --text: #e9edff;
-  --text-dim: #aab2d4;
-  --muted: #7c86ac;
-  --accent: #8f7bff;
-  --accent-soft: rgba(143, 123, 255, 0.16);
-  --accent-2: #3fe6d0;
-  --warn: #ffcf6b;
-  --danger: #ff6b8b;
-  --ok: #6ee7a8;
-  --radius: 8px;
-  --radius-sm: 6px;
-  --font: 'Pretendard Variable', Pretendard, 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, -apple-system, 'Segoe UI', sans-serif;
-  /* Kept for code/JSON read-outs only; ordinary UI numbers are the sans face
-     with tabular figures (FIX-09 — no unnecessary monospace in the chrome). */
-  --mono: 'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace;
-
-  /* Theme-swapped surfaces (WO-02). Every chrome colour goes through one of
-     these, so a theme is a palette swap and never touches the canvas. */
-  --chrome: rgba(10, 13, 24, 0.86);
-  --chrome-strong: rgba(9, 12, 22, 0.97);
-  --panel-grad: linear-gradient(180deg, rgba(17, 22, 40, 0.92), rgba(11, 15, 28, 0.96));
-  --stage-grad: linear-gradient(180deg, #0c1020, #070a13);
-  --dock-grad: linear-gradient(180deg, rgba(14, 18, 34, 0.96), rgba(8, 11, 20, 0.98));
-  --timeline-strip: rgba(8, 11, 20, 0.92);
-  --sheet-grad: linear-gradient(180deg, #101527, #0a0e1b);
-  --menu: #11162a;
-  --inset: rgba(8, 11, 20, 0.5);
-  --canvas-bg: #05060d;
-  --canvas-overlay: rgba(5, 7, 14, 0.55);
-  --overlay: rgba(4, 6, 14, 0.62);
-  --stroke: #2a3458;
-  --stroke-strong: #232c4a;
-  --hairline: #1a2138;
-  --inset-line: rgba(29, 37, 64, 0.5);
-  --scrollbar: #222a45;
-  --text-faint: #4e587e;
-  --text-faint-2: #333b5c;
-  --text-faint-3: #5d6891;
-  --accent-ink: #d5cfff;
-  --accent-ink-2: #cbc2ff;
-  --on-accent: #ffffff;
-  --grid-line: rgba(255, 255, 255, 0.018);
-  --row-hover: rgba(255, 255, 255, 0.03);
-  --row-hover-strong: rgba(255, 255, 255, 0.06);
-  --shadow-lg: 0 24px 60px rgba(0, 0, 0, 0.55);
-  --shadow-md: 0 18px 40px rgba(0, 0, 0, 0.5);
-  --shadow-sheet: 0 -24px 60px rgba(0, 0, 0, 0.6);
-  --dock-solid: #090c16;
-}
-
-:root[data-theme='light'] {
-  color-scheme: light;
-  --bg: #f2f4fb;
-  --bg-deep: #e9ecf7;
-  --panel: #ffffff;
-  --panel-2: #f7f8fd;
-  --panel-3: #eef1fa;
-  --line: #d9deee;
-  --line-soft: #e6eaf4;
-  --text: #171d33;
-  --text-dim: #3b4357;
-  --muted: #5b6483;
-  --accent: #6a55e8;
-  --accent-soft: rgba(106, 85, 232, 0.1);
-  --accent-2: #0d9184;
-  --warn: #9a6400;
-  --danger: #cf2f52;
-  --ok: #0f8a63;
-  --chrome: rgba(255, 255, 255, 0.88);
-  --chrome-strong: rgba(255, 255, 255, 0.97);
-  --panel-grad: linear-gradient(180deg, #ffffff, #fbfcff);
-  --stage-grad: linear-gradient(180deg, #e9ecf7, #dfe4f1);
-  --dock-grad: linear-gradient(180deg, #ffffff, #f7f8fd);
-  --timeline-strip: rgba(255, 255, 255, 0.94);
-  --sheet-grad: linear-gradient(180deg, #ffffff, #f8f9fe);
-  --menu: #ffffff;
-  --inset: rgba(240, 242, 250, 0.9);
-  --canvas-bg: #12162a;
-  --canvas-overlay: rgba(9, 12, 22, 0.62);
-  --overlay: rgba(23, 29, 51, 0.32);
-  --stroke: #c4cbdd;
-  --stroke-strong: #d4dae8;
-  --hairline: #e3e7f1;
-  --inset-line: rgba(217, 222, 238, 0.75);
-  --scrollbar: #c6ccde;
-  --text-faint: #8b93aa;
-  --text-faint-2: #b0b7c9;
-  --text-faint-3: #6f7893;
-  --accent-ink: #4a35c8;
-  --accent-ink-2: #4a35c8;
-  --on-accent: #ffffff;
-  --grid-line: rgba(23, 29, 51, 0.05);
-  --row-hover: rgba(23, 29, 51, 0.04);
-  --row-hover-strong: rgba(23, 29, 51, 0.07);
-  --shadow-lg: 0 24px 60px rgba(23, 29, 51, 0.16);
-  --shadow-md: 0 18px 40px rgba(23, 29, 51, 0.14);
-  --shadow-sheet: 0 -24px 60px rgba(23, 29, 51, 0.18);
-  --dock-solid: #ffffff;
-}
 
 * {
   box-sizing: border-box;
@@ -210,19 +102,6 @@ input[type='range'] {
     radial-gradient(1200px 600px at 15% -10%, rgba(143, 123, 255, 0.1), transparent 60%),
     radial-gradient(900px 500px at 95% 0%, rgba(63, 230, 208, 0.06), transparent 60%),
     var(--bg);
-}
-
-.topbar {
-  position: relative;
-  z-index: 40;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 0 12px;
-  border-bottom: 1px solid var(--line);
-  background: var(--chrome);
-  backdrop-filter: blur(8px);
-  min-width: 0;
 }
 
 .brand {
@@ -2472,13 +2351,6 @@ body {
   width: 96px;
 }
 
-.m-app .timeline-head-zoom input[type='range'] {
-  width: auto;
-  flex: 1 1 80px;
-  min-width: 64px;
-}
-
-.m-app .timeline-head-zoom,
 .tablet-app .timeline-head-zoom {
   display: flex;
   align-items: center;
@@ -2591,128 +2463,6 @@ body {
 
 /* ── Mobile shell ─────────────────────────────────────────────────────── */
 
-.m-app {
-  display: grid;
-  width: 100%;
-  max-width: 100vw;
-  min-width: 0;
-  overflow: hidden;
-  height: 100vh;
-  height: 100dvh;
-  grid-template-rows: auto minmax(0, 1fr) auto;
-  padding-top: env(safe-area-inset-top);
-  padding-left: env(safe-area-inset-left);
-  padding-right: env(safe-area-inset-right);
-  background:
-    radial-gradient(720px 420px at 12% -10%, rgba(143, 123, 255, 0.12), transparent 62%),
-    radial-gradient(560px 320px at 96% 0%, rgba(63, 230, 208, 0.07), transparent 60%),
-    var(--bg);
-}
-
-.m-topbar {
-  position: relative;
-  z-index: 40;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  padding: 6px 10px;
-  border-bottom: 1px solid var(--line);
-  background: var(--chrome);
-  backdrop-filter: blur(8px);
-}
-
-.m-topbar .m-brand {
-  border-right: none;
-  padding-right: 0;
-  min-width: 0;
-}
-
-.m-topbar .brand-name {
-  font-size: 15px;
-  letter-spacing: 0.02em;
-}
-
-.m-hamburger {
-  width: 44px;
-  height: 44px;
-  border: 1px solid var(--line);
-  background: var(--panel-2);
-  flex-shrink: 0;
-}
-
-.m-export {
-  height: 40px;
-  padding: 0 14px;
-  flex-shrink: 0;
-}
-
-.m-main {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  min-width: 0;
-  overflow: hidden;
-  padding: 6px 6px 0;
-  gap: 6px;
-}
-
-.m-main .stage {
-  flex: 1 1 auto;
-  min-height: 96px;
-}
-
-.m-main .stage-toolbar {
-  padding: 4px 6px;
-  gap: 6px;
-  flex-wrap: nowrap;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.m-main .stage-toolbar::-webkit-scrollbar {
-  display: none;
-}
-
-.m-main .stage-toolbar .topbar-spacer {
-  flex: 0 0 4px;
-}
-
-.m-main .stage-body {
-  padding: 6px;
-}
-
-.m-main .stage-info {
-  gap: 8px;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.m-main .stage-info::-webkit-scrollbar {
-  display: none;
-}
-
-.m-main .transport {
-  padding: 6px;
-  gap: 6px;
-  border: 1px solid var(--line);
-  border-radius: 9px;
-  background: var(--timeline-strip);
-  flex-wrap: wrap;
-  row-gap: 6px;
-}
-
-.m-main .transport .timecode {
-  min-width: 0;
-  font-size: 11px;
-}
-
-.m-main .transport .vol {
-  width: auto;
-  flex: 1 1 120px;
-  min-width: 96px;
-}
-
 .m-timeline {
   flex-shrink: 0;
   min-width: 0;
@@ -2733,59 +2483,7 @@ body {
   min-height: 44px;
 }
 
-.m-app .timeline-head {
-  flex-wrap: wrap;
-  row-gap: 4px;
-  gap: 6px;
-  padding: 4px 8px;
-}
-
-.m-app .timeline-head .pill {
-  display: none;
-}
-
-.m-app .timeline-head .zoom-label {
-  display: none;
-}
-
-.m-app .tl-gutter {
-  flex-basis: 86px;
-  width: 86px;
-}
-
 /* Bottom navigation */
-.m-nav {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 4px;
-  padding: 5px 8px calc(5px + env(safe-area-inset-bottom));
-  border-top: 1px solid var(--line);
-  background: var(--chrome-strong);
-}
-
-.m-nav-btn {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 3px;
-  min-height: 52px;
-  border-radius: 10px;
-  color: var(--muted);
-  font-size: 10.5px;
-  letter-spacing: 0.04em;
-  touch-action: manipulation;
-}
-
-.m-nav-btn:active {
-  background: var(--panel-2);
-}
-
-.m-nav-btn.active {
-  color: var(--accent-ink);
-  background: var(--accent-soft);
-  box-shadow: inset 0 0 0 1px rgba(143, 123, 255, 0.3);
-}
 
 /* ── Bottom sheets ────────────────────────────────────────────────────── */
 
@@ -3018,7 +2716,6 @@ body {
     height: 24px;
   }
 
-  .m-main .hide-mobile,
   .hide-mobile {
     display: none !important;
   }
@@ -3117,12 +2814,6 @@ body {
 
 /* 320px phones: drop the track-skip pair so playback and the timecode stay on
    one row and the preview keeps its height. */
-@media (max-width: 359px) {
-  .m-main .transport .tp-btn[data-testid='track-prev'],
-  .m-main .transport .tp-btn[data-testid='track-next'] {
-    display: none;
-  }
-}
 
 /* Mobile export guidance */
 .mobile-export-notice {
@@ -3156,48 +2847,9 @@ body {
 /* Short/landscape phones: keep the preview visible instead of letting the
    toolbar, transport and dock eat the whole column. */
 @media (max-width: 767px) and (orientation: landscape) {
-  .m-topbar {
-    padding: 2px 8px;
-  }
 
   /* A phone on its side has no vertical room for the stage toolbar: the
      preview, playback and timeline stay, the ratio/zoom strip folds away. */
-  .m-main .stage-toolbar {
-    display: none;
-  }
-
-  .m-main .vol-btn {
-    width: 40px;
-    height: 36px;
-  }
-
-  .m-hamburger,
-  .m-export {
-    height: 36px;
-  }
-
-  .m-main {
-    padding: 4px 6px 0;
-    gap: 4px;
-  }
-
-  .m-main .stage-info {
-    display: none;
-  }
-
-  .m-main .transport .vol {
-    display: none;
-  }
-
-  .m-nav {
-    padding: 2px 6px calc(2px + env(safe-area-inset-bottom));
-  }
-
-  .m-nav-btn {
-    min-height: 40px;
-    flex-direction: row;
-    gap: 6px;
-  }
 
   .m-timeline .timeline-shell {
     height: 34dvh;
@@ -3587,86 +3239,6 @@ body {
    WO-03 … WO-06 — phone shell (scroll-less app shell with a context panel)
    ═══════════════════════════════════════════════════════════════════════════ */
 
-.m-app {
-  grid-template-rows: auto minmax(0, 1fr) auto auto;
-  overflow: hidden;
-  height: 100vh;
-  height: 100dvh;
-  max-height: 100dvh;
-}
-
-.m-topbar {
-  padding: 2px 8px;
-  min-height: 48px;
-  gap: 6px;
-}
-
-.m-topbar .brand-mark {
-  width: 26px;
-  height: 26px;
-}
-
-.m-topbar .brand-name {
-  font-size: 14px;
-  letter-spacing: 0.01em;
-}
-
-.m-hamburger {
-  width: 44px;
-  height: 44px;
-}
-
-.m-export {
-  height: 40px;
-  padding: 0 12px;
-  gap: 5px;
-}
-
-.m-export-label {
-  font-size: 12px;
-}
-
-.m-main {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  min-width: 0;
-  overflow: hidden;
-  padding: 4px 3px 0;
-  gap: 4px;
-}
-
-.m-main .stage {
-  flex: 1 1 auto;
-  min-height: 0;
-}
-
-.m-main .stage-toolbar {
-  padding: 2px 4px;
-  gap: 4px;
-  min-height: 40px;
-  flex-wrap: nowrap;
-  overflow-x: auto;
-}
-
-.m-main .stage-toolbar.mobile .topbar-spacer {
-  flex: 1 1 0;
-  min-width: 0;
-}
-
-.m-main .stage-body {
-  padding: 2px;
-}
-
-.m-main .stage-info {
-  display: none;
-}
-
-.m-main .stage-empty > div {
-  font-size: 11px;
-  padding: 8px 10px;
-}
-
 .aspect-select {
   display: inline-flex;
   align-items: center;
@@ -3683,16 +3255,6 @@ body {
   border-radius: 7px;
   color: var(--text-dim);
   min-height: 0;
-}
-
-.m-main .stage-toolbar .zoom-readout {
-  min-width: 38px;
-  font-size: 10.5px;
-}
-
-.m-main .stage-toolbar .btn.tiny {
-  min-height: 32px;
-  padding: 0 8px;
 }
 
 /* one-row playback */
@@ -3787,143 +3349,11 @@ body {
 
 /* context panel */
 
-.m-context {
-  display: flex;
-  flex-direction: column;
-  height: var(--m-panel-h, 0px);
-  min-height: 0;
-  overflow: hidden;
-  border-top: 1px solid var(--line);
-  background: var(--panel-grad);
-  transition: height 0.18s ease;
-}
-
-.m-context:not(.open) {
-  border-top: none;
-}
-
-.m-context-head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 0 6px;
-  min-height: 34px;
-  border-bottom: 1px solid var(--line-soft);
-  flex: 0 0 auto;
-}
-
-.m-context-grip {
-  width: 44px;
-  height: 30px;
-  display: grid;
-  place-items: center;
-  flex: 0 0 auto;
-}
-
-.m-context-grip span {
-  width: 34px;
-  height: 3px;
-  border-radius: 99px;
-  background: var(--line);
-}
-
-.m-context-grip:hover span {
-  background: var(--accent);
-}
-
-.m-context-title {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
-  color: var(--muted);
-  min-width: 0;
-}
-
-.m-context-title em {
-  font-style: normal;
-  font-size: 10px;
-  letter-spacing: 0;
-  text-transform: none;
-  color: var(--text-faint);
-}
-
-.m-context-close {
-  margin-left: auto;
-  color: var(--muted);
-}
-
-.m-context-body {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  overscroll-behavior: contain;
-  -webkit-overflow-scrolling: touch;
-}
-
-.m-context-body[data-panel='timeline'] {
-  overflow: hidden;
-}
-
-.m-context-body > .panel {
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  height: 100%;
-}
-
-.m-context-body > .timeline-shell {
-  border: 0;
-  border-radius: 0;
-  height: 100%;
-  max-height: none;
-  min-height: 0;
-}
-
-.m-context-body > .timeline-shell.collapsed {
-  height: auto;
-}
-
 /* bottom navigation */
-
-.m-nav {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 2px;
-  padding: 4px 6px calc(4px + env(safe-area-inset-bottom));
-  border-top: 1px solid var(--line);
-  background: var(--chrome-strong);
-}
-
-.m-nav-btn {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
-  min-height: 50px;
-  border-radius: 10px;
-  color: var(--muted);
-  font-size: 10px;
-  letter-spacing: 0.03em;
-  touch-action: manipulation;
-}
-
-.m-nav-btn.active {
-  color: var(--accent-ink);
-  background: var(--accent-soft);
-  box-shadow: inset 0 0 0 1px rgba(143, 123, 255, 0.3);
-}
 
 /* landscape phones: the panel takes less, the preview keeps the height */
 
 @media (max-width: 900px) and (orientation: landscape) {
-  .m-context {
-    height: min(var(--m-panel-h, 0px), 46dvh);
-  }
 
   .transport.compact {
     min-height: 46px;
@@ -3938,12 +3368,6 @@ body {
   .transport.compact .tp-btn.play {
     width: 48px;
   }
-
-  .m-nav-btn {
-    min-height: 40px;
-    flex-direction: row;
-    gap: 6px;
-  }
 }
 
 /* Timeline lane grid, drawn from the current zoom so ticks and lanes agree. */
@@ -3956,29 +3380,6 @@ body {
 /* Mobile context panel: the panel body is the only scroller in the shell, so
    the Media tab's own column scrolls as one block instead of squeezing the
    sample lists into nothing. */
-.m-context-body .left-body {
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  -webkit-overflow-scrolling: touch;
-}
-
-.m-context-body .media-scroll {
-  flex: none;
-  overflow: visible;
-}
-
-.m-context-body .panel-body,
-.m-context-body .library-body {
-  overflow: visible;
-  flex: none;
-}
-
-.m-context-body .left-footer {
-  position: sticky;
-  bottom: 0;
-  background: var(--panel);
-  z-index: 2;
-}
 
 /* The empty scene's prompt is one compact strip along the bottom of the frame,
    so it never covers the artwork/lyrics placeholders in the middle. */
@@ -4016,49 +3417,6 @@ body {
 
 /* The phone preview is pinned to its own aspect box (no wasted letterbox), so
    the context panel gets every pixel the other rows do not need. */
-.m-app {
-  grid-template-rows: auto auto minmax(0, 1fr) auto;
-}
-
-.m-app.no-panel {
-  grid-template-rows: auto minmax(0, 1fr) auto auto;
-}
-
-.m-main {
-  flex: 0 0 auto;
-}
-
-.m-main .stage {
-  flex: 0 0 auto;
-}
-
-.m-main .stage-body {
-  aspect-ratio: var(--comp-aspect, 16 / 9);
-  max-height: 52dvh;
-  overflow: hidden;
-}
-
-.m-app.no-panel .m-main {
-  flex: 1 1 auto;
-}
-
-.m-app.no-panel .m-main .stage {
-  flex: 1 1 auto;
-}
-
-.m-app.no-panel .m-main .stage-body {
-  aspect-ratio: auto;
-  max-height: none;
-}
-
-.m-context {
-  height: auto;
-  min-height: 0;
-}
-
-.m-context:not(.open) {
-  display: none;
-}
 
 /* Mobile toasts sit under the header instead of over the preview's toolbar. */
 @media (max-width: 767px) {
@@ -4074,21 +3432,6 @@ body {
   .toast {
     padding: 6px 8px 6px 9px;
     font-size: 11.5px;
-  }
-
-  .m-context .drop-zone {
-    margin: 8px;
-    padding: 8px 8px 10px;
-  }
-
-  .m-context .drop-zone .hint {
-    display: none;
-  }
-
-  .m-context .drop-zone strong {
-    display: block;
-    margin-bottom: 6px;
-    font-size: 12px;
   }
 }
 
@@ -4120,65 +3463,10 @@ body {
 
 /* Tablet top bar: keep the single-row height by folding the file trio and the
    build pills into the menu, which carries them already. */
-.tablet-app .topbar .tb-group:not(.tablet-panels),
-.tablet-app .topbar .pill {
-  display: none;
-}
-
-.tablet-app .topbar .project-name {
-  width: min(200px, 24vw);
-}
 
 /* Landscape phones: preview and context panel side by side, so the toolbar and
    the fullscreen button stay reachable and the panel still has usable height. */
 @media (orientation: landscape) and (max-height: 560px) {
-  .m-app {
-    grid-template-columns: minmax(0, 1fr) minmax(272px, 44%);
-    grid-template-rows: auto minmax(0, 1fr) auto;
-  }
-
-  .m-topbar {
-    grid-column: 1 / -1;
-  }
-
-  .m-main {
-    grid-column: 1;
-    grid-row: 2;
-    flex: 1 1 auto;
-    min-height: 0;
-    padding-bottom: 4px;
-  }
-
-  .m-context {
-    grid-column: 2;
-    grid-row: 2;
-    height: auto;
-    min-height: 0;
-    border-top: none;
-    border-left: 1px solid var(--line);
-  }
-
-  .m-nav {
-    grid-column: 1 / -1;
-    grid-row: 3;
-  }
-
-  .m-main .stage-body {
-    max-height: none;
-    aspect-ratio: auto;
-    flex: 1 1 auto;
-  }
-
-  .m-main .stage {
-    flex: 1 1 auto;
-    min-height: 0;
-  }
-
-  .m-main .stage-toolbar {
-    display: flex;
-    min-height: 34px;
-    padding: 1px 4px;
-  }
 
   .transport.compact {
     min-height: 44px;
@@ -4194,20 +3482,6 @@ body {
     width: 48px;
   }
 
-  .m-nav-btn {
-    min-height: 44px;
-    flex-direction: row;
-    gap: 6px;
-  }
-
-  .m-app.no-panel {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .m-app.no-panel .m-main {
-    grid-column: 1;
-  }
-
   .stage-empty > div {
     font-size: 10.5px;
     padding: 5px 9px;
@@ -4220,16 +3494,6 @@ body {
 
 /* WO-05 — every control in the phone header/toolbar/playback is a real touch
    target, and the ratio dropdown only carries the ratio. */
-.m-main .stage-toolbar .btn.tiny,
-.m-main .stage-toolbar .btn.icon {
-  min-width: 44px;
-  min-height: 44px;
-  height: 44px;
-}
-
-.m-main .stage-toolbar {
-  min-height: 48px;
-}
 
 .aspect-select select {
   min-height: 44px;
@@ -4238,47 +3502,12 @@ body {
   padding: 0 8px;
 }
 
-.m-main .stage-toolbar .zoom-readout {
-  min-width: 34px;
-  font-size: 10px;
-}
-
 /* The mobile shells always hide desktop-only controls, whatever the width of a
    landscape phone is, and every icon control keeps a 44px touch area. */
-.m-main .hide-mobile,
-.m-app .hide-mobile {
-  display: none !important;
-}
-
-.m-app .m-topbar .btn,
-.m-app .m-nav-btn,
-.m-app .m-main .stage-toolbar .btn,
-.m-app .m-main .stage-toolbar select {
-  min-width: 44px;
-  min-height: 44px;
-}
-
-.m-app .m-hamburger {
-  width: 44px;
-  height: 44px;
-}
 
 /* Short phones: the Media tab's own footer and tab strip are chrome the panel
    cannot afford, and the snackbar sits above the nav instead of the toolbar. */
 @media (max-width: 767px) {
-  .m-context .left-footer {
-    display: none;
-  }
-
-  .m-context .tabs {
-    padding: 2px 6px 0;
-  }
-
-  .m-context .tab {
-    min-height: 38px;
-    padding: 5px 10px 6px;
-    font-size: 11.5px;
-  }
 
   .toasts {
     top: calc(env(safe-area-inset-top) + 50px);
@@ -4289,24 +3518,6 @@ body {
 }
 
 /* Short phones: the drop zone folds down to its four import buttons. */
-@media (max-height: 700px) and (max-width: 767px) {
-  .m-context .drop-zone {
-    padding: 6px;
-    margin: 6px;
-  }
-
-  .m-context .drop-zone strong {
-    display: none;
-  }
-
-  .m-context .drop-actions {
-    gap: 4px;
-  }
-
-  .m-context .drop-zone .btn.tiny {
-    min-height: 36px;
-  }
-}
 
 /* Snackbars: two at most on a wide screen — a stack of three covers the
    timeline's right edge for no benefit. */
@@ -4337,46 +3548,6 @@ body {
 /* Context-panel timeline: one control row. The panel header already names the
    tab, so the timeline head drops its own title, the pill and the zoom slider
    (the −/+ buttons and Fit are enough at this width). */
-.m-context .timeline-head {
-  flex-wrap: nowrap;
-  gap: 6px;
-  padding: 3px 6px;
-  min-height: 46px;
-}
-
-.m-context .timeline-head .panel-title,
-.m-context .timeline-head .pill,
-.m-context .timeline-head .zoom-label,
-.m-context .timeline-head .zoom-readout {
-  display: none;
-}
-
-.m-context .timeline-head-zoom {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  width: auto;
-  margin-left: auto;
-}
-
-.m-context .timeline-head-zoom input[type='range'] {
-  display: none;
-}
-
-.m-context .timeline-head .btn.tiny,
-.m-context .timeline-head .btn.icon.tiny {
-  min-height: 38px;
-  min-width: 38px;
-}
-
-.m-context .tl-gutter {
-  flex-basis: 96px;
-  width: 96px;
-}
-
-.m-context .timeline-head .timeline-collapse {
-  flex: 0 0 auto;
-}
 
 /* ── V2.2 Studio Layout, Accordions & Modals ───────────────────────────── */
 
@@ -4840,7 +4011,6 @@ body {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
 }
-
 
 /* FIX-06 — the moving-background tab of the sample library. */
 .sample-video-wrap {
@@ -5404,11 +4574,3 @@ body {
     padding: 5px 6px;
   }
 }
-
-.production-manager { display: grid; gap: 12px; }
-.production-row, .production-actions, .production-track { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-.production-row { padding: 10px 0; border-bottom: 1px solid var(--line); }
-.production-row > div:first-child, .production-job { flex: 1; min-width: 120px; }
-.production-row small, .production-track small { display: block; opacity: 0.8; }
-.production-track { padding: 7px 0; }
-.production-art { width: 44px; height: 44px; border-radius: 6px; object-fit: cover; }

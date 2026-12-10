@@ -4,18 +4,21 @@ import { formatTime } from '../core/audio/timeline';
 import type { StudioState } from '../core/project/store';
 import { SampleProjectButton } from './QuickStart';
 import { Icons } from './Icons';
+import { LayerList } from './Inspector';
 
 interface Props {
   controller: StudioController;
   state: StudioState;
   onOpenSamples?: () => void;
   onOpenTemplates?: () => void;
+  onLibrary?: () => void;
+  includeLayers?: boolean;
   onEditClip?: (trackId: string) => void;
 }
 
-type Tab = 'media' | 'playlist';
+type Tab = 'media' | 'playlist' | 'layers';
 
-export function LeftPanel({ controller, state, onOpenSamples, onOpenTemplates, onEditClip }: Props) {
+export function LeftPanel({ controller, state, onOpenSamples, onOpenTemplates, onEditClip, onLibrary, includeLayers }: Props) {
   const [tab, setTab] = useState<Tab>('media');
   const [dragOver, setDragOver] = useState(false);
   const [dragId, setDragId] = useState<string | null>(null);
@@ -59,8 +62,11 @@ export function LeftPanel({ controller, state, onOpenSamples, onOpenTemplates, o
         <button role="tab" aria-selected={tab === 'playlist'} className={`tab ${tab === 'playlist' ? 'active' : ''}`} onClick={() => setTab('playlist')}>
           Playlist ({state.project.tracks.length})
         </button>
+        {includeLayers && <button role="tab" aria-selected={tab === 'layers'} className={`tab ${tab === 'layers' ? 'active' : ''}`}
+          onClick={() => setTab('layers')}>Layers</button>}
       </div>
 
+      {tab === 'layers' && <LayerList controller={controller} state={state} />}
       {tab === 'media' && (
         <div className="left-body" style={{ flex: 1, minHeight: 0 }}>
           <div
@@ -88,8 +94,8 @@ export function LeftPanel({ controller, state, onOpenSamples, onOpenTemplates, o
               <button className="btn ghost tiny" onClick={() => videoInput.current?.click()} title="배경 영상 (Video 레이어)">
                 <Icons.film size={12} /> 영상
               </button>
-              <button className="btn ghost tiny" onClick={() => snapshotInput.current?.click()} title="SONA LibrarySnapshot JSON">
-                <Icons.layers size={12} /> SONA
+              <button className={`btn ${onLibrary ? 'accent' : 'ghost'} tiny`} onClick={onLibrary ?? (() => snapshotInput.current?.click())}>
+                <Icons.layers size={13} /> {onLibrary ? 'SONA Library' : 'SONA JSON'}
               </button>
             </div>
             {missing > 0 && (

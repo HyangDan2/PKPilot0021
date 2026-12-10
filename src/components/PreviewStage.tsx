@@ -29,6 +29,8 @@ interface Props {
    * letterbox it always had.
    */
   mode?: 'desktop' | 'mobile';
+  onFocus?: () => void;
+  focused?: boolean;
 }
 
 type DragMode = { kind: 'move' } | { kind: 'resize'; handle: HandleId } | { kind: 'rotate' } | { kind: 'none' };
@@ -67,7 +69,7 @@ const DRAG_THRESHOLD_CSS_PX = 10;
 
 const isTouchLike = (pointerType?: string) => pointerType === 'touch' || pointerType === 'pen';
 
-export function PreviewStage({ controller, state, mode = 'desktop' }: Props) {
+export function PreviewStage({ controller, state, mode = 'desktop', onFocus, focused }: Props) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const overlayRef = useRef<HTMLCanvasElement | null>(null);
   const bodyRef = useRef<HTMLDivElement | null>(null);
@@ -492,7 +494,7 @@ export function PreviewStage({ controller, state, mode = 'desktop' }: Props) {
         </div>
         <div className="topbar-spacer" style={{ flex: 1 }} />
         <button
-          className="btn icon"
+          className="btn icon preview-zoom-control"
           title="축소"
           aria-label="축소"
           onClick={() => setZoom((value) => Math.max(0.4, Number((value - 0.25).toFixed(2))))}
@@ -502,7 +504,7 @@ export function PreviewStage({ controller, state, mode = 'desktop' }: Props) {
         </button>
         <span className="zoom-readout" data-testid="zoom-readout">{Math.round(zoom * 100)}%</span>
         <button
-          className="btn icon"
+          className="btn icon preview-zoom-control"
           title="확대"
           aria-label="확대"
           onClick={() => setZoom((value) => Math.min(4, Number((value + 0.25).toFixed(2))))}
@@ -524,8 +526,9 @@ export function PreviewStage({ controller, state, mode = 'desktop' }: Props) {
         <button
           className={`btn icon ${fullscreen ? 'active' : ''}`}
           title="전체 화면 (F)"
-          aria-label="전체 화면"
-          onClick={() => void toggleFullscreen()}
+          aria-label={onFocus ? focused ? "프리뷰 집중 해제" : "프리뷰 집중" : "전체 화면"}
+          onClick={onFocus ?? (() => void toggleFullscreen())}
+          aria-pressed={onFocus ? focused : undefined}
           data-testid="preview-fullscreen"
         >
           <Icons.fullscreen size={mode === 'mobile' ? 18 : 14} />

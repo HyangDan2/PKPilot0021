@@ -13,6 +13,7 @@ import { CoverLyricsPanel } from './CoverLyricsPanel';
 interface Props {
   controller: StudioController;
   state: StudioState;
+  includeLyrics?: boolean;
 }
 
 function Group({ title, note, children, open = true }: { title: string; note?: string; children: React.ReactNode; open?: boolean }) {
@@ -68,7 +69,7 @@ function Chips<T extends string>({
  * never disagree. Controls are grouped exactly as the work order asks:
  * Background, Album Art, Typography, with the four layouts above them.
  */
-export function CoverLayoutPanel({ controller, state }: Props) {
+export function CoverLayoutPanel({ controller, state, includeLyrics = true }: Props) {
   const cover = readCoverState(state.project);
   const [role, setRole] = useState<CoverTextRole>('title');
   const text = cover.text[role];
@@ -111,9 +112,9 @@ export function CoverLayoutPanel({ controller, state }: Props) {
         </div>
       </div>
 
-      <Group title="Lyrics" note={lyricsLabel}>
+      {includeLyrics && <Group title="Lyrics" note={lyricsLabel}>
         <CoverLyricsPanel controller={controller} state={state} />
-      </Group>
+      </Group>}
 
       <Group title="Background" note={COVER_BACKGROUND_MODES.find((mode) => mode.id === cover.backdrop.mode)?.label}>
         <Chips

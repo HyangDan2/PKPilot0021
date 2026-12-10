@@ -79,8 +79,12 @@ export function Transport({ controller, state, compact = false }: Props) {
           <Icons.trackNext size={20} />
         </button>
 
+        <input className="phone-seek" type="range" min={0} max={timeline.total || 1} step={0.01}
+          value={Math.min(time, timeline.total)} disabled={!timeline.total}
+          onChange={(event) => controller.seek(Number(event.target.value))}
+          aria-label="재생 위치" data-testid="phone-seek" />
         <span className="timecode" data-testid="transport-time">
-          {formatTimecode(time)}
+          {formatTime(time)}
           <span className="sep">/</span>
           <span className="total">{timeline.total ? formatTime(timeline.total) : '0:00'}</span>
         </span>
