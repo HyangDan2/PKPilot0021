@@ -139,9 +139,10 @@ export function App() {
     };
     const onDrop = async (event: DragEvent) => {
       if (!event.dataTransfer?.files?.length) return;
-      event.preventDefault();
       dragDepth.current = 0;
       setDragging(false);
+      if (event.defaultPrevented) return;
+      event.preventDefault();
       const files = Array.from(event.dataTransfer.files);
       const json = files.find((file) => /\.json$/i.test(file.name));
       if (json) {
@@ -150,7 +151,9 @@ export function App() {
       }
       if (workspace !== 'studio') return;
       const images = files.filter((file) => file.type.startsWith('image/'));
-      const rest = files.filter((file) => !file.type.startsWith('image/'));
+      const videos = files.filter((file) => file.type.startsWith('video/'));
+      const rest = files.filter((file) => !file.type.startsWith('image/') && !file.type.startsWith('video/'));
+      if (videos.length) await controller.addBackgroundVideo(videos[0]);
       if (images.length) await controller.addBackgroundImage(images[0]);
       if (rest.length) {
         const missing = controller.project.tracks.some((track) => track.missing);

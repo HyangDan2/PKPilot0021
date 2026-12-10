@@ -25,10 +25,12 @@ import { applyVisualizerPreset } from '../core/visualizer/unified/presets';
 import { visualizerCapabilities } from '../core/visualizer/unified/capabilities';
 import { CompositionPresetSection } from './CompositionPresetSection';
 import { CoverLayoutPanel } from './CoverLayoutPanel';
+import { ContextToolbar, type PanelControls } from './ContextToolbar';
 import { CoverLyricsPanel, LyricsPresentationChips } from './CoverLyricsPanel';
 import { DEFAULT_LYRICS_PRESENTATION, isLyricsPresentationId } from '../core/cover/lyrics';
 
 interface Props {
+  panelControls?: PanelControls;
   controller: StudioController;
   state: StudioState;
   mode?: 'editor' | 'style' | 'selected';
@@ -63,32 +65,24 @@ function Accordion({
   );
 }
 
-export function Inspector({ controller, state, mode = 'editor', onOpenEffects }: Props) {
-  if (mode === 'style') return <StyleInspector controller={controller} state={state} />;
+export function Inspector({ controller, state, mode = 'editor', onOpenEffects, panelControls }: Props) {
+  if (mode === 'style') return <StyleInspector controller={controller} state={state} panelControls={panelControls} />;
   return <LayerEditor controller={controller} state={state} focused={mode === 'selected'} onOpenEffects={onOpenEffects} />;
 }
 
-function StyleInspector({ controller, state }: { controller: StudioController; state: StudioState }) {
+function StyleInspector({ controller, state, panelControls }: { controller: StudioController; state: StudioState; panelControls?: PanelControls }) {
   const visualizers = [...state.project.layers].sort((a, b) => b.z - a.z).filter((layer) => layer.type === 'visualizer');
   const selected = visualizers.find((layer) => layer.id === state.selection[0]) ?? visualizers[0] ?? null;
   const patch = (layer: Layer, next: Record<string, unknown>) => {
     controller.updateLayer(layer.id, { data: { ...(layer.data as object), ...next } } as unknown as Partial<Layer>);
   };
 
+  const renderer = !selected ? '없음'
+    : visualizerCapabilities(selected.data as VisualizerConfig).renderer === 'ae' ? 'AE'
+      : (selected.data as VisualizerConfig).geometry ? 'Unified' : 'Legacy';
   return (
     <aside className="panel style-panel" aria-label="Visualizer 스타일">
-      <div className="panel-head">
-        <span className="panel-title">Visualizer Style</span>
-        <span className="pill">
-          {selected
-            ? visualizerCapabilities(selected.data as VisualizerConfig).renderer === 'ae'
-              ? 'AE'
-              : (selected.data as VisualizerConfig).geometry
-                ? 'Unified'
-                : 'Legacy'
-            : '없음'}
-        </span>
-      </div>
+      <ContextToolbar panel={panelControls}>Visualizer <span className="pill">{renderer}</span></ContextToolbar>
       <div className="inspector-body">
         <div className="section">
           <div className="section-body">

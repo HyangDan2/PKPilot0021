@@ -8,12 +8,14 @@ import { COVER_BACKGROUND_MODES, COVER_FONT_FAMILIES, COVER_FRAME_STYLES, COVER_
 import type { CoverArtState, CoverBackdropState, CoverTextRole, CoverTextState } from '../core/cover/types';
 import { ColorField, Slider } from './controls';
 import { Icons } from './Icons';
+import { ContextToolbar, type PanelControls } from './ContextToolbar';
 import { CoverLyricsPanel } from './CoverLyricsPanel';
 
 interface Props {
   controller: StudioController;
   state: StudioState;
   includeLyrics?: boolean;
+  panelControls?: PanelControls;
 }
 
 function Group({ title, note, children, open = true }: { title: string; note?: string; children: React.ReactNode; open?: boolean }) {
@@ -69,7 +71,7 @@ function Chips<T extends string>({
  * never disagree. Controls are grouped exactly as the work order asks:
  * Background, Album Art, Typography, with the four layouts above them.
  */
-export function CoverLayoutPanel({ controller, state, includeLyrics = true }: Props) {
+export function CoverLayoutPanel({ controller, state, includeLyrics = true, panelControls }: Props) {
   const cover = readCoverState(state.project);
   const [role, setRole] = useState<CoverTextRole>('title');
   const text = cover.text[role];
@@ -81,15 +83,12 @@ export function CoverLayoutPanel({ controller, state, includeLyrics = true }: Pr
   const lyrics = readCoverLyrics(state.project);
   const lyricsLabel = LYRICS_PRESENTATIONS.find((entry) => entry.id === lyrics.presentation)?.label ?? '—';
 
+  const presetBadge = <span className="pill" data-testid="cover-active-preset">{presetLabel}</span>;
   return (
     <>
+      {panelControls && <ContextToolbar panel={panelControls}>Cover {presetBadge}</ContextToolbar>}
       <div className="section" data-testid="cover-layout-panel">
-        <div className="section-head">
-          <Icons.image size={12} /> Cover Layout
-          <span className="pill" style={{ marginLeft: 'auto' }} data-testid="cover-active-preset">
-            {presetLabel}
-          </span>
-        </div>
+        {!panelControls && <div className="section-head"><Icons.image size={12} /> Cover Layout {presetBadge}</div>}
         <div className="section-body">
           <div className="cover-presets">
             {COVER_PRESETS_META.map((preset) => (

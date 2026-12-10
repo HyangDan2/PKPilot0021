@@ -8,8 +8,7 @@ import { CoverLayoutPanel } from '../CoverLayoutPanel';
 import { CoverLyricsPanel } from '../CoverLyricsPanel';
 import { Inspector, LayerList } from '../Inspector';
 import { Timeline } from '../Timeline';
-import { useEngineTime } from '../../hooks/useStudio';
-import { formatTime } from '../../core/audio/timeline';
+import { ContextToolbar } from '../ContextToolbar';
 import { Icons } from '../Icons';
 import { StudioActions, type SaveState } from '../../ui/shell/StudioActions';
 
@@ -47,6 +46,11 @@ export function MobileStudio({ controller, state, busy, server, saveState, rende
   const [focus, setFocus] = useState(false);
   const [advanced, setAdvanced] = useState<Advanced>('layers');
   const expandedPanel = panel !== null && !focus;
+  const panelControls = {
+    expanded,
+    onExpand: () => setExpanded((value) => !value),
+    onClose: () => setPanel(null),
+  };
   const select = (next: Panel) => {
     setPanel(focus || next !== panel ? next : null);
     setFocus(false);
@@ -61,23 +65,18 @@ export function MobileStudio({ controller, state, busy, server, saveState, rende
       <Transport compact controller={controller} state={state} />
     </div>
     {expandedPanel && <section className="phone-context" aria-label="컨텍스트 패널" data-testid="context-panel">
-      <div className="phone-context-controls">
-        <button className="btn ghost" onClick={() => setExpanded((value) => !value)} aria-expanded={expanded} data-testid="context-expand">
-          {expanded ? <Icons.chevronDown size={16} /> : <Icons.chevronUp size={16} />}{expanded ? '기본 높이' : '패널 확장'}
-        </button>
-        <button className="btn ghost icon" onClick={() => setPanel(null)} aria-label="패널 접기" data-testid="context-collapse"><Icons.close size={17} /></button>
-      </div>
       <div className="phone-context-body" ref={panelScroll}>
-        {panel === 'media' && <LeftPanel {...{ controller, state, onOpenSamples, onOpenTemplates, onEditClip, onLibrary }} />}
-        {panel === 'cover' && <CoverLayoutPanel controller={controller} state={state} includeLyrics={false} />}
-        {panel === 'visual' && <Inspector controller={controller} state={state} mode="style" />}
-        {panel === 'lyrics' && <><CoverLyricsPanel controller={controller} state={state} /><LyricsSync controller={controller} /></>}
+        {panel === 'media' && <LeftPanel {...{ controller, state, onOpenSamples, onOpenTemplates, onEditClip, onLibrary, panelControls }} />}
+        {panel === 'cover' && <CoverLayoutPanel controller={controller} state={state} includeLyrics={false} panelControls={panelControls} />}
+        {panel === 'visual' && <Inspector controller={controller} state={state} mode="style" panelControls={panelControls} />}
+        {panel === 'lyrics' && <CoverLyricsPanel controller={controller} state={state} panelControls={panelControls} />}
         {panel === 'more' && <>
-          <div className="phone-advanced" role="group" aria-label="고급 편집">
-            {(['layers', 'timeline', 'properties'] as const).map((key) => <button key={key} className="btn" aria-pressed={advanced === key}
-              onClick={() => setAdvanced(key)}>{key === 'layers' ? 'Layers' : key === 'timeline' ? 'Timeline' : '속성 · 키프레임'}</button>)}
-            <button className="btn" onClick={onOpenEffects}>VFX</button>
-          </div>
+          <ContextToolbar panel={panelControls} actions={<button className="context-icon" aria-label="VFX" title="VFX" onClick={onOpenEffects}><Icons.sparkle size={18} /></button>}>
+            <div className="context-tabs" role="group" aria-label="고급 편집">
+              {(['layers', 'timeline', 'properties'] as const).map((key) => <button key={key} className="tab" aria-pressed={advanced === key}
+                onClick={() => setAdvanced(key)}>{key === 'layers' ? 'Layers' : key === 'timeline' ? 'Timeline' : '속성'}</button>)}
+            </div>
+          </ContextToolbar>
           {advanced === 'layers' && <LayerList controller={controller} state={state} />}
           {advanced === 'timeline' && <Timeline controller={controller} state={state} showZoomButtons />}
           {advanced === 'properties' && <Inspector controller={controller} state={state} mode="selected" onOpenEffects={onOpenEffects} />}
@@ -88,14 +87,5 @@ export function MobileStudio({ controller, state, busy, server, saveState, rende
       {panels.map(({ id, name, Icon }) => <button key={id} className="phone-nav-item" aria-pressed={expandedPanel && panel === id}
         data-testid={`phone-nav-${id}`} onClick={() => select(id)}><Icon size={19} /><span>{name}</span></button>)}
     </nav>
-  </div>;
-}
-
-function LyricsSync({ controller }: { controller: StudioController }) {
-  const time = useEngineTime(controller, 8);
-  const active = controller.activeClipAt(time);
-  return <div className="section-body lyrics-sync">
-    <strong>LRC 동기화</strong>
-    <span>{formatTime(time)} · {active?.lyrics ? active.title : '현재 곡에 연결된 LRC가 없습니다.'}</span>
   </div>;
 }

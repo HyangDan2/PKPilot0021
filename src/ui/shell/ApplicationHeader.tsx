@@ -45,8 +45,8 @@ export function ApplicationHeader({ workspace, layout, server, onNavigate, onImp
 
   return <header className="shell-titlebar">
     <div className="shell-brand" aria-label="HD2Lab | SONALUX">
-      <img src={`${import.meta.env.BASE_URL}hd2lab-mark.svg`} alt="" width="23" height="23" />
-      <span>HD2Lab</span><strong>SONALUX</strong>
+      <span className="hd2-mark" aria-hidden="true" />
+      <span>HD2Lab <small>SONALUX</small></span>
     </div>
     {server && layout !== 'mobile' && <nav className="shell-navigation" aria-label="작업 화면">{nav(navigation)}</nav>}
     <div className="shell-header-actions">
